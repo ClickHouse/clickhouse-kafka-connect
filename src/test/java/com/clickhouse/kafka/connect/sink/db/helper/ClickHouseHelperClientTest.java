@@ -449,20 +449,51 @@ public class ClickHouseHelperClientTest extends ClickHouseBase {
 
         ClickHouseHelperClient.applyJdbcConnectionPropertiesV2(jdbc, clientBuilder);
 
-        // Client.Builder does not expose a public getter for its configuration map, so
-        // read the private field directly to verify the mapping without calling build().
-        Map<String, String> cfg;
-        try {
-            java.lang.reflect.Field configurationField = Client.Builder.class.getDeclaredField("configuration");
-            configurationField.setAccessible(true);
-            //noinspection unchecked
-            cfg = (Map<String, String>) configurationField.get(clientBuilder);
-        } catch (ReflectiveOperationException e) {
-            throw new AssertionError("Unable to read Client.Builder configuration via reflection", e);
-        }
+        Map<String, String> cfg = getBuilderConfiguration(clientBuilder);
         Assertions.assertEquals("/certs/ca.crt", cfg.get(ClientConfigProperties.CA_CERTIFICATE.getKey()));
         Assertions.assertEquals("/certs/client.crt", cfg.get(ClientConfigProperties.SSL_CERTIFICATE.getKey()));
         Assertions.assertEquals("/certs/client-key.pem", cfg.get(ClientConfigProperties.SSL_KEY.getKey()));
         Assertions.assertEquals("true", cfg.get(ClientConfigProperties.SSL_AUTH.getKey()));
     }
+
+    @Test
+    public void testApplyJdbcConnectionPropertiesV2_IsCaseInsensitive() {
+        String jdbc = "SSLROOTCERT=/certs/ca.crt&SSLCERT=/certs/client.crt&SSLKEY=/certs/client-key.pem&CUSTOM_OPT=1";
+        Client.Builder clientBuilder = new Client.Builder();
+
+        ClickHouseHelperClient.applyJdbcConnectionPropertiesV2(jdbc, clientBuilder);
+
+        Map<String, String> cfg = getBuilderConfiguration(clientBuilder);
+        Assertions.assertEquals("/certs/ca.crt", cfg.get(ClientConfigProperties.CA_CERTIFICATE.getKey()));
+        Assertions.assertEquals("/certs/client.crt", cfg.get(ClientConfigProperties.SSL_CERTIFICATE.getKey()));
+        Assertions.assertEquals("/certs/client-key.pem", cfg.get(ClientConfigProperties.SSL_KEY.getKey()));
+        Assertions.assertEquals("true", cfg.get(ClientConfigProperties.SSL_AUTH.getKey()));
+        Assertions.assertEquals("1", cfg.get("custom_opt"));
+    }
+
+    @Test
+    public void testEmptyPasswordIsPreservedWithoutSslClientCertificate() {
+        ClickHouseHelperClient client = new ClickHouseHelperClient.ClickHouseClientBuilder("clickhouse.example.com", 8443, null, null, -1)
+                .sslEnable(true)
+                .setUsername("default")
+                .setPassword("")
+                .setDatabase("analytics")
+                .build();
+
+        Map<String, String> cfg = client.getClient().getConfiguration();
+        Assertions.assertTrue(cfg.containsKey(ClientConfigProperties.PASSWORD.getKey()));
+        Assertions.assertEquals("", cfg.get(ClientConfigProperties.PASSWORD.getKey()));
+    }
+
+    private static Map<String, String> getBuilderConfiguration(Client.Builder clientBuilder) {
+        try {
+            java.lang.reflect.Field configurationField = Client.Builder.class.getDeclaredField("configuration");
+            configurationField.setAccessible(true);
+            //noinspection unchecked
+            return (Map<String, String>) configurationField.get(clientBuilder);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError("Unable to read Client.Builder configuration via reflection", e);
+        }
+    }
+
 }

@@ -160,10 +160,9 @@ public class ClickHouseHelperClient implements AutoCloseable {
         if (this.sslEnabled)
             protocol += "s";
 
-        // addEndpoint(String) accepts only protocol/host/port — query strings and
-        // path (including jdbcConnectionProperties) are ignored. Pass an address-only
-        // URL and apply jdbc options via Client.Builder APIs instead.
-        String url = String.format("%s://%s:%d", protocol, hostname, port);
+        // addEndpoint(String) ignores query strings, so apply JDBC properties through
+        // Client.Builder APIs instead of appending them to the URL.
+        String url = String.format("%s://%s:%d/%s", protocol, hostname, port, database);
         LOGGER.info("ClickHouse URL: {}", url);
 
         Client.Builder clientBuilder = new Client.Builder()
@@ -173,14 +172,10 @@ public class ClickHouseHelperClient implements AutoCloseable {
                 .compressServerResponse(false)
                 .setDefaultDatabase(this.database);
 
-        // ClickHouseClientBuilder defaults password to "" (not null) when unset.
-        // Client.Builder.setPassword(...) marks "password" as configured in the
-        // underlying config map for any non-null value, including "". That then
-        // conflicts with SSL authentication ("Only one of password, access token
-        // or SSL authentication can be used per client.") once sslcert enables
-        // useSSLAuthentication below. Only set a password when one was actually
-        // provided, so cert-only (mTLS) configs without a password still work.
-        if (this.password != null && !this.password.isEmpty()) {
+        // Client V2 rejects combining password authentication with SSL client
+        // certificate authentication. Keep empty passwords for password-only
+        // connections because ClickHouse treats an omitted password differently.
+        if (this.password != null && (!this.password.isEmpty() || !hasClientCertificate(jdbcConnectionProperties))) {
             clientBuilder.setPassword(this.password);
         }
 
@@ -198,6 +193,22 @@ public class ClickHouseHelperClient implements AutoCloseable {
         }
         client = clientBuilder.build();
         return client;
+    }
+
+    private static boolean hasClientCertificate(String jdbcConnectionProperties) {
+        if (jdbcConnectionProperties == null) {
+            return false;
+        }
+        String props = jdbcConnectionProperties.startsWith("?")
+                ? jdbcConnectionProperties.substring(1)
+                : jdbcConnectionProperties;
+        for (String pair : props.split("&")) {
+            String[] kv = pair.split("=", 2);
+            if (kv.length == 2 && kv[0].equalsIgnoreCase("sslcert") && !kv[1].isEmpty()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -224,7 +235,7 @@ public class ClickHouseHelperClient implements AutoCloseable {
             if (kv.length != 2 || kv[0].isEmpty()) {
                 continue;
             }
-            String key = kv[0];
+            String key = kv[0].toLowerCase(Locale.ROOT);
             String value = kv[1];
             switch (key) {
                 case "sslrootcert":
