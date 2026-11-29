@@ -220,10 +220,6 @@ public class ClickHouseHelperClient implements AutoCloseable {
      * Maps {@code jdbcConnectionProperties} onto Client V2 Builder APIs.
      * TLS keys ({@code sslrootcert}, {@code sslcert}, {@code sslkey}) use dedicated
      * setters so mTLS works; everything else is passed through {@link Client.Builder#setOption}.
-     * Static (and parameterized rather than reading the instance field directly) so the
-     * mapping logic can be unit tested against a bare {@link Client.Builder} without
-     * going through {@link Client.Builder#build()}, which eagerly loads TLS material
-     * from disk and would require real certificate files to exist.
      */
     static void applyJdbcConnectionPropertiesV2(String jdbcConnectionProperties, Client.Builder clientBuilder) {
         if (jdbcConnectionProperties == null || jdbcConnectionProperties.isEmpty()) {
