@@ -446,4 +446,100 @@ public class ClickHouseHelperClientTest extends ClickHouseBase {
         Assertions.assertTrue(ClickHouseSinkConfig.CONFIG.configKeys().containsKey(ClickHouseSinkConfig.SET_COMPRESSION_METHOD));
         Assertions.assertEquals(true, ClickHouseSinkConfig.CONFIG.configKeys().get(ClickHouseSinkConfig.SET_COMPRESSION_METHOD).defaultValue);
     }
+
+    @Test
+    public void testJdbcConnectionPropertiesPassthroughAndDatabaseOnClientV2() {
+        // Covers the core V2 URL fix: addEndpoint(String) only accepts protocol/host/port,
+        // so the connector must pass an address-only URL and apply database + jdbc options
+        // via dedicated Builder APIs instead of appending them to the (ignored) URL.
+        // No TLS client-cert properties here so Client.Builder.build() does not need to
+        // load any certificate material from disk.
+        String jdbc = "sslmode=STRICT&custom_opt=1";
+        ClickHouseHelperClient client = new ClickHouseHelperClient.ClickHouseClientBuilder("clickhouse.example.com", 8443, null, null, -1)
+                .sslEnable(true)
+                .setJdbcConnectionProperties(jdbc)
+                .setDatabase("analytics")
+                .build();
+
+        Map<String, String> cfg = client.getClient().getConfiguration();
+        Assertions.assertEquals("STRICT", cfg.get("sslmode"));
+        Assertions.assertEquals("1", cfg.get("custom_opt"));
+        // Database is set via Builder, not the ignored URL path
+        Assertions.assertEquals("analytics", cfg.get(ClientConfigProperties.DATABASE.getKey()));
+    }
+
+    @Test
+    public void testApplyJdbcConnectionPropertiesV2_MapsTlsCertificates() {
+        // sslkey must map to client-v2 ssl_key (setClientKey); sslrootcert/sslcert keys match.
+        // TLS certificates alone do not select certificate authentication.
+        //
+        // Exercises ClickHouseHelperClient.applyJdbcConnectionPropertiesV2 directly against a
+        // bare Client.Builder rather than going through ClickHouseHelperClient.build(): the real
+        // Client.Builder.build() eagerly loads certificate files from disk when SSL auth /
+        // root certificates are configured, which would require real certificate files to exist
+        // on the filesystem just to unit-test the string-to-Builder-API mapping.
+        String jdbc = "sslrootcert=/certs/ca.crt&sslcert=/certs/client.crt&sslkey=/certs/client-key.pem";
+        Client.Builder clientBuilder = new Client.Builder();
+
+        ClickHouseHelperClient.applyJdbcConnectionPropertiesV2(jdbc, clientBuilder);
+
+        Map<String, String> cfg = getBuilderConfiguration(clientBuilder);
+        Assertions.assertEquals("/certs/ca.crt", cfg.get(ClientConfigProperties.CA_CERTIFICATE.getKey()));
+        Assertions.assertEquals("/certs/client.crt", cfg.get(ClientConfigProperties.SSL_CERTIFICATE.getKey()));
+        Assertions.assertEquals("/certs/client-key.pem", cfg.get(ClientConfigProperties.SSL_KEY.getKey()));
+        Assertions.assertNotEquals("true", cfg.get(ClientConfigProperties.SSL_AUTH.getKey()));
+    }
+
+    @Test
+    public void testApplyJdbcConnectionPropertiesV2_IsCaseInsensitive() {
+        String jdbc = "SSLROOTCERT=/certs/ca.crt&SSLCERT=/certs/client.crt&SSLKEY=/certs/client-key.pem&CUSTOM_OPT=1";
+        Client.Builder clientBuilder = new Client.Builder();
+
+        ClickHouseHelperClient.applyJdbcConnectionPropertiesV2(jdbc, clientBuilder);
+
+        Map<String, String> cfg = getBuilderConfiguration(clientBuilder);
+        Assertions.assertEquals("/certs/ca.crt", cfg.get(ClientConfigProperties.CA_CERTIFICATE.getKey()));
+        Assertions.assertEquals("/certs/client.crt", cfg.get(ClientConfigProperties.SSL_CERTIFICATE.getKey()));
+        Assertions.assertEquals("/certs/client-key.pem", cfg.get(ClientConfigProperties.SSL_KEY.getKey()));
+        Assertions.assertNotEquals("true", cfg.get(ClientConfigProperties.SSL_AUTH.getKey()));
+        Assertions.assertEquals("1", cfg.get("custom_opt"));
+    }
+
+    @Test
+    public void testCertificateAuthenticationPasswordSelection() {
+        Assertions.assertFalse(ClickHouseHelperClient.shouldSetPassword("", "sslcert=/certs/client.crt"));
+        Assertions.assertFalse(ClickHouseHelperClient.shouldSetPassword("secret", "sslcert=/certs/client.crt&ssl_authentication=true"));
+        Assertions.assertFalse(ClickHouseHelperClient.shouldSetPassword("", "SSL_AUTHENTICATION=true"));
+        Assertions.assertTrue(ClickHouseHelperClient.shouldSetPassword("secret", "sslcert=/certs/client.crt"));
+        Assertions.assertTrue(ClickHouseHelperClient.shouldSetPassword("", "sslcert=/certs/client.crt&ssl_authentication=false"));
+        Assertions.assertTrue(ClickHouseHelperClient.shouldSetPassword("secret", "ssl_authentication=false"));
+        Assertions.assertTrue(ClickHouseHelperClient.shouldSetPassword("secret", "sslmode=STRICT"));
+        Assertions.assertTrue(ClickHouseHelperClient.shouldSetPassword("", null));
+    }
+
+    @Test
+    public void testEmptyPasswordIsPreservedWithoutSslClientCertificate() {
+        ClickHouseHelperClient client = new ClickHouseHelperClient.ClickHouseClientBuilder("clickhouse.example.com", 8443, null, null, -1)
+                .sslEnable(true)
+                .setUsername("default")
+                .setPassword("")
+                .setDatabase("analytics")
+                .build();
+
+        Map<String, String> cfg = client.getClient().getConfiguration();
+        Assertions.assertTrue(cfg.containsKey(ClientConfigProperties.PASSWORD.getKey()));
+        Assertions.assertEquals("", cfg.get(ClientConfigProperties.PASSWORD.getKey()));
+    }
+
+    private static Map<String, String> getBuilderConfiguration(Client.Builder clientBuilder) {
+        try {
+            java.lang.reflect.Field configurationField = Client.Builder.class.getDeclaredField("configuration");
+            configurationField.setAccessible(true);
+            //noinspection unchecked
+            return (Map<String, String>) configurationField.get(clientBuilder);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError("Unable to read Client.Builder configuration via reflection", e);
+        }
+    }
+
 }

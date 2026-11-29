@@ -161,43 +161,36 @@ public class ClickHouseHelperClient implements AutoCloseable {
         if (this.sslEnabled)
             protocol += "s";
 
-        String tmpJdbcConnectionProperties = jdbcConnectionProperties;
-        if (tmpJdbcConnectionProperties != null && !tmpJdbcConnectionProperties.startsWith("?")) {
-            tmpJdbcConnectionProperties = "?" + tmpJdbcConnectionProperties;
-        }
-
-        String url = String.format("%s://%s:%d/%s%s",
-                protocol,
-                hostname,
-                port,
-                database,
-                tmpJdbcConnectionProperties
-        );
-
+        // addEndpoint(String) ignores query strings, so apply JDBC properties through
+        // Client.Builder APIs instead of appending them to the URL.
+        String url = String.format("%s://%s:%d/%s", protocol, hostname, port, database);
         LOGGER.info("ClickHouse URL: {}", url);
-
 
         Client.Builder clientBuilder = new Client.Builder()
                 .addEndpoint(url)
                 .setUsername(this.username)
-                .setPassword(this.password)
                 .setClientName(CONNECT_CLIENT_NAME)
                 // Keep the response format aligned with the explicit V1 COMPRESS=false setting.
                 .compressServerResponse(false)
                 .setDefaultDatabase(this.database);
 
+        // Client V2 rejects combining password authentication with SSL client
+        // certificate authentication. A client certificate is TLS material first:
+        // with a non-empty password it is used for mTLS plus password login, while
+        // certificate-only authentication is selected when ssl_authentication=true
+        // or when the password is empty. Otherwise preserve even an empty password
+        // because ClickHouse treats an omitted password differently.
+        if (shouldSetPassword(this.password, jdbcConnectionProperties)) {
+            clientBuilder.setPassword(this.password);
+        }
+
         if (setCompressionMethod) {
             clientBuilder.serverSetting(NETWORK_COMPRESSION_METHOD, LZ4);
         }
 
-        if (jdbcConnectionProperties != null && !jdbcConnectionProperties.isEmpty()) {
-            String props = jdbcConnectionProperties.startsWith("?") ? jdbcConnectionProperties.substring(1) : jdbcConnectionProperties;
-            for (String pair : props.split("&")) {
-                String[] kv = pair.split("=", 2);
-                if (kv.length == 2 && !kv[0].isEmpty()) {
-                    clientBuilder.setOption(kv[0], kv[1]);
-                }
-            }
+        applyJdbcConnectionPropertiesV2(jdbcConnectionProperties, clientBuilder);
+        if (usesCertificateAuthentication(this.password, jdbcConnectionProperties)) {
+            clientBuilder.useSSLAuthentication(true);
         }
 
         if (ClickHouseProxyType.HTTP.equals(proxyType)) {
@@ -210,6 +203,90 @@ public class ClickHouseHelperClient implements AutoCloseable {
             clientBuilder.sslSocketSNI(sslSocketSni);
         }
         return clientBuilder.build();
+    }
+
+    static boolean shouldSetPassword(String password, String jdbcConnectionProperties) {
+        return password != null && !usesCertificateAuthentication(password, jdbcConnectionProperties);
+    }
+
+    private static boolean usesCertificateAuthentication(String password, String jdbcConnectionProperties) {
+        Boolean explicit = certificateAuthenticationSetting(jdbcConnectionProperties);
+        if (explicit != null) {
+            return explicit;
+        }
+        return hasClientCertificate(jdbcConnectionProperties) && (password == null || password.isEmpty());
+    }
+
+    private static Boolean certificateAuthenticationSetting(String jdbcConnectionProperties) {
+        if (jdbcConnectionProperties == null) {
+            return null;
+        }
+        String props = jdbcConnectionProperties.startsWith("?")
+                ? jdbcConnectionProperties.substring(1)
+                : jdbcConnectionProperties;
+        for (String pair : props.split("&")) {
+            String[] kv = pair.split("=", 2);
+            if (kv.length == 2 && kv[0].equalsIgnoreCase("ssl_authentication")) {
+                return Boolean.parseBoolean(kv[1]);
+            }
+        }
+        return null;
+    }
+
+    private static boolean hasClientCertificate(String jdbcConnectionProperties) {
+        if (jdbcConnectionProperties == null) {
+            return false;
+        }
+        String props = jdbcConnectionProperties.startsWith("?")
+                ? jdbcConnectionProperties.substring(1)
+                : jdbcConnectionProperties;
+        for (String pair : props.split("&")) {
+            String[] kv = pair.split("=", 2);
+            if (kv.length == 2 && kv[0].equalsIgnoreCase("sslcert") && !kv[1].isEmpty()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Maps {@code jdbcConnectionProperties} onto Client V2 Builder APIs.
+     * TLS keys ({@code sslrootcert}, {@code sslcert}, {@code sslkey}) use dedicated
+     * setters so mTLS works; everything else is passed through {@link Client.Builder#setOption}.
+     */
+    static void applyJdbcConnectionPropertiesV2(String jdbcConnectionProperties, Client.Builder clientBuilder) {
+        if (jdbcConnectionProperties == null || jdbcConnectionProperties.isEmpty()) {
+            return;
+        }
+        String props = jdbcConnectionProperties.startsWith("?")
+                ? jdbcConnectionProperties.substring(1)
+                : jdbcConnectionProperties;
+        for (String pair : props.split("&")) {
+            if (pair.isEmpty()) {
+                continue;
+            }
+            String[] kv = pair.split("=", 2);
+            if (kv.length != 2 || kv[0].isEmpty()) {
+                continue;
+            }
+            String key = kv[0].toLowerCase(Locale.ROOT);
+            String value = kv[1];
+            switch (key) {
+                case "sslrootcert":
+                    clientBuilder.setRootCertificate(value);
+                    break;
+                case "sslcert":
+                    clientBuilder.setClientCertificate(value);
+                    break;
+                case "sslkey":
+                case "ssl_key":
+                    clientBuilder.setClientKey(value);
+                    break;
+                default:
+                    clientBuilder.setOption(key, value);
+                    break;
+            }
+        }
     }
 
     public boolean ping() {

@@ -9,6 +9,12 @@
 
 ## Improvements
 
+* Client V2 now applies `jdbcConnectionProperties` through the client builder, including `sslrootcert`, `sslcert`,
+  and `sslkey` for mutual TLS. This is supported only with client V2; client V1 behavior is unchanged. Certificate
+  authentication is selected with `ssl_authentication=true`, or with `sslcert` when the password is empty; in that mode
+  the password is omitted because client V2 rejects combining it with certificate authentication.
+  (https://github.com/ClickHouse/clickhouse-kafka-connect/pull/855)
+
 * New `additionalRetriableErrorCodes` setting (default empty). ClickHouse server error codes listed here are retried
   like the built-in list, so a transient code the connector does not know about redelivers the batch instead of
   failing the task. Redelivery follows the Connect framework's `RetriableException` semantics (no retry budget, bypasses
