@@ -173,8 +173,10 @@ public class ClickHouseHelperClient implements AutoCloseable {
                 .setDefaultDatabase(this.database);
 
         // Client V2 rejects combining password authentication with SSL client
-        // certificate authentication. An explicit client certificate selects
-        // certificate authentication; otherwise preserve even an empty password
+        // certificate authentication. A client certificate is TLS material first:
+        // with a non-empty password it is used for mTLS plus password login, while
+        // certificate-only authentication is selected when ssl_authentication=true
+        // or when the password is empty. Otherwise preserve even an empty password
         // because ClickHouse treats an omitted password differently.
         if (shouldSetPassword(this.password, jdbcConnectionProperties)) {
             clientBuilder.setPassword(this.password);
@@ -185,6 +187,9 @@ public class ClickHouseHelperClient implements AutoCloseable {
         }
 
         applyJdbcConnectionPropertiesV2(jdbcConnectionProperties, clientBuilder);
+        if (usesCertificateAuthentication(this.password, jdbcConnectionProperties)) {
+            clientBuilder.useSSLAuthentication(true);
+        }
 
         if (proxyType != null && !proxyType.equals(ClickHouseProxyType.IGNORE)) {
             clientBuilder.addProxy(ProxyType.HTTP, proxyHost, proxyPort);
@@ -197,7 +202,31 @@ public class ClickHouseHelperClient implements AutoCloseable {
     }
 
     static boolean shouldSetPassword(String password, String jdbcConnectionProperties) {
-        return password != null && !hasClientCertificate(jdbcConnectionProperties);
+        return password != null && !usesCertificateAuthentication(password, jdbcConnectionProperties);
+    }
+
+    private static boolean usesCertificateAuthentication(String password, String jdbcConnectionProperties) {
+        Boolean explicit = certificateAuthenticationSetting(jdbcConnectionProperties);
+        if (explicit != null) {
+            return explicit;
+        }
+        return hasClientCertificate(jdbcConnectionProperties) && (password == null || password.isEmpty());
+    }
+
+    private static Boolean certificateAuthenticationSetting(String jdbcConnectionProperties) {
+        if (jdbcConnectionProperties == null) {
+            return null;
+        }
+        String props = jdbcConnectionProperties.startsWith("?")
+                ? jdbcConnectionProperties.substring(1)
+                : jdbcConnectionProperties;
+        for (String pair : props.split("&")) {
+            String[] kv = pair.split("=", 2);
+            if (kv.length == 2 && kv[0].equalsIgnoreCase("ssl_authentication")) {
+                return Boolean.parseBoolean(kv[1]);
+            }
+        }
+        return null;
     }
 
     private static boolean hasClientCertificate(String jdbcConnectionProperties) {
@@ -244,7 +273,6 @@ public class ClickHouseHelperClient implements AutoCloseable {
                     break;
                 case "sslcert":
                     clientBuilder.setClientCertificate(value);
-                    clientBuilder.useSSLAuthentication(true);
                     break;
                 case "sslkey":
                 case "ssl_key":

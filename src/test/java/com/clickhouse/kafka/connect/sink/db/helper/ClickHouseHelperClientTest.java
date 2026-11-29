@@ -435,9 +435,9 @@ public class ClickHouseHelperClientTest extends ClickHouseBase {
     }
 
     @Test
-    public void testApplyJdbcConnectionPropertiesV2_MapsTlsCertificatesAndSslAuth() {
-        // sslkey must map to client-v2 ssl_key (setClientKey); sslrootcert/sslcert keys match;
-        // sslcert also enables useSSLAuthentication. Generic options pass through setOption.
+    public void testApplyJdbcConnectionPropertiesV2_MapsTlsCertificates() {
+        // sslkey must map to client-v2 ssl_key (setClientKey); sslrootcert/sslcert keys match.
+        // TLS certificates alone do not select certificate authentication.
         //
         // Exercises ClickHouseHelperClient.applyJdbcConnectionPropertiesV2 directly against a
         // bare Client.Builder rather than going through ClickHouseHelperClient.build(): the real
@@ -453,7 +453,7 @@ public class ClickHouseHelperClientTest extends ClickHouseBase {
         Assertions.assertEquals("/certs/ca.crt", cfg.get(ClientConfigProperties.CA_CERTIFICATE.getKey()));
         Assertions.assertEquals("/certs/client.crt", cfg.get(ClientConfigProperties.SSL_CERTIFICATE.getKey()));
         Assertions.assertEquals("/certs/client-key.pem", cfg.get(ClientConfigProperties.SSL_KEY.getKey()));
-        Assertions.assertEquals("true", cfg.get(ClientConfigProperties.SSL_AUTH.getKey()));
+        Assertions.assertNotEquals("true", cfg.get(ClientConfigProperties.SSL_AUTH.getKey()));
     }
 
     @Test
@@ -467,14 +467,18 @@ public class ClickHouseHelperClientTest extends ClickHouseBase {
         Assertions.assertEquals("/certs/ca.crt", cfg.get(ClientConfigProperties.CA_CERTIFICATE.getKey()));
         Assertions.assertEquals("/certs/client.crt", cfg.get(ClientConfigProperties.SSL_CERTIFICATE.getKey()));
         Assertions.assertEquals("/certs/client-key.pem", cfg.get(ClientConfigProperties.SSL_KEY.getKey()));
-        Assertions.assertEquals("true", cfg.get(ClientConfigProperties.SSL_AUTH.getKey()));
+        Assertions.assertNotEquals("true", cfg.get(ClientConfigProperties.SSL_AUTH.getKey()));
         Assertions.assertEquals("1", cfg.get("custom_opt"));
     }
 
     @Test
-    public void testSslClientCertificateTakesPrecedenceOverPassword() {
-        Assertions.assertFalse(ClickHouseHelperClient.shouldSetPassword("secret", "sslcert=/certs/client.crt"));
-        Assertions.assertFalse(ClickHouseHelperClient.shouldSetPassword("", "SSLCERT=/certs/client.crt"));
+    public void testCertificateAuthenticationPasswordSelection() {
+        Assertions.assertFalse(ClickHouseHelperClient.shouldSetPassword("", "sslcert=/certs/client.crt"));
+        Assertions.assertFalse(ClickHouseHelperClient.shouldSetPassword("secret", "sslcert=/certs/client.crt&ssl_authentication=true"));
+        Assertions.assertFalse(ClickHouseHelperClient.shouldSetPassword("", "SSL_AUTHENTICATION=true"));
+        Assertions.assertTrue(ClickHouseHelperClient.shouldSetPassword("secret", "sslcert=/certs/client.crt"));
+        Assertions.assertTrue(ClickHouseHelperClient.shouldSetPassword("", "sslcert=/certs/client.crt&ssl_authentication=false"));
+        Assertions.assertTrue(ClickHouseHelperClient.shouldSetPassword("secret", "ssl_authentication=false"));
         Assertions.assertTrue(ClickHouseHelperClient.shouldSetPassword("secret", "sslmode=STRICT"));
         Assertions.assertTrue(ClickHouseHelperClient.shouldSetPassword("", null));
     }
