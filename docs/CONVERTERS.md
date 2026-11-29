@@ -1,241 +1,121 @@
 # Choosing a Kafka Connect converter
 
-This guide helps you pick between `JsonConverter` and `StringConverter` for the ClickHouse Kafka Connect Sink, and documents the connector settings that go with each path (`value.converter.schemas.enable`, `customInsertFormat`, `insertFormat`).
+Choose the converter that matches the bytes already present on the Kafka topic. A converter selects the input format; it is not a general transformation step. In particular, do not use `JsonConverter` or `StringConverter` for Avro or Protobuf payloads, and do not convert Avro to JSON only as a sink workaround.
 
-For Avro / Protobuf (Schema Registry) recipes, see the [public documentation](https://clickhouse.com/docs/en/integrations/kafka/clickhouse-kafka-connect-sink). Design and exactly-once behavior live in [`DESIGN.md`](./DESIGN.md).
+## Overview
 
-## Quick decision guide
+| Kafka value input | Converter to configure | Insert path | Use it when | Main limitation |
+| --- | --- | --- | --- | --- |
+| Plain JSON objects without a Connect schema envelope | `org.apache.kafka.connect.json.JsonConverter` with `value.converter.schemas.enable=false` | `JSONEachRow` | Application JSON or flattened CDC JSON should map to table columns by field name | No Connect schema, so `auto.evolve` is unavailable and every record is serialized as JSON text |
+| JSON with an embedded Connect schema (`schema` + `payload`) | `JsonConverter` with `value.converter.schemas.enable=true` | Schema-based insert, normally RowBinary | Producers already emit typed Connect schema envelopes | Fails or misreads data when the topic actually contains plain JSON without the envelope |
+| Avro or Protobuf with Schema Registry | The corresponding Avro or Protobuf converter | Schema-based insert, normally RowBinary | A schema-registry pipeline needs typed values and schema evolution | Outside the JSON/StringConverter decision; converting it through JSON adds cost and can lose type fidelity |
+| Preformatted CSV, TSV, or JSONEachRow text | `org.apache.kafka.connect.storage.StringConverter` with `customInsertFormat=true` and a matching `insertFormat` | Direct ClickHouse text input format | Producers already emit the exact row format ClickHouse should parse | The text must exactly match the chosen format; there is no Connect schema or `auto.evolve` support |
 
-| Your Kafka value payload | Recommended converter | Key connector settings |
-| --- | --- | --- |
-| JSON objects (typical apps / CDC flattened JSON) | `org.apache.kafka.connect.json.JsonConverter` | `value.converter.schemas.enable=false` (usual case) |
-| JSON with an embedded Connect schema envelope | `JsonConverter` | `value.converter.schemas.enable=true` |
-| Pre-formatted line-oriented text (CSV / TSV / JSONEachRow lines) you want ClickHouse to parse as-is | `org.apache.kafka.connect.storage.StringConverter` | `customInsertFormat=true` **and** `insertFormat` = `CSV`, `TSV`, or `JSON` |
-| Avro / Protobuf with Schema Registry | Avro / Protobuf converter | See public docs; uses RowBinary unless `bypassRowBinary=true` |
+All paths insert into an existing ClickHouse table. JSON paths match fields by name; CSV and TSV match values by column position.
 
-**Rule of thumb**
+## Plain JSON objects
 
-- Prefer **JsonConverter (schemas disabled)** for structured JSON that should map to table columns via `JSONEachRow`.
-- Prefer **StringConverter + custom insert format** when producers already emit ClickHouse-ready text and you want a lower-overhead passthrough path.
-- Do **not** use StringConverter without setting `insertFormat` — the sink fails at runtime (see [Failure modes](#failure-modes)).
+Use this path when values are ordinary JSON objects, for example:
 
-## How converters map inside the connector
+```json
+{"user_id": 42, "event_type": "click", "ts": "2026-10-01 12:00:00"}
+```
 
-| Kafka Connect value converter | Internal convertor | ClickHouse insert format |
-| --- | --- | --- |
-| `JsonConverter` with `schemas.enable=false` | Schemaless JSON path | `JSONEachRow` |
-| `JsonConverter` with `schemas.enable=true` (or Avro / Protobuf) | Schema-based path | `RowBinary` / `RowBinaryWithDefaults` by default; `JSONEachRow` when `bypassRowBinary=true` |
-| `StringConverter` | String path | `CSV`, `TSV`, or `JSONEachRow` from `insertFormat` |
-
-The sink always writes into an **existing** ClickHouse table. Column names / order must match what the chosen format expects (JSON field names for JSON paths; column order for CSV/TSV).
-
-## JsonConverter
-
-### Schemaless JSON (recommended default)
-
-Use when topic values are plain JSON objects (no Connect `schema` / `payload` wrapper).
+Configure the connector with:
 
 ```properties
 value.converter=org.apache.kafka.connect.json.JsonConverter
 value.converter.schemas.enable=false
 ```
 
-JSON example:
+This is the usual JSON choice because the payload already contains the field names ClickHouse needs. The connector serializes the schemaless value as `JSONEachRow`.
+
+Limitations:
+
+- `auto.evolve=true` is not supported because schemaless JSON has no Connect schema.
+- Nested JSON must still match the table design or be reshaped before the sink.
+- The connector pays JSON serialization cost for every record. For high-volume topics, compare this with preformatted text or a schema-based binary path instead of assuming either is faster.
+
+If `value.converter.schemas.enable=true` is set for this payload shape, the converter expects a `schema`/`payload` envelope and plain JSON records fail before they reach the sink.
+
+## JSON with a Connect schema envelope
+
+Use this path only when producers emit Kafka Connect JSON envelopes, for example:
 
 ```json
 {
-  "name": "clickhouse-connect",
-  "config": {
-    "connector.class": "com.clickhouse.kafka.connect.ClickHouseSinkConnector",
-    "hostname": "<hostname>",
-    "port": "8443",
-    "ssl": "true",
-    "database": "default",
-    "username": "default",
-    "password": "<password>",
-    "topics": "<topic_name>",
-    "value.converter": "org.apache.kafka.connect.json.JsonConverter",
-    "value.converter.schemas.enable": "false"
-  }
+  "schema": {
+    "type": "struct",
+    "fields": [
+      {"field": "user_id", "type": "int64"},
+      {"field": "event_type", "type": "string"}
+    ]
+  },
+  "payload": {"user_id": 42, "event_type": "click"}
 }
 ```
 
-**Behavior**
-
-- Each record is serialized and inserted with ClickHouse `JSONEachRow`.
-- Unknown JSON fields are skipped when `input_format_skip_unknown_fields=1` (set by the connector by default).
-- Missing columns use ClickHouse defaults / nullability rules.
-
-**Pros**
-
-- Natural fit for application JSON and most Kafka JSON topics.
-- Field names map to columns without relying on CSV/TSV column order.
-- Matches the examples in the README, Support Scripts, and public docs.
-
-**Cons / limits**
-
-- Connect-side JSON serialize/deserialize cost on every record (see [Performance](#performance-tradeoffs)).
-- Nested JSON may need SMTs (for example `Flatten`) or a matching ClickHouse nested / JSON column design.
-- `auto.evolve` requires a Connect schema; schemaless JSON cannot use it.
-
-### JSON with schemas enabled
+Configure the connector with:
 
 ```properties
 value.converter=org.apache.kafka.connect.json.JsonConverter
 value.converter.schemas.enable=true
 ```
 
-**When to use**
+The embedded schema puts the record on the schema-based path. That path normally inserts through RowBinary and is the JSON path that can support schema-aware behavior such as `auto.evolve`.
 
-- Producers emit the Connect schema envelope (`schema` + `payload`).
-- You want schema-driven typing and the RowBinary insert path (same family as Avro/Protobuf).
+Limitations:
 
-**Failure modes if mis-set**
+- This is not the right setting for plain JSON objects. Enable it only when the envelope is present in every record.
+- JSON text remains less compact than a binary schema-registry format for dense typed pipelines.
+- `bypassRowBinary=true` can force `JSONEachRow` on this schema-based path, but it does not make the record schemaless and is not a substitute for choosing the correct converter.
 
-| Misconfiguration | Symptom | Fix |
-| --- | --- | --- |
-| Topic has plain JSON but `schemas.enable=true` | Converter / parse errors; connector cannot read values as Connect schema envelopes | Set `value.converter.schemas.enable=false` |
-| Topic has schema envelopes but `schemas.enable=false` | Wrong structure inserted, blank/zero columns, or ClickHouse type errors | Enable schemas **or** strip the envelope upstream (SMT / producer change) |
-| Field names do not match table columns | Blank/zero values or insert errors | Align names, or use Flatten / `topic2TableMap` as appropriate |
+## Preformatted CSV, TSV, or JSONEachRow text
 
-Also ensure worker-level defaults do not override the connector: if the worker forces a different `value.converter` / schema flag, set the converter explicitly on the connector config.
+Use `StringConverter` when the producer already writes rows in the exact text format ClickHouse should parse. For example, when a CSV value already looks like:
 
-## StringConverter
+```text
+42,click,2026-10-01 12:00:00
+```
 
-StringConverter treats each Kafka value as a raw string and sends those bytes to ClickHouse in the format you select. This is the passthrough path for pre-formatted rows.
-
-### Required settings
+configure the connector with:
 
 ```properties
 value.converter=org.apache.kafka.connect.storage.StringConverter
 customInsertFormat=true
-insertFormat=<CSV|TSV|JSON>
+insertFormat=CSV
 ```
 
-| Setting | Purpose |
-| --- | --- |
-| `customInsertFormat` | Declares that StringConverter should use a custom ClickHouse insert format (ConfigDef default: `false`). Set to `true` whenever you use StringConverter with this sink. |
-| `insertFormat` | One of `CSV`, `TSV`, or `JSON` (case-insensitive). Maps to ClickHouse `CSV`, `TSV`, or `JSONEachRow`. Default / unset behaves as `NONE` and fails at runtime for string records. |
+Use `insertFormat=TSV` for tab-separated rows. Use `insertFormat=JSON` when each value is already one JSONEachRow object and you want ClickHouse to parse that text directly instead of using `JsonConverter` to deserialize and reserialize it.
 
-### Choosing `insertFormat`
+This path avoids most Connect-side conversion work. It is useful for high-throughput pipelines whose producers already generate ClickHouse-ready rows.
 
-| `insertFormat` | ClickHouse format | Choose when |
+Limitations:
+
+- `customInsertFormat=true` and a non-default `insertFormat` are required. Without them, string records fail at runtime with `using org.apache.kafka.connect.storage.StringConverter, but did not enable.`
+- CSV and TSV are positional. Column order, quoting, null representation, and escaping must match the target table and ClickHouse input format.
+- `insertFormat=JSON` means ClickHouse `JSONEachRow` text; it does not mean a Kafka Connect schema envelope.
+- There is no Connect schema, so `auto.evolve` is unsupported.
+- Lower Connect CPU does not guarantee lower end-to-end cost: ClickHouse still parses CSV, TSV, or JSON text. Validate batch size, ClickHouse CPU, and consumer lag before choosing this path for performance.
+
+## Avro and Protobuf
+
+Avro and Protobuf are separate schema-registry input formats, not inputs for `JsonConverter` or `StringConverter`. Use the appropriate Schema Registry converter and the schema-based insert path described in the [public Kafka Connect Sink documentation](https://clickhouse.com/docs/en/integrations/kafka/clickhouse-kafka-connect-sink).
+
+Do not convert Avro or Protobuf to JSON merely to make this sink consume it. That conversion belongs upstream only if the pipeline deliberately changes its data contract; it adds serialization cost and can lose schema or type information. `bypassRowBinary=true` is an insert-format option for already schema-based records, not an Avro-to-JSON conversion feature.
+
+## Quick failure checks
+
+| Symptom | Likely cause | Correction |
 | --- | --- | --- |
-| `CSV` | `CSV` | Producers emit CSV rows; column **order** must match the table |
-| `TSV` | `TSV` | Same as CSV but tab-separated |
-| `JSON` | `JSONEachRow` | Each Kafka message is one JSON object **per line** (not a Connect schema envelope). Useful when you want JSON text passthrough without JsonConverter parsing into Connect structs |
+| Records fail before insert with schema-envelope errors | Plain JSON is consumed with `value.converter.schemas.enable=true` | Set it to `false`, or change the producer to emit real Connect envelopes |
+| Runtime error says StringConverter was not enabled | `customInsertFormat` or `insertFormat` is missing | Set `customInsertFormat=true` and `insertFormat` to `CSV`, `TSV`, or `JSON` |
+| ClickHouse rejects rows as malformed | `insertFormat` does not match the text payload | Validate one record with `clickhouse-client` using the same ClickHouse format |
+| Values land in wrong columns | CSV/TSV column order does not match the table | Fix producer column order or use a name-based JSON path |
+| New fields do not evolve the table | The input is schemaless JSON or StringConverter text | Use a schema-based input format for `auto.evolve` |
 
-The connector appends a trailing newline for CSV/TSV rows when the payload does not already end with `\n`.
+## Further reading
 
-### Config snippets
-
-**CSV**
-
-```json
-{
-  "name": "clickhouse-connect-string-csv",
-  "config": {
-    "connector.class": "com.clickhouse.kafka.connect.ClickHouseSinkConnector",
-    "hostname": "<hostname>",
-    "port": "8443",
-    "ssl": "true",
-    "database": "default",
-    "username": "default",
-    "password": "<password>",
-    "topics": "<topic_name>",
-    "value.converter": "org.apache.kafka.connect.storage.StringConverter",
-    "customInsertFormat": "true",
-    "insertFormat": "CSV"
-  }
-}
-```
-
-**TSV** — same as above with `"insertFormat": "TSV"`.
-
-**JSONEachRow lines** — same as above with `"insertFormat": "JSON"`.
-
-### Pros
-
-- Lower Connect CPU than JsonConverter when values are already ClickHouse-ready text (no JSON→Connect struct→JSON round trip).
-- Fits dump / ETL pipelines that already produce CSV, TSV, or JSONEachRow.
-- ClickHouse performs parsing; useful for high-throughput, low-latency ingest when batching is tuned.
-
-### Cons / limits
-
-- **Must** set `customInsertFormat` + a non-`NONE` `insertFormat` or the task throws (see below).
-- CSV/TSV are positional: column order and escaping must match the table; renames break silently or fail inserts.
-- No Connect schema on the string path — `auto.evolve` is not supported.
-- You are responsible for producing valid rows for the chosen ClickHouse format (quotes, escapes, one row per message unless you intentionally batch lines).
-
-## Failure modes
-
-### StringConverter without custom insert format
-
-If string records are ingested while `insertFormat` resolves to `NONE` (the default when unset), `ClickHouseWriter` throws:
-
-```text
-using org.apache.kafka.connect.storage.StringConverter, but did not enable.
-```
-
-**Fix**
-
-```properties
-customInsertFormat=true
-insertFormat=JSON
-```
-
-(or `CSV` / `TSV` to match the payload). Restart the connector task after updating config.
-
-### Schema flag mismatches (JsonConverter)
-
-- **Schemas enabled unintentionally** on plain JSON topics → converter exceptions before the sink runs. Disable `value.converter.schemas.enable`.
-- **Schemas disabled** on schema-envelope topics → malformed inserts / empty columns. Enable schemas or change the producer format.
-- Worker defaults differ from connector config → set both `value.converter` and `value.converter.schemas.enable` on the **connector** so they are unambiguous.
-
-### `insertFormat` mismatch
-
-| Situation | Likely result |
-| --- | --- |
-| CSV payload with `insertFormat=JSON` (or the reverse) | ClickHouse parse errors; with `errors.tolerance=all`, batches go to the DLQ if configured |
-| Wrong CSV/TSV column order | Values land in the wrong columns or type conversion errors |
-| Multi-line or partial rows in one Kafka message | Truncated / merged rows depending on format rules |
-
-Validate a sample offline with `clickhouse-client` (`FORMAT CSV` / `TSV` / `JSONEachRow`) before pointing the connector at a high-volume topic.
-
-### Related knobs (schema-based path only)
-
-- `bypassRowBinary=true` — force `JSONEachRow` for schema-based data (Avro/Protobuf/JSON-with-schema) when RowBinary is a poor fit (for example sparse columns where Nullable/Default are unacceptable). Not a substitute for StringConverter settings.
-- `bypassSchemaValidation` — advanced escape hatch; prefer fixing schema/table alignment.
-
-## Performance tradeoffs
-
-| Path | Connect-side work | ClickHouse-side work | Guidance |
-| --- | --- | --- | --- |
-| JsonConverter (schemaless) | Deserialize JSON to Connect structures, then serialize to `JSONEachRow` | Parse `JSONEachRow` | Best default for structured JSON; tune `max.poll.records`, fetch sizes, and optional `bufferCount` for throughput |
-| StringConverter + `insertFormat` | Minimal (string bytes + optional newline) | Parse CSV / TSV / `JSONEachRow` | Prefer for high-throughput when producers already emit the target text format; reduces Connect CPU and GC pressure |
-| Schema + RowBinary | Typed conversion to binary | Efficient binary insert | Prefer for Avro/Protobuf; usually better than JSON text for dense typed pipelines |
-
-**High-throughput tips**
-
-1. Pick the converter that matches the **bytes already on the topic** — avoid JsonConverter if the payload is already CSV destined for `insertFormat=CSV`.
-2. Prefer larger batches (`consumer.override.max.poll.records`, fetch byte limits) so ClickHouse sees fewer, larger inserts.
-3. Consider ClickHouse `async_insert` via `clickhouseSettings` when batches stay small; keep `wait_for_async_insert=1` with `exactlyOnce=true`.
-4. Measure with the repo `benchmark` module and connector JMX metrics (`recordProcessingTime`, `taskProcessingTime`) rather than guessing.
-
-StringConverter is **not** automatically faster if ClickHouse then spends more time parsing awkward CSV or if you shrink batches. Always validate end-to-end lag and CPU.
-
-## Troubleshooting checklist
-
-1. Confirm `value.converter` on the **connector** (not only the worker).
-2. For JSON: confirm `value.converter.schemas.enable` matches the payload shape.
-3. For strings: confirm `customInsertFormat=true` and `insertFormat` is `CSV`, `TSV`, or `JSON`.
-4. Reproduce one record with `clickhouse-client` using the same FORMAT.
-5. If values are blank/zero, check field names vs table columns (Flatten SMT is a common fix for nested CDC JSON).
-6. Enable a DLQ (`errors.tolerance=all` + `errors.deadletterqueue.topic.name`) while debugging bad rows.
-
-## Examples and cross-links
-
-- Public docs (install, full config table, string support): [ClickHouse Kafka Connect Sink](https://clickhouse.com/docs/en/integrations/kafka/clickhouse-kafka-connect-sink)
-- Local design / exactly-once: [`docs/DESIGN.md`](./DESIGN.md)
-- Ready-made connector JSON (note which converter each recipe uses): [`Support Scripts.md`](../Support%20Scripts.md)
-- Contribution workflow: [`CONTRIBUTING.md`](../CONTRIBUTING.md)
+- [ClickHouse Kafka Connect Sink documentation](https://clickhouse.com/docs/en/integrations/kafka/clickhouse-kafka-connect-sink)
+- [`docs/DESIGN.md`](./DESIGN.md) for connector architecture and exactly-once behavior
+- [`Support Scripts.md`](../Support%20Scripts.md) for complete connector configuration examples
