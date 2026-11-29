@@ -173,9 +173,10 @@ public class ClickHouseHelperClient implements AutoCloseable {
                 .setDefaultDatabase(this.database);
 
         // Client V2 rejects combining password authentication with SSL client
-        // certificate authentication. Keep empty passwords for password-only
-        // connections because ClickHouse treats an omitted password differently.
-        if (this.password != null && (!this.password.isEmpty() || !hasClientCertificate(jdbcConnectionProperties))) {
+        // certificate authentication. An explicit client certificate selects
+        // certificate authentication; otherwise preserve even an empty password
+        // because ClickHouse treats an omitted password differently.
+        if (shouldSetPassword(this.password, jdbcConnectionProperties)) {
             clientBuilder.setPassword(this.password);
         }
 
@@ -193,6 +194,10 @@ public class ClickHouseHelperClient implements AutoCloseable {
         }
         client = clientBuilder.build();
         return client;
+    }
+
+    static boolean shouldSetPassword(String password, String jdbcConnectionProperties) {
+        return password != null && !hasClientCertificate(jdbcConnectionProperties);
     }
 
     private static boolean hasClientCertificate(String jdbcConnectionProperties) {

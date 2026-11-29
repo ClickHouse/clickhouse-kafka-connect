@@ -472,6 +472,14 @@ public class ClickHouseHelperClientTest extends ClickHouseBase {
     }
 
     @Test
+    public void testSslClientCertificateTakesPrecedenceOverPassword() {
+        Assertions.assertFalse(ClickHouseHelperClient.shouldSetPassword("secret", "sslcert=/certs/client.crt"));
+        Assertions.assertFalse(ClickHouseHelperClient.shouldSetPassword("", "SSLCERT=/certs/client.crt"));
+        Assertions.assertTrue(ClickHouseHelperClient.shouldSetPassword("secret", "sslmode=STRICT"));
+        Assertions.assertTrue(ClickHouseHelperClient.shouldSetPassword("", null));
+    }
+
+    @Test
     public void testEmptyPasswordIsPreservedWithoutSslClientCertificate() {
         ClickHouseHelperClient client = new ClickHouseHelperClient.ClickHouseClientBuilder("clickhouse.example.com", 8443, null, null, -1)
                 .sslEnable(true)
