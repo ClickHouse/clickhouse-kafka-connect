@@ -30,7 +30,7 @@ commonsLang3 = "3.21.0"
 slf4j = "2.0.20"
 
 # Plugins
-spotless = "8.10.4"
+spotless = "8.12.0"
 shadow = "8.3.5"
 protobufPlugin = "0.10.0"
 
