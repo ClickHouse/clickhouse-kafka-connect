@@ -5,6 +5,11 @@
 * Fixed silent loss of fields whose ClickHouse column names contain `/` by preserving JSON escaping in
   DESCRIBE responses with both client V1 and V2. Existing support for escaped column comments is preserved.
   (https://github.com/ClickHouse/clickhouse-kafka-connect/issues/838)
+* Fixed connector config validation failing on Kafka Connect 4.1+ with `VersionedPluginLoadingException:
+  Single version must be surrounded by []`. `ClickHouseSinkConnector.version()` returned the ClickHouse Java client
+  version (`clickhouse-client 0.9.6 (revision: ...)`), which is not a valid plugin version. The connector and task
+  now return the connector artifact version.
+  (https://github.com/ClickHouse/clickhouse-kafka-connect/issues/911)
 # Unreleased
 
 ## Improvements
