@@ -8,6 +8,7 @@ import com.clickhouse.client.ClickHouseProtocol;
 import com.clickhouse.client.ClickHouseRequest;
 import com.clickhouse.client.ClickHouseResponse;
 import com.clickhouse.client.api.Client;
+import com.clickhouse.client.api.ClientConfigProperties;
 import com.clickhouse.client.api.enums.ProxyType;
 import com.clickhouse.client.api.insert.InsertSettings;
 import com.clickhouse.client.api.query.GenericRecord;
@@ -166,11 +167,12 @@ public class ClickHouseHelperClient implements AutoCloseable {
             tmpJdbcConnectionProperties = "?" + tmpJdbcConnectionProperties;
         }
 
-        String url = String.format("%s://%s:%d/%s%s",
+        // client-v2 0.10.0+ sends requests to the endpoint path verbatim, so the database must not be part of it;
+        // it is applied through setDefaultDatabase instead.
+        String url = String.format("%s://%s:%d/%s",
                 protocol,
                 hostname,
                 port,
-                database,
                 tmpJdbcConnectionProperties
         );
 
@@ -189,6 +191,10 @@ public class ClickHouseHelperClient implements AutoCloseable {
         if (setCompressionMethod) {
             clientBuilder.serverSetting(NETWORK_COMPRESSION_METHOD, LZ4);
         }
+
+        // jdbcConnectionProperties may hold client V1-only keys (ssl, sslmode, failover, ...). From client-v2 0.10.0 on,
+        // unknown keys fail build(); keep the 0.9.x behaviour of logging a warning until #889 maps or rejects them.
+        clientBuilder.setOption(ClientConfigProperties.IGNORE_UNKNOWN_CONFIG_KEY, "true");
 
         if (jdbcConnectionProperties != null && !jdbcConnectionProperties.isEmpty()) {
             String props = jdbcConnectionProperties.startsWith("?") ? jdbcConnectionProperties.substring(1) : jdbcConnectionProperties;
