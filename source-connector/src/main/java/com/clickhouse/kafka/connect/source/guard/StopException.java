@@ -17,6 +17,11 @@ public final class StopException extends ConnectException {
         this.reason = reason;
     }
 
+    public StopException(StopReason reason, String detail, Throwable cause) {
+        super("STOP " + reason + ": " + detail, cause);
+        this.reason = reason;
+    }
+
     public StopReason reason() {
         return reason;
     }

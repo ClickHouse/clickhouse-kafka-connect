@@ -2,6 +2,7 @@ package com.clickhouse.kafka.connect.source.offsets;
 
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.KeyRange;
+import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.DeserializationFeature;
@@ -24,6 +25,8 @@ final class PlanJson {
             JsonMapper.builder()
                     .enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS)
                     .enable(DeserializationFeature.USE_LONG_FOR_INTS)
+                    .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                    .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
                     .build();
 
     private static final TypeReference<Map<String, Object>> OBJECT = new TypeReference<>() {};
@@ -61,11 +64,7 @@ final class PlanJson {
 
     static Plan read(String text) {
         Map<String, Object> json;
-        try {
-            json = MAPPER.readValue(text, OBJECT);
-        } catch (JsonProcessingException e) {
-            throw new IllegalArgumentException("plan isn't valid JSON", e);
-        }
+        json = object(text, "plan");
         checkFields(json, PLAN_FIELDS, "plan");
         List<Plan.Unit> units = new ArrayList<>();
         for (Object item : list(json, "u")) {
@@ -77,7 +76,7 @@ final class PlanJson {
             }
             units.add(
                     Plan.Unit.of(
-                            Math.toIntExact(number(u, "i")),
+                            smallInt(u, "i"),
                             kind.equals("T") ? Plan.Unit.Kind.TILE : Plan.Unit.Kind.STREAM,
                             KeyRange.fromJson(map(u.get("r"), "key range")),
                             u.containsKey("x") ? string(u, "x") : null,
@@ -89,15 +88,52 @@ final class PlanJson {
         }
         Map<String, String> fingerprints = new LinkedHashMap<>();
         map(json.get("fp"), "fingerprints")
-                .forEach((part, hash) -> fingerprints.put(part, (String) hash));
+                .forEach((part, hash) -> fingerprints.put(part, text(hash, part)));
         return Plan.of(
                 string(json, "p"),
-                Math.toIntExact(number(json, "sw")),
-                Math.toIntExact(number(json, "pi")),
+                smallInt(json, "sw"),
+                smallInt(json, "pi"),
                 IntervalSet.parse(string(json, "cs")),
                 keyColumns,
                 units,
                 fingerprints);
+    }
+
+    /** A flat map of strings, e.g. part fingerprints, as canonical JSON. */
+    static String writeStrings(Map<String, String> map) {
+        try {
+            return MAPPER.writeValueAsString(map);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("map can't be written as JSON", e);
+        }
+    }
+
+    static Map<String, String> readStrings(String text) {
+        Map<String, String> strings = new LinkedHashMap<>();
+        object(text, "map of strings").forEach((k, v) -> strings.put(k, text(v, k)));
+        return strings;
+    }
+
+    /** The UTF-8 length of a value written as JSON, the way Connect stores offsets. */
+    static int utf8Length(Object value) {
+        try {
+            return MAPPER.writeValueAsBytes(value).length;
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("value can't be written as JSON", e);
+        }
+    }
+
+    private static Map<String, Object> object(String text, String what) {
+        Map<String, Object> json;
+        try {
+            json = MAPPER.readValue(text, OBJECT);
+        } catch (JsonProcessingException e) {
+            throw new IllegalArgumentException(what + " isn't valid JSON", e);
+        }
+        if (json == null) {
+            throw new IllegalArgumentException(what + " is null");
+        }
+        return json;
     }
 
     private static void checkFields(Map<String, Object> json, Set<String> known, String what) {
@@ -125,11 +161,29 @@ final class PlanJson {
     }
 
     private static List<String> strings(Object value) {
+        if (!(value instanceof List)) {
+            throw new IllegalArgumentException("not a JSON array of strings: " + value);
+        }
         List<String> strings = new ArrayList<>();
         for (Object item : (List<?>) value) {
-            strings.add((String) item);
+            strings.add(text(item, "array item"));
         }
         return strings;
+    }
+
+    private static String text(Object value, String what) {
+        if (!(value instanceof String)) {
+            throw new IllegalArgumentException(what + " isn't a string");
+        }
+        return (String) value;
+    }
+
+    private static int smallInt(Map<String, Object> json, String field) {
+        long value = number(json, field);
+        if (value < 0 || value > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException(field + " out of range: " + value);
+        }
+        return (int) value;
     }
 
     private static String string(Map<String, Object> json, String field) {
