@@ -5,6 +5,11 @@
 * Fixed silent loss of fields whose ClickHouse column names contain `/` by preserving JSON escaping in
   DESCRIBE responses with both client V1 and V2. Existing support for escaped column comments is preserved.
   (https://github.com/ClickHouse/clickhouse-kafka-connect/issues/838)
+* With exactly-once buffering (`exactlyOnce=true` and `bufferCount > 0`), a retriable insert failure left the records
+  of the failed batch in the buffer, and Kafka Connect's redelivery of the same batch buffered them a second time. Some
+  records were then written twice, or stayed in the buffer below `bufferCount` without being written. The redelivery
+  now skips the records of the failed batch that are already buffered or written, so the chunk that failed is retried
+  unchanged. (https://github.com/ClickHouse/clickhouse-kafka-connect/issues/895)
 # Unreleased
 
 ## Improvements

@@ -8,6 +8,7 @@ import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,6 +29,9 @@ final class ExactlyOnceBufferStrategy implements DeliveryStrategy {
     private final ChunkFlusher flusher;
     private final int bufferCount;
     private final Map<TopicPartition, List<SinkRecord>> perPartitionBuffer = new LinkedHashMap<>();
+    // Highest offset per partition appended by a put() that then failed: those records are already
+    // buffered or flushed, so its redelivery skips them (#895).
+    private final Map<TopicPartition, Long> appendedBeforeFailure = new HashMap<>();
 
     ExactlyOnceBufferStrategy(ChunkFlusher flusher, int bufferCount) {
         this.flusher = flusher;
@@ -38,25 +42,38 @@ final class ExactlyOnceBufferStrategy implements DeliveryStrategy {
 
     @Override
     public void put(Collection<SinkRecord> records) {
-        if (records != null && !records.isEmpty()) {
-            for (SinkRecord r : records) {
-                TopicPartition tp = new TopicPartition(r.topic(), r.kafkaPartition());
-                perPartitionBuffer.computeIfAbsent(tp, k -> new ArrayList<>()).add(r);
+        Map<TopicPartition, Long> appendedUpTo = new HashMap<>();
+        try {
+            if (records != null && !records.isEmpty()) {
+                for (SinkRecord r : records) {
+                    TopicPartition tp = new TopicPartition(r.topic(), r.kafkaPartition());
+                    Long skipUpTo = appendedBeforeFailure.get(tp);
+                    if (skipUpTo != null && r.kafkaOffset() <= skipUpTo) {
+                        continue;
+                    }
+                    perPartitionBuffer.computeIfAbsent(tp, k -> new ArrayList<>()).add(r);
+                    appendedUpTo.put(tp, r.kafkaOffset());
+                }
+                if (LOGGER.isDebugEnabled()) {
+                    LOGGER.debug("Buffered {} records across {} partitions (strict)",
+                            records.size(), perPartitionBuffer.size());
+                }
             }
-            if (LOGGER.isDebugEnabled()) {
-                LOGGER.debug("Buffered {} records across {} partitions (strict)",
-                        records.size(), perPartitionBuffer.size());
-            }
-        }
 
-        // Flush only full bufferCount-sized chunks. The trailing tail
-        // (bucket.size() % bufferCount records) stays buffered for a later put().
-        for (List<SinkRecord> bucket : perPartitionBuffer.values()) {
-            while (bucket.size() >= bufferCount) {
-                List<SinkRecord> chunk = bucket.subList(0, bufferCount);
-                flusher.flush(chunk);
-                chunk.clear(); // truncates the flushed head from the backing bucket
+            // Flush only full bufferCount-sized chunks. The trailing tail
+            // (bucket.size() % bufferCount records) stays buffered for a later put().
+            for (List<SinkRecord> bucket : perPartitionBuffer.values()) {
+                while (bucket.size() >= bufferCount) {
+                    List<SinkRecord> chunk = bucket.subList(0, bufferCount);
+                    flusher.flush(chunk);
+                    chunk.clear(); // truncates the flushed head from the backing bucket
+                }
             }
+            appendedBeforeFailure.clear();
+        } catch (RuntimeException e) {
+            // Kept on top of the earlier marks if this put() was itself a failed redelivery.
+            appendedBeforeFailure.putAll(appendedUpTo);
+            throw e;
         }
     }
 
@@ -75,6 +92,7 @@ final class ExactlyOnceBufferStrategy implements DeliveryStrategy {
             if (bucket != null) {
                 dropped += bucket.size();
             }
+            appendedBeforeFailure.remove(tp);
         }
         if (dropped > 0) {
             LOGGER.info("Rebalance: removed {} buffered records for revoked partitions {}", dropped, partitions);
@@ -89,6 +107,7 @@ final class ExactlyOnceBufferStrategy implements DeliveryStrategy {
             remaining += bucket.size();
         }
         perPartitionBuffer.clear();
+        appendedBeforeFailure.clear();
         if (remaining > 0) {
             LOGGER.warn("Stop called with {} buffered records still in buffer — " +
                     "these will be redelivered on restart since offsets were not committed", remaining);
