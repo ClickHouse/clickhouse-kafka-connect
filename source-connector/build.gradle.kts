@@ -1,0 +1,84 @@
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
+
+plugins {
+    `java-library`
+    id("com.gradleup.shadow")
+    id("com.diffplug.spotless")
+}
+
+group = "com.clickhouse.kafka"
+version = file("VERSION").readText().trim()
+description = "The official ClickHouse Apache Kafka Connect source connector."
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    // Provided by the Connect worker at runtime.
+    compileOnly(libs.kafka.source.connect.api)
+
+    testImplementation(libs.kafka.source.connect.api)
+    testImplementation(platform(libs.junit.bom))
+    testImplementation(libs.junit.jupiter)
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+tasks.withType<JavaCompile>().configureEach {
+    options.release.set(11)
+    options.encoding = "UTF-8"
+    options.compilerArgs.addAll(listOf("-Xlint:all,-serial,-processing", "-Werror"))
+}
+
+val generateVersionFile = tasks.register("generateVersionFile") {
+    val artifactVersion = project.version.toString()
+    val outputDir = layout.buildDirectory.dir("generated/sources/version/java/main")
+    inputs.property("version", artifactVersion)
+    outputs.dir(outputDir)
+    doLast {
+        val file = outputDir.get().file("com/clickhouse/kafka/connect/source/Version.java").asFile
+        file.parentFile.mkdirs()
+        file.writeText(
+            """
+            package com.clickhouse.kafka.connect.source;
+
+            final class Version {
+                static final String ARTIFACT_VERSION = "$artifactVersion";
+
+                private Version() {}
+            }
+            """.trimIndent() + "\n"
+        )
+    }
+}
+
+sourceSets.main {
+    java.srcDir(generateVersionFile)
+}
+
+tasks.test {
+    useJUnitPlatform()
+    // `./gradlew test --tests <sink test>` from the root also runs this task; no match here is fine.
+    filter.isFailOnNoMatchingTests = false
+    testLogging {
+        events("failed")
+        exceptionFormat = TestExceptionFormat.FULL
+    }
+}
+
+tasks.shadowJar {
+    archiveBaseName.set("clickhouse-kafka-connect-source")
+    mergeServiceFiles()
+    dependencies {
+        exclude(dependency("org.apache.kafka:.*"))
+        exclude(dependency("org.slf4j:.*"))
+    }
+}
+
+spotless {
+    java {
+        target("src/**/*.java")
+        googleJavaFormat().aosp()
+        removeUnusedImports()
+    }
+}
