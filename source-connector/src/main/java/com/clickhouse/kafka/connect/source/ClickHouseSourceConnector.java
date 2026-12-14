@@ -1,5 +1,6 @@
 package com.clickhouse.kafka.connect.source;
 
+import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import java.util.List;
 import java.util.Map;
 import org.apache.kafka.common.config.ConfigDef;
@@ -33,6 +34,6 @@ public final class ClickHouseSourceConnector extends SourceConnector {
 
     @Override
     public ConfigDef config() {
-        return new ConfigDef();
+        return SourceConfig.CONFIG_DEF;
     }
 }
