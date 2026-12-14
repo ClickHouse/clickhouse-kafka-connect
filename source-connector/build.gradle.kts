@@ -18,6 +18,8 @@ dependencies {
     // Provided by the Connect worker at runtime.
     compileOnly(libs.kafka.source.connect.api)
 
+    implementation(libs.jackson.databind)
+
     testImplementation(libs.kafka.source.connect.api)
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
