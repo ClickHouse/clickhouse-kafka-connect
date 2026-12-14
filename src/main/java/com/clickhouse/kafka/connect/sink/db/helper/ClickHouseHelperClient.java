@@ -167,8 +167,7 @@ public class ClickHouseHelperClient implements AutoCloseable {
             tmpJdbcConnectionProperties = "?" + tmpJdbcConnectionProperties;
         }
 
-        // client-v2 0.10.0+ sends requests to the endpoint path verbatim, so the database must not be part of it;
-        // it is applied through setDefaultDatabase instead.
+        // No database in the path: client V2 sends requests to it (the database is set via setDefaultDatabase).
         String url = String.format("%s://%s:%d/%s",
                 protocol,
                 hostname,
