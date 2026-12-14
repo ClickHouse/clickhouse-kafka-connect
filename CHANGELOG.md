@@ -5,6 +5,12 @@
 * Fixed silent loss of fields whose ClickHouse column names contain `/` by preserving JSON escaping in
   DESCRIBE responses with both client V1 and V2. Existing support for escaped column comments is preserved.
   (https://github.com/ClickHouse/clickhouse-kafka-connect/issues/838)
+
+## Dependencies
+
+* Bumped `com.clickhouse:*` from `0.9.6` to `0.11.3`.
+* Added `com.github.luben:zstd-jni` `1.5.7-23` (with native libraries), a new dependency of `client-v2`.
+
 # Unreleased
 
 ## Improvements
