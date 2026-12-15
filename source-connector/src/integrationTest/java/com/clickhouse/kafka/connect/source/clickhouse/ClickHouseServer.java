@@ -7,7 +7,7 @@ import java.util.UUID;
 import org.testcontainers.clickhouse.ClickHouseContainer;
 
 /** One ClickHouse server for all integration tests, and a fresh database for each test. */
-final class ClickHouseServer {
+public final class ClickHouseServer {
 
     static final String IMAGE =
             "clickhouse/clickhouse-server:" + System.getProperty("clickhouse.version", "25.8");
@@ -22,12 +22,12 @@ final class ClickHouseServer {
         return container;
     }
 
-    static String url() {
+    public static String url() {
         return "http://" + CONTAINER.getHost() + ":" + CONTAINER.getMappedPort(8123);
     }
 
     /** Settings for a table in its own new database. */
-    static Map<String, String> props(String database, String table) {
+    public static Map<String, String> props(String database, String table) {
         Map<String, String> props = new HashMap<>();
         props.put(SourceConfig.URL, url());
         props.put(SourceConfig.USER, CONTAINER.getUsername());
@@ -37,13 +37,13 @@ final class ClickHouseServer {
         return props;
     }
 
-    static String newDatabase(ClickHouseConnection connection) {
+    public static String newDatabase(ClickHouseConnection connection) {
         String database = "it_" + UUID.randomUUID().toString().replace("-", "");
         connection.execute("CREATE DATABASE " + database);
         return database;
     }
 
-    static ClickHouseConnection connect() {
+    public static ClickHouseConnection connect() {
         return ClickHouseConnection.open(new SourceConfig(props("default", "unused")));
     }
 }
