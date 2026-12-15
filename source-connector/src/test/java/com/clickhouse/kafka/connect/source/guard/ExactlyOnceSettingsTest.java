@@ -1,4 +1,4 @@
-package com.clickhouse.kafka.connect.source.config;
+package com.clickhouse.kafka.connect.source.guard;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;

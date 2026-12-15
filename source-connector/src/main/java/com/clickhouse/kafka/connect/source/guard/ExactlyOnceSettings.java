@@ -1,4 +1,4 @@
-package com.clickhouse.kafka.connect.source.config;
+package com.clickhouse.kafka.connect.source.guard;
 
 import java.util.ArrayList;
 import java.util.Arrays;

@@ -2,6 +2,8 @@ package com.clickhouse.kafka.connect.source.offsets;
 
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.KeyRange;
+import com.clickhouse.kafka.connect.source.model.Plan;
+import com.clickhouse.kafka.connect.source.model.PlanUnit;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -44,10 +46,10 @@ final class PlanJson {
         json.put("cs", plan.closedSet().toString());
         json.put("kc", plan.keyColumns());
         List<Map<String, Object>> units = new ArrayList<>();
-        for (Plan.Unit unit : plan.units()) {
+        for (PlanUnit unit : plan.units()) {
             Map<String, Object> u = new LinkedHashMap<>();
             u.put("i", unit.index());
-            u.put("k", unit.kind() == Plan.Unit.Kind.TILE ? "T" : "S");
+            u.put("k", unit.kind() == PlanUnit.Kind.TILE ? "T" : "S");
             u.put("r", unit.range().toJson());
             unit.extraPredicate().ifPresent(x -> u.put("x", x));
             u.put("n", unit.estimatedRows());
@@ -66,7 +68,7 @@ final class PlanJson {
         Map<String, Object> json;
         json = object(text, "plan");
         checkFields(json, PLAN_FIELDS, "plan");
-        List<Plan.Unit> units = new ArrayList<>();
+        List<PlanUnit> units = new ArrayList<>();
         for (Object item : list(json, "u")) {
             Map<String, Object> u = map(item, "unit");
             checkFields(u, UNIT_FIELDS, "plan unit");
@@ -74,13 +76,19 @@ final class PlanJson {
             if (!kind.equals("T") && !kind.equals("S")) {
                 throw new IllegalArgumentException("unknown unit kind " + kind);
             }
-            units.add(
-                    Plan.Unit.of(
-                            smallInt(u, "i"),
-                            kind.equals("T") ? Plan.Unit.Kind.TILE : Plan.Unit.Kind.STREAM,
-                            KeyRange.fromJson(map(u.get("r"), "key range")),
-                            u.containsKey("x") ? string(u, "x") : null,
-                            number(u, "n")));
+            int index = smallInt(u, "i");
+            KeyRange range = KeyRange.fromJson(map(u.get("r"), "key range"));
+            long rows = number(u, "n");
+            if (kind.equals("S")) {
+                if (u.containsKey("x")) {
+                    throw new IllegalArgumentException("a stream unit has no extra predicate");
+                }
+                units.add(PlanUnit.stream(index, range, rows));
+            } else if (u.containsKey("x")) {
+                units.add(PlanUnit.tile(index, range, string(u, "x"), rows));
+            } else {
+                units.add(PlanUnit.tile(index, range, rows));
+            }
         }
         List<List<String>> keyColumns = new ArrayList<>();
         for (Object column : list(json, "kc")) {

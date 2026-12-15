@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.KeyRange;
+import com.clickhouse.kafka.connect.source.model.Plan;
+import com.clickhouse.kafka.connect.source.model.PlanUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -25,10 +27,10 @@ class PlanJsonTest {
                 IntervalSet.parse("1-65,67-131"),
                 List.of(List.of("tenant", "UInt32"), List.of("ts", "DateTime")),
                 List.of(
-                        Plan.Unit.tile(0, KeyRange.between(List.of(), false, List.of("7")), 89_600),
-                        Plan.Unit.tile(1, KeyRange.between(List.of("7"), false, List.of()), 90_112),
-                        Plan.Unit.tile(2, KeyRange.all(), "isNull(tenant)", 120),
-                        Plan.Unit.stream(3, KeyRange.equalTo(List.of("42")), 4_000_000)),
+                        PlanUnit.tile(0, KeyRange.between(List.of(), false, List.of("7")), 89_600),
+                        PlanUnit.tile(1, KeyRange.between(List.of("7"), false, List.of()), 90_112),
+                        PlanUnit.tile(2, KeyRange.all(), "isNull(tenant)", 120),
+                        PlanUnit.stream(3, KeyRange.equalTo(List.of("42")), 4_000_000)),
                 fingerprints);
     }
 
@@ -41,7 +43,7 @@ class PlanJsonTest {
                         0,
                         IntervalSet.range(1, 3),
                         List.of(List.of("id", "UInt64")),
-                        List.of(Plan.Unit.tile(0, KeyRange.all(), 3)),
+                        List.of(PlanUnit.tile(0, KeyRange.all(), 3)),
                         Map.of("202610_1_3_1", "f"));
         assertEquals(
                 "{\"cs\":\"1-3\",\"fp\":{\"202610_1_3_1\":\"f\"},\"kc\":[[\"id\",\"UInt64\"]],"
@@ -89,9 +91,9 @@ class PlanJsonTest {
 
     @Test
     void planOverTheUnitLimitIsRefused() {
-        List<Plan.Unit> units = new ArrayList<>();
+        List<PlanUnit> units = new ArrayList<>();
         for (int i = 0; i <= Plan.MAX_UNITS; i++) {
-            units.add(Plan.Unit.tile(i, KeyRange.all(), 1));
+            units.add(PlanUnit.tile(i, KeyRange.all(), 1));
         }
         assertThrows(
                 IllegalArgumentException.class,

@@ -1,4 +1,4 @@
-package com.clickhouse.kafka.connect.source.offsets;
+package com.clickhouse.kafka.connect.source.model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -6,39 +6,34 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.clickhouse.kafka.connect.source.guard.StopException;
-import com.clickhouse.kafka.connect.source.guard.StopReason;
-import com.clickhouse.kafka.connect.source.model.IntervalSet;
-import com.clickhouse.kafka.connect.source.model.Slots;
+import com.clickhouse.kafka.connect.source.error.IdentityConflictException;
 import java.util.Map;
 import java.util.Random;
 import org.junit.jupiter.api.Test;
 
-class DeliveredSetTest {
+class SlotProgressTest {
 
     @Test
     void slotNeverClaimsAClosedSetBlock() {
-        DeliveredSet slot5 = DeliveredSet.empty("202611", 5);
-        StopException e =
-                assertThrows(
-                        StopException.class, () -> slot5.withBlock(5, IntervalSet.range(1, 10)));
-        assertEquals(StopReason.IDENTITY, e.reason());
+        SlotProgress slot5 = SlotProgress.empty("202611", 5);
+        assertThrows(
+                IdentityConflictException.class,
+                () -> slot5.withBlock(5, IntervalSet.range(1, 10)));
     }
 
     @Test
     void slotNeverClaimsAnotherSlotsBlock() {
-        DeliveredSet slot5 = DeliveredSet.empty("202611", 5);
-        StopException e =
-                assertThrows(StopException.class, () -> slot5.withBlock(6, IntervalSet.empty()));
-        assertEquals(StopReason.IDENTITY, e.reason());
+        SlotProgress slot5 = SlotProgress.empty("202611", 5);
+        assertThrows(
+                IdentityConflictException.class, () -> slot5.withBlock(6, IntervalSet.empty()));
     }
 
     @Test
     void deliveredSetsOfDifferentSlotsAreDisjoint() {
         Random random = new Random(7);
-        DeliveredSet[] slots = new DeliveredSet[Slots.COUNT];
+        SlotProgress[] slots = new SlotProgress[Slots.COUNT];
         for (int s = 0; s < Slots.COUNT; s++) {
-            slots[s] = DeliveredSet.empty("202611", s);
+            slots[s] = SlotProgress.empty("202611", s);
         }
         for (int i = 0; i < 5_000; i++) {
             long block = random.nextInt(20_000);
@@ -47,7 +42,7 @@ class DeliveredSetTest {
         }
         for (long block = 0; block < 20_000; block++) {
             int owners = 0;
-            for (DeliveredSet slot : slots) {
+            for (SlotProgress slot : slots) {
                 owners += slot.contains(block) ? 1 : 0;
             }
             assertTrue(owners <= 1, "block " + block + " in " + owners + " slots");
@@ -55,15 +50,14 @@ class DeliveredSetTest {
     }
 
     @Test
-    void blocksRoundTripThroughSlotSpace() {
-        DeliveredSet slot5 =
-                DeliveredSet.empty("202611", 5)
+    void blocksAreKeptAsSlotPositions() {
+        SlotProgress slot5 =
+                SlotProgress.empty("202611", 5)
                         .withBlock(5, IntervalSet.empty())
                         .withBlock(20, IntervalSet.empty())
                         .withBlock(35, IntervalSet.empty());
-        SlotState state = slot5.toState(Map.of());
-        assertEquals("0-2", state.deliveredPositions().toString());
-        DeliveredSet read = DeliveredSet.of("202611", 5, state);
+        assertEquals("0-2", slot5.positions().toString());
+        SlotProgress read = SlotProgress.of("202611", 5, slot5.positions(), Map.of());
         assertTrue(read.contains(20));
         assertFalse(read.contains(21));
         assertFalse(read.contains(50));
@@ -71,8 +65,8 @@ class DeliveredSetTest {
 
     @Test
     void deliveredSetOnlyGrows() {
-        DeliveredSet before = DeliveredSet.empty("202611", 5).withBlock(5, IntervalSet.empty());
-        DeliveredSet after = before.withBlock(20, IntervalSet.empty());
+        SlotProgress before = SlotProgress.empty("202611", 5).withBlock(5, IntervalSet.empty());
+        SlotProgress after = before.withBlock(20, IntervalSet.empty());
         assertTrue(after.contains(5));
         assertTrue(after.contains(20));
         assertFalse(before.contains(20));
@@ -81,8 +75,8 @@ class DeliveredSetTest {
 
     @Test
     void blocksAreInBlockSpace() {
-        DeliveredSet slot5 =
-                DeliveredSet.empty("202611", 5)
+        SlotProgress slot5 =
+                SlotProgress.empty("202611", 5)
                         .withBlock(5, IntervalSet.empty())
                         .withBlock(20, IntervalSet.empty());
         assertEquals(IntervalSet.of(5, 20), slot5.blocks());
@@ -91,7 +85,7 @@ class DeliveredSetTest {
     @Test
     void equalSetsAreEqual() {
         assertEquals(
-                DeliveredSet.empty("202611", 5).withBlock(5, IntervalSet.empty()),
-                DeliveredSet.empty("202611", 5).withBlock(5, IntervalSet.empty()));
+                SlotProgress.empty("202611", 5).withBlock(5, IntervalSet.empty()),
+                SlotProgress.empty("202611", 5).withBlock(5, IntervalSet.empty()));
     }
 }
