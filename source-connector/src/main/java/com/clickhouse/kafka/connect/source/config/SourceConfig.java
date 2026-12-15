@@ -92,12 +92,17 @@ public final class SourceConfig extends AbstractConfig {
     }
 
     /** The configured topic, or {@code <topic.prefix>.<database>.<table>}. */
+    /** Prefix of the default topic and of the schema names; may be empty. */
+    public String topicPrefix() {
+        return getString(TOPIC_PREFIX);
+    }
+
     public String topic() {
         String topic = getString(TOPIC);
         if (topic != null) {
             return topic;
         }
-        String prefix = getString(TOPIC_PREFIX);
+        String prefix = topicPrefix();
         String name = database() + "." + table();
         return prefix.isEmpty() ? name : prefix + "." + name;
     }

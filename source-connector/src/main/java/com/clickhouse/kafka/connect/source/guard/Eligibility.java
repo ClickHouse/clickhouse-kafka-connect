@@ -134,9 +134,8 @@ public final class Eligibility {
                             + column.type()
                             + "), which can't be sent as values");
         }
-        boolean sent = column.defaultKind().isEmpty() || column.defaultKind().equals("DEFAULT");
         Optional<String> unsupported =
-                sent ? TypeMapping.unsupported(column.type()) : Optional.empty();
+                column.isSelected() ? TypeMapping.unsupported(column.type()) : Optional.empty();
         if (unsupported.isPresent()) {
             return Optional.of(
                     "column "

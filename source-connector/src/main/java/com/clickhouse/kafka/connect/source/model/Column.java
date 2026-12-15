@@ -42,6 +42,14 @@ public final class Column {
         return defaultExpression;
     }
 
+    /**
+     * Whether the connector reads and sends this column: stored ones, as {@code SELECT *} returns
+     * them; not MATERIALIZED, ALIAS or EPHEMERAL.
+     */
+    public boolean isSelected() {
+        return defaultKind.isEmpty() || defaultKind.equals("DEFAULT");
+    }
+
     /** Whether the sort key uses this column, alone or inside an expression. */
     public boolean inSortingKey() {
         return inSortingKey;

@@ -53,7 +53,7 @@ final class UnitQuery {
     static UnitQuery of(String database, String table, List<Column> tableColumns) {
         List<Column> stored =
                 tableColumns.stream()
-                        .filter(c -> c.defaultKind().isEmpty() || c.defaultKind().equals("DEFAULT"))
+                        .filter(Column::isSelected)
                         .collect(Collectors.toUnmodifiableList());
         return new UnitQuery(database, table, stored);
     }
