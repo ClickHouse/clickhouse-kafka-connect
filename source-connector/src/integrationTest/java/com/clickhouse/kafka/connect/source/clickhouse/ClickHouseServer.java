@@ -17,7 +17,8 @@ public final class ClickHouseServer {
     private ClickHouseServer() {}
 
     private static ClickHouseContainer start() {
-        ClickHouseContainer container = new ClickHouseContainer(IMAGE);
+        ClickHouseContainer container =
+                new ClickHouseContainer(IMAGE).withEnv("CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT", "1");
         container.start();
         return container;
     }

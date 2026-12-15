@@ -1,11 +1,16 @@
 package com.clickhouse.kafka.connect.source.clickhouse;
 
 import com.clickhouse.client.api.Client;
+import com.clickhouse.client.api.data_formats.ClickHouseBinaryFormatReader;
 import com.clickhouse.client.api.query.GenericRecord;
+import com.clickhouse.client.api.query.QueryResponse;
+import com.clickhouse.client.api.query.QuerySettings;
+import com.clickhouse.data.ClickHouseFormat;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 /**
  * The connector's connection to ClickHouse. Queries take server-side parameters ({@code
@@ -55,6 +60,46 @@ public final class ClickHouseConnection implements AutoCloseable {
     /** Runs a statement that returns no rows, e.g. DDL in tests. */
     public void execute(String sql) {
         client.queryAll(sql);
+    }
+
+    /**
+     * Streams a query's rows in {@code RowBinaryWithNamesAndTypes} through {@code handler}. The
+     * response is closed when the handler returns; the client reports an error that arrives in the
+     * middle of the stream as an exception from the reader.
+     */
+    public <T> T stream(
+            String sql,
+            Map<String, Object> params,
+            Map<String, String> serverSettings,
+            Function<ClickHouseBinaryFormatReader, T> handler) {
+        QuerySettings settings =
+                new QuerySettings().setFormat(ClickHouseFormat.RowBinaryWithNamesAndTypes);
+        serverSettings.forEach(settings::serverSetting);
+        QueryResponse response = client.query(sql + COMPLETE_RESULTS, params, settings).join();
+        RuntimeException failure = null;
+        try {
+            return handler.apply(client.newBinaryFormatReader(response));
+        } catch (RuntimeException e) {
+            failure = e;
+            throw e;
+        } finally {
+            close(response, failure);
+        }
+    }
+
+    private static void close(QueryResponse response, RuntimeException failure) {
+        try {
+            response.close();
+        } catch (Exception e) {
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            if (failure != null) {
+                failure.addSuppressed(e);
+            } else {
+                throw new IllegalStateException("closing the query response failed", e);
+            }
+        }
     }
 
     public String serverVersion() {
