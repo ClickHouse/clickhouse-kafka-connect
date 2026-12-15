@@ -92,7 +92,7 @@ class RecordsIT {
                         + " d256 Decimal256(10), f32 Float32, f64 Float64, b Bool, s String,"
                         + " fs FixedString(3), u UUID, ip4 IPv4, ip6 IPv6, ip6m IPv6, dt Date,"
                         + " d32 Date32, ts DateTime('Asia/Kolkata'),"
-                        + " ts3 DateTime64(3, 'America/New_York'), e Enum8('x' = 1, 'y''z' = 2),"
+                        + " ts3 DateTime64(3, 'America/New_York'), ts6 DateTime64(6), e Enum8('x' = 1, 'y''z' = 2),"
                         + " lcn LowCardinality(Nullable(String)), an Array(Nullable(Int32)),"
                         + " aa Array(Array(String)), m Map(String, Nullable(Int64)),"
                         + " tn Tuple(k String, v UInt8), tu Tuple(String, Int8), p Point, r Ring,"
@@ -107,7 +107,7 @@ class RecordsIT {
                         + " 1.5, -1.0000000001, nan, -inf, true, '', 'ab',"
                         + " '123e4567-e89b-12d3-a456-426614174000', '1.2.3.4', '2001:db8::1',"
                         + " '::ffff:1.2.3.4', '2149-06-06', '1900-01-01', '2024-01-01 05:30:00',"
-                        + " fromUnixTimestamp64Milli(1730615400500), 'y''z', NULL, [1, NULL],"
+                        + " fromUnixTimestamp64Milli(1730615400500), fromUnixTimestamp64Micro(-1234567), 'y''z', NULL, [1, NULL],"
                         + " [['a'], []], map('a', NULL, 'b', 2), ('k', 1), ('u', -1), (1.5, -2),"
                         + " [(0, 0), (1, 1)], 7)");
         List<SourceRecord> records = records("t");
@@ -138,6 +138,7 @@ class RecordsIT {
         assertEquals(days("1900-01-01"), v.get("d32"));
         assertEquals(new Date(1_704_067_200_000L), v.get("ts"));
         assertEquals(new Date(1_730_615_400_500L), v.get("ts3"));
+        assertEquals(-1_234_567L, v.get("ts6"));
         assertEquals("y'z", v.get("e"));
         assertNull(v.get("lcn"));
         assertEquals(Arrays.asList(1, null), v.get("an"));

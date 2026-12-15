@@ -11,6 +11,7 @@ import java.math.BigInteger;
 import java.math.RoundingMode;
 import java.net.Inet4Address;
 import java.net.InetAddress;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
@@ -42,6 +43,11 @@ public final class TypeMapping {
     static final String PRECISION = "connect.decimal.precision";
 
     private static final long MILLIS_PER_DAY = 86_400_000L;
+
+    // DateTime64 up to 3 digits is a Connect Timestamp; 4 to 6 digits are sent as microseconds
+    // since the epoch, the INT64 Debezium calls MicroTimestamp (the sink reads it into DateTime64).
+    private static final int MAX_MILLI_PRECISION = 3;
+    private static final int MAX_MICRO_PRECISION = 6;
 
     private static final Set<ClickHouseDataType> SCALARS =
             EnumSet.of(
@@ -130,8 +136,8 @@ public final class TypeMapping {
         ClickHouseDataType dataType = type.getDataType();
         switch (dataType) {
             case DateTime64:
-                return type.getScale() > 3
-                        ? "DateTime64 with precision above 3 is not supported yet"
+                return type.getScale() > MAX_MICRO_PRECISION
+                        ? "DateTime64 with precision above 6 is not supported yet"
                         : null;
             case Map:
                 return topLevel
@@ -216,14 +222,13 @@ public final class TypeMapping {
                         type,
                         Date.builder(),
                         v -> new java.util.Date(((LocalDate) v).toEpochDay() * MILLIS_PER_DAY));
+            case DateTime64:
+                return type.getScale() > MAX_MILLI_PRECISION
+                        ? scalar(column, type, microTimestamp(), TypeMapping::micros)
+                        : timestamp(column, type);
             case DateTime:
             case DateTime32:
-            case DateTime64:
-                return scalar(
-                        column,
-                        type,
-                        Timestamp.builder(),
-                        v -> new java.util.Date(((ZonedDateTime) v).toInstant().toEpochMilli()));
+                return timestamp(column, type);
             case Enum:
             case Enum8:
             case Enum16:
@@ -302,6 +307,30 @@ public final class TypeMapping {
 
     private String uuidName() {
         return labels == TypeLabels.DEBEZIUM ? "io.debezium.data.Uuid" : "clickhouse.UUID";
+    }
+
+    private static ColumnType timestamp(String column, ClickHouseColumn type) {
+        return scalar(
+                column,
+                type,
+                Timestamp.builder(),
+                v -> new java.util.Date(((ZonedDateTime) v).toInstant().toEpochMilli()));
+    }
+
+    private SchemaBuilder microTimestamp() {
+        String name =
+                labels == TypeLabels.DEBEZIUM
+                        ? "io.debezium.time.MicroTimestamp"
+                        : "clickhouse.MicroTimestamp";
+        return SchemaBuilder.int64().name(name);
+    }
+
+    // exact: at most 6 digits, so the nanoseconds are whole microseconds
+    private static Object micros(Object value) {
+        Instant instant = ((ZonedDateTime) value).toInstant();
+        return Math.addExact(
+                Math.multiplyExact(instant.getEpochSecond(), 1_000_000L),
+                instant.getNano() / 1_000);
     }
 
     private SchemaBuilder enumSchema(ClickHouseColumn type) {

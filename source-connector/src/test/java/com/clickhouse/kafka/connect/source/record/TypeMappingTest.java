@@ -113,6 +113,28 @@ class TypeMappingTest {
     }
 
     @Test
+    void finerDateTime64IsMicrosecondsSinceTheEpoch() {
+        ColumnType micros = type("DateTime64(6, 'UTC')");
+        assertEquals(Schema.Type.INT64, micros.schema().type());
+        assertEquals("io.debezium.time.MicroTimestamp", micros.schema().name());
+        ZonedDateTime before1970 =
+                ZonedDateTime.ofInstant(
+                        java.time.Instant.ofEpochSecond(-2, 765_433_000), ZoneId.of("UTC"));
+        assertEquals(-1_234_567L, micros.toConnect(before1970));
+        ZonedDateTime late =
+                ZonedDateTime.of(2299, 12, 31, 23, 59, 59, 999_999_000, ZoneId.of("Asia/Kolkata"));
+        assertEquals(
+                late.toEpochSecond() * 1_000_000L + 999_999L,
+                type("DateTime64(6)").toConnect(late));
+        assertEquals(Schema.Type.INT64, type("DateTime64(4)").schema().type());
+        TypeMapping clickhouse =
+                new TypeMapping(TypeLabels.CLICKHOUSE, BigIntMode.DECIMAL, MapMode.STRICT);
+        assertEquals(
+                "clickhouse.MicroTimestamp", clickhouse.of("c", "DateTime64(5)").schema().name());
+        assertEquals(Timestamp.LOGICAL_NAME, type("DateTime64(3)").schema().name());
+    }
+
+    @Test
     void uuidAndEnumUseTheProfileNames() {
         UUID id = UUID.fromString("123e4567-e89b-12d3-a456-426614174000");
         assertEquals("io.debezium.data.Uuid", type("UUID").schema().name());
@@ -229,7 +251,8 @@ class TypeMappingTest {
     void unsupportedTypesAreNamed() {
         for (String type :
                 List.of(
-                        "DateTime64(6)",
+                        "DateTime64(7)",
+                        "DateTime64(9, 'UTC')",
                         "JSON",
                         "Variant(String, UInt8)",
                         "Dynamic",
@@ -247,8 +270,9 @@ class TypeMappingTest {
             assertTrue(TypeMapping.unsupported(type).isPresent(), type);
             assertThrows(IllegalArgumentException.class, () -> type(type), type);
         }
-        assertTrue(TypeMapping.unsupported("DateTime64(6)").get().contains("precision above 3"));
+        assertTrue(TypeMapping.unsupported("DateTime64(9)").get().contains("precision above 6"));
         assertTrue(TypeMapping.unsupported("DateTime64(3)").isEmpty());
+        assertTrue(TypeMapping.unsupported("DateTime64(6)").isEmpty());
         assertTrue(TypeMapping.unsupported("Map(String, Array(UInt8))").isEmpty());
         assertTrue(TypeMapping.unsupported("Array(Ring)").isEmpty());
         assertTrue(TypeMapping.unsupported("Tuple(p Point, ip IPv6)").isEmpty());
