@@ -1,0 +1,167 @@
+package com.clickhouse.kafka.connect.source.clickhouse;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.clickhouse.kafka.connect.source.config.SourceConfig;
+import com.clickhouse.kafka.connect.source.model.Column;
+import com.clickhouse.kafka.connect.source.model.Part;
+import com.clickhouse.kafka.connect.source.model.TableInfo;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class ClickHouseMetadataIT {
+
+    private static final String BLOCK_SETTINGS =
+            " SETTINGS enable_block_number_column = 1, enable_block_offset_column = 1";
+
+    private ClickHouseConnection connection;
+    private String database;
+
+    @BeforeEach
+    void createDatabase() {
+        connection = ClickHouseServer.connect();
+        database = ClickHouseServer.newDatabase(connection);
+    }
+
+    @AfterEach
+    void dropDatabase() {
+        connection.execute("DROP DATABASE IF EXISTS " + database);
+        connection.close();
+    }
+
+    private void sql(String statement) {
+        connection.execute(statement.replace("{db}", database));
+    }
+
+    private ClickHouseMetadata metadata(String table) {
+        return new ClickHouseMetadata(
+                connection, new SourceConfig(ClickHouseServer.props(database, table)));
+    }
+
+    @Test
+    void tableInfoReadsEngineAndSortKey() {
+        sql(
+                "CREATE TABLE {db}.orders (id UInt64, ts DateTime) ENGINE = MergeTree"
+                        + " ORDER BY (id, ts)"
+                        + BLOCK_SETTINGS);
+        TableInfo table = metadata("orders").table().orElseThrow();
+        assertEquals("MergeTree", table.engine());
+        assertEquals("id, ts", table.sortingKey());
+        assertFalse(table.uuid().isEmpty());
+        assertTrue(metadata("missing").table().isEmpty());
+        assertEquals("Atomic", metadata("orders").databaseEngine());
+    }
+
+    @Test
+    void columnsInOrderWithDefaults() {
+        sql(
+                "CREATE TABLE {db}.t (id UInt64, created DateTime DEFAULT now(), note String)"
+                        + " ENGINE = MergeTree ORDER BY id");
+        List<Column> columns = metadata("t").columns();
+        assertEquals(
+                List.of("id", "created", "note"),
+                columns.stream().map(Column::name).collect(Collectors.toList()));
+        assertEquals("DateTime", columns.get(1).type());
+        assertEquals("DEFAULT", columns.get(1).defaultKind());
+        assertEquals("now()", columns.get(1).defaultExpression());
+        assertEquals("", columns.get(0).defaultKind());
+    }
+
+    @Test
+    void activePartsHaveBlockRanges() {
+        sql("CREATE TABLE {db}.t (id UInt64) ENGINE = MergeTree ORDER BY id" + BLOCK_SETTINGS);
+        sql("SYSTEM STOP MERGES {db}.t");
+        for (int i = 0; i < 3; i++) {
+            sql("INSERT INTO {db}.t SELECT number FROM numbers(" + (10 * i) + ", 10)");
+        }
+        List<Part> fresh = metadata("t").activeParts();
+        assertEquals(3, fresh.size());
+        assertTrue(fresh.stream().allMatch(Part::isFresh));
+        assertEquals(3, fresh.stream().map(Part::minBlock).distinct().count());
+        assertEquals(30, fresh.stream().mapToLong(Part::rows).sum());
+
+        sql("SYSTEM START MERGES {db}.t");
+        sql("OPTIMIZE TABLE {db}.t FINAL");
+        List<Part> merged = metadata("t").activeParts();
+        assertEquals(1, merged.size());
+        Part part = merged.get(0);
+        assertFalse(part.isFresh());
+        assertEquals(fresh.get(0).minBlock(), part.minBlock());
+        assertEquals(fresh.get(2).maxBlock(), part.maxBlock());
+        assertFalse(part.hashOfAllFiles().isEmpty());
+    }
+
+    @Test
+    void settingsFromTheTableAndTheServerDefault() {
+        sql("CREATE TABLE {db}.on (id UInt64) ENGINE = MergeTree ORDER BY id" + BLOCK_SETTINGS);
+        sql("CREATE TABLE {db}.off (id UInt64) ENGINE = MergeTree ORDER BY id");
+        assertEquals(
+                "1", metadata("on").mergeTreeSetting("enable_block_number_column").orElseThrow());
+        assertEquals(
+                "1", metadata("on").mergeTreeSetting("enable_block_offset_column").orElseThrow());
+        String serverDefault =
+                metadata("off").mergeTreeSetting("enable_block_number_column").orElseThrow();
+        assertTrue(Set.of("0", "1").contains(serverDefault), serverDefault);
+    }
+
+    @Test
+    void legacyPartsAreFound() {
+        sql(
+                "CREATE TABLE {db}.t (id UInt64) ENGINE = MergeTree ORDER BY id"
+                        + " SETTINGS enable_block_number_column = 0, enable_block_offset_column = 0");
+        sql("INSERT INTO {db}.t SELECT number FROM numbers(10)");
+        sql("INSERT INTO {db}.t SELECT number FROM numbers(10, 10)");
+        sql("OPTIMIZE TABLE {db}.t FINAL");
+        sql(
+                "ALTER TABLE {db}.t MODIFY SETTING enable_block_number_column = 1,"
+                        + " enable_block_offset_column = 1");
+        sql("INSERT INTO {db}.t SELECT number FROM numbers(20, 10)");
+
+        Set<String> legacy = metadata("t").partsWithoutBlockColumns();
+        assertEquals(1, legacy.size(), legacy.toString());
+
+        sql("OPTIMIZE TABLE {db}.t FINAL");
+        assertEquals(Set.of(), metadata("t").partsWithoutBlockColumns());
+    }
+
+    @Test
+    void metadataWorksForUnusualTableNames() {
+        sql(
+                "CREATE TABLE {db}.`my-table.v2` (id UInt64) ENGINE = MergeTree ORDER BY id"
+                        + BLOCK_SETTINGS);
+        sql("INSERT INTO {db}.`my-table.v2` VALUES (1)");
+        ClickHouseMetadata metadata = metadata("my-table.v2");
+        assertEquals("MergeTree", metadata.table().orElseThrow().engine());
+        assertEquals(1, metadata.activeParts().size());
+        assertEquals(1, metadata.columns().size());
+    }
+
+    @Test
+    void columnsAddedLaterAreMissingFromOlderParts() {
+        sql("CREATE TABLE {db}.t (id UInt64) ENGINE = MergeTree ORDER BY id" + BLOCK_SETTINGS);
+        sql("INSERT INTO {db}.t VALUES (1)");
+        sql("ALTER TABLE {db}.t ADD COLUMN r UInt32 DEFAULT rand()");
+        sql("INSERT INTO {db}.t (id) VALUES (2)");
+        assertEquals(Set.of("r"), metadata("t").columnsMissingFromSomeParts());
+        sql("ALTER TABLE {db}.t MATERIALIZE COLUMN r SETTINGS mutations_sync = 2");
+        assertEquals(Set.of(), metadata("t").columnsMissingFromSomeParts());
+    }
+
+    @Test
+    void sortKeyColumnsAreMarked() {
+        sql(
+                "CREATE TABLE {db}.t (id UInt64, ts DateTime, note String) ENGINE = MergeTree"
+                        + " ORDER BY (toDate(ts), id)"
+                        + BLOCK_SETTINGS);
+        List<Column> columns = metadata("t").columns();
+        assertEquals(
+                List.of(true, true, false),
+                columns.stream().map(Column::inSortingKey).collect(Collectors.toList()));
+    }
+}
