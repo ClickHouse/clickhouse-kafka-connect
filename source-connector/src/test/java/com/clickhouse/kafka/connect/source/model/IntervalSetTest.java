@@ -144,4 +144,15 @@ class IntervalSetTest {
         }
         return set;
     }
+
+    @Test
+    void manySeparateValuesBuildOneRangeEach() {
+        for (int n : new int[] {1, 3, 1001}) {
+            long[] values = new long[n];
+            for (int i = 0; i < n; i++) {
+                values[i] = 2L * i;
+            }
+            assertEquals(n, IntervalSet.of(values).rangeCount());
+        }
+    }
 }

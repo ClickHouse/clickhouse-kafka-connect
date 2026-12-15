@@ -236,8 +236,8 @@ public final class IntervalSet {
                 bounds[size - 1] = Math.max(bounds[size - 1], to);
                 return;
             }
-            if (size == bounds.length) {
-                bounds = Arrays.copyOf(bounds, size * 2);
+            if (size + 2 > bounds.length) {
+                bounds = Arrays.copyOf(bounds, Math.max(4, bounds.length * 2));
             }
             bounds[size++] = from;
             bounds[size++] = to;
