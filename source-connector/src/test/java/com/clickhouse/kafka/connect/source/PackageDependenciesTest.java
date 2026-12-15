@@ -33,7 +33,8 @@ class PackageDependenciesTest {
                     "plan", Set.of("model", "error"),
                     "offsets", Set.of("model", "error"),
                     "clickhouse", Set.of("config", "model", "error", "util"),
-                    "guard", Set.of("model", "config", "error"));
+                    "guard", Set.of("model", "config", "error"),
+                    "record", Set.of("model", "config", "error"));
 
     @Test
     void packagesDependOnlyDownwards() throws IOException {
