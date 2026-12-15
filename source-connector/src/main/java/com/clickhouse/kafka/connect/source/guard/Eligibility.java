@@ -4,6 +4,7 @@ import com.clickhouse.kafka.connect.source.error.IneligibleTableException;
 import com.clickhouse.kafka.connect.source.model.Column;
 import com.clickhouse.kafka.connect.source.model.MetadataSource;
 import com.clickhouse.kafka.connect.source.model.TableInfo;
+import com.clickhouse.kafka.connect.source.record.TypeMapping;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -35,6 +36,10 @@ public final class Eligibility {
 
     // Functions whose value depends on time, randomness, the server that answers, the read order
     // or external data: recomputed on every read of a part that doesn't store the column.
+    // SimpleAggregateFunction(f, T) holds plain values of T and is sent as T
+    private static final Pattern AGGREGATE_STATE =
+            Pattern.compile("(?<!Simple)AggregateFunction\\(");
+
     private static final Pattern NON_DETERMINISTIC =
             Pattern.compile(
                     "\\b("
@@ -121,13 +126,26 @@ public final class Eligibility {
                             + " has a name the connector uses for its own reads;"
                             + " rename it");
         }
-        if (column.type().contains("AggregateFunction(")) {
+        if (AGGREGATE_STATE.matcher(column.type()).find()) {
             return Optional.of(
                     "column "
                             + column.name()
                             + " holds aggregate states ("
                             + column.type()
                             + "), which can't be sent as values");
+        }
+        boolean sent = column.defaultKind().isEmpty() || column.defaultKind().equals("DEFAULT");
+        Optional<String> unsupported =
+                sent ? TypeMapping.unsupported(column.type()) : Optional.empty();
+        if (unsupported.isPresent()) {
+            return Optional.of(
+                    "column "
+                            + column.name()
+                            + " has type "
+                            + column.type()
+                            + ", which the connector can't send ("
+                            + unsupported.get()
+                            + "); change the column's type or leave the table out");
         }
         // Any column's value is sent as read. Only a sort-key column matters: the connector cuts
         // the table into key ranges, so a key recomputed on every read could put a row in two

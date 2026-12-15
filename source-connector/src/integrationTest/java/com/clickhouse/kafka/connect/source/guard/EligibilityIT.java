@@ -55,6 +55,16 @@ class EligibilityIT {
     }
 
     @Test
+    void dateTime64MicrosIsRefused() {
+        sql(
+                "CREATE TABLE {db}.t (id UInt64, ts DateTime64(6)) ENGINE = MergeTree ORDER BY id"
+                        + BLOCK_SETTINGS);
+        List<String> problems = problems("t");
+        assertEquals(1, problems.size(), problems.toString());
+        assertTrue(problems.get(0).contains("column ts has type DateTime64(6)"), problems.get(0));
+    }
+
+    @Test
     void emptyTableWithSettingsOnIsEligible() {
         sql("CREATE TABLE {db}.t (id UInt64) ENGINE = MergeTree ORDER BY id" + BLOCK_SETTINGS);
         assertEquals(List.of(), problems("t"));

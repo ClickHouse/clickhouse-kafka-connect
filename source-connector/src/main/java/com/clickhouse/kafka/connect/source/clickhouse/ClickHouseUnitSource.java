@@ -1,6 +1,7 @@
 package com.clickhouse.kafka.connect.source.clickhouse;
 
 import com.clickhouse.client.api.data_formats.ClickHouseBinaryFormatReader;
+import com.clickhouse.client.api.data_formats.internal.BinaryStreamReader;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.model.Column;
 import com.clickhouse.kafka.connect.source.model.ReadChecks;
@@ -48,6 +49,7 @@ public final class ClickHouseUnitSource implements UnitSource {
                 statement.params(),
                 serverSettings,
                 reader -> {
+                    query.requireStartTypes(reader.getSchema().getColumns());
                     while (reader.hasNext()) {
                         reader.next();
                         String part = reader.readValue("__part");
@@ -65,10 +67,37 @@ public final class ClickHouseUnitSource implements UnitSource {
     private ReadRow row(ClickHouseBinaryFormatReader reader, String part) {
         List<Object> values = new ArrayList<>(columns.size());
         for (String column : columns) {
-            values.add(reader.readValue(column));
+            values.add(plain(reader.readValue(column)));
         }
         RowId id = RowId.of(reader.readValue("__p"), number(reader, "__b"), number(reader, "__o"));
         return new ReadRow(id, part, values);
+    }
+
+    // Client-v2's own holders become plain Java values: an Array as a List, an Enum as its name.
+    // Tuples (Object[]), Geo values (double[]…) and scalars are already plain.
+    private static Object plain(Object value) {
+        if (value instanceof BinaryStreamReader.ArrayValue) {
+            return plain(((BinaryStreamReader.ArrayValue) value).asList());
+        }
+        if (value instanceof BinaryStreamReader.EnumValue) {
+            return ((BinaryStreamReader.EnumValue) value).name;
+        }
+        if (value instanceof List) {
+            List<Object> out = new ArrayList<>();
+            for (Object item : (List<?>) value) {
+                out.add(plain(item));
+            }
+            return out;
+        }
+        if (value instanceof Object[]) {
+            Object[] items = (Object[]) value;
+            Object[] out = new Object[items.length];
+            for (int i = 0; i < items.length; i++) {
+                out[i] = plain(items[i]);
+            }
+            return out;
+        }
+        return value;
     }
 
     // UInt64 and UInt8 come back as BigInteger and Short

@@ -1,6 +1,9 @@
 package com.clickhouse.kafka.connect.source.clickhouse;
 
+import com.clickhouse.data.ClickHouseColumn;
+import com.clickhouse.data.ClickHouseDataType;
 import com.clickhouse.kafka.connect.source.error.IdentityConflictException;
+import com.clickhouse.kafka.connect.source.error.IneligibleTableException;
 import com.clickhouse.kafka.connect.source.model.Column;
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.KeyRange;
@@ -66,7 +69,7 @@ final class UnitQuery {
         params.put("p", unit.partition());
         StringBuilder sql = new StringBuilder("SELECT ");
         for (Column column : columns) {
-            sql.append(quote(column.name())).append(", ");
+            sql.append(checked(column)).append(", ");
         }
         sql.append("toString(_partition_id) AS __p, toUInt64(_block_number) AS __b,")
                 .append(" toUInt64(_block_offset) AS __o, toString(_part) AS __part,")
@@ -92,14 +95,121 @@ final class UnitQuery {
         return new Statement(sql.toString(), params);
     }
 
+    /**
+     * Checks the result's column types against the types the connector started with: a column
+     * changed since, e.g. to a finer DateTime64, would otherwise be converted with the old mapping.
+     *
+     * @throws IneligibleTableException naming the column and both types
+     */
+    void requireStartTypes(List<ClickHouseColumn> result) {
+        for (ClickHouseColumn read : result) {
+            for (Column column : columns) {
+                if (!column.name().equals(read.getColumnName())) {
+                    continue;
+                }
+                ClickHouseColumn started = ClickHouseColumn.of(column.name(), readType(column));
+                if (!signature(started).equals(signature(read))) {
+                    throw new IneligibleTableException(
+                            "column "
+                                    + column.name()
+                                    + " is now "
+                                    + read.getOriginalTypeName()
+                                    + ", not "
+                                    + column.type()
+                                    + " as when the connector started; restart it to check the"
+                                    + " table again");
+                }
+            }
+        }
+    }
+
+    // the type the query returns: a Map comes back as Array(Tuple(K, V))
+    private static String readType(Column column) {
+        ClickHouseColumn type = ClickHouseColumn.of(column.name(), column.type());
+        if (type.getDataType() != ClickHouseDataType.Map) {
+            return column.type();
+        }
+        return "Array(Tuple("
+                + type.getKeyInfo().getOriginalTypeName()
+                + ", "
+                + type.getValueInfo().getOriginalTypeName()
+                + "))";
+    }
+
+    // what decides the values sent; LowCardinality doesn't (and mapKeys drops it)
+    private static String signature(ClickHouseColumn type) {
+        StringBuilder out =
+                new StringBuilder(type.getDataType().name())
+                        .append(type.isNullable() ? "?" : "")
+                        .append('/')
+                        .append(type.getPrecision())
+                        .append('/')
+                        .append(type.getScale())
+                        .append('/')
+                        .append(type.hasTimeZone() ? type.getTimeZone().getID() : "")
+                        .append('/')
+                        .append(String.join(",", type.getEnumConstants().getNames()))
+                        .append('[');
+        for (ClickHouseColumn nested : type.getNestedColumns()) {
+            out.append(nested.getColumnName()).append(':').append(signature(nested)).append(';');
+        }
+        return out.append(']').toString();
+    }
+
+    // A Map is read as its entries: client-v2 would collapse duplicate keys into one.
+    private static String selected(Column column, String value) {
+        String read = isMap(column) ? entries(value) : value;
+        return read.equals(quote(column.name())) ? read : read + " AS " + quote(column.name());
+    }
+
+    private static boolean isMap(Column column) {
+        return ClickHouseColumn.of(column.name(), column.type()).getDataType()
+                == ClickHouseDataType.Map;
+    }
+
+    private static String entries(String value) {
+        return "arrayZip(mapKeys(" + value + "), mapValues(" + value + "))";
+    }
+
+    // client-v2 decodes text as UTF-8 and silently replaces bytes that aren't, so a column holding
+    // text anywhere in its type stops the read instead. toString renders nested values with their
+    // bytes, so one check covers Array, Map and Tuple elements too.
+    private static String checked(Column column) {
+        String name = quote(column.name());
+        if (!holdsText(ClickHouseColumn.of(column.name(), column.type()))) {
+            return selected(column, name);
+        }
+        String read = isMap(column) ? entries(name) : name;
+        // the CAST drops LowCardinality, which throwIf misreads as true
+        return "if(throwIf(CAST(NOT ifNull(isValidUTF8(toString("
+                + name
+                + ")), 1) AS UInt8), '"
+                + literal("column " + column.name() + " holds a value that is not valid UTF-8")
+                + "') = 0, "
+                + read
+                + ", "
+                + read
+                + ") AS "
+                + name;
+    }
+
+    private static boolean holdsText(ClickHouseColumn type) {
+        ClickHouseDataType dataType = type.getDataType();
+        if (dataType == ClickHouseDataType.String || dataType == ClickHouseDataType.FixedString) {
+            return true;
+        }
+        return type.getNestedColumns().stream().anyMatch(UnitQuery::holdsText);
+    }
+
+    private static String literal(String text) {
+        return text.replace("\\", "\\\\").replace("'", "\\'");
+    }
+
     private String markerRows(Map<String, Object> params, String partFilter) {
         StringBuilder sql = new StringBuilder("SELECT ");
         for (int i = 0; i < columns.size(); i++) {
             params.put("t" + i, columns.get(i).type());
-            sql.append("defaultValueOfTypeName({t")
-                    .append(i)
-                    .append(":String}) AS ")
-                    .append(quote(columns.get(i).name()))
+            sql.append(selected(columns.get(i), "defaultValueOfTypeName({t" + i + ":String})"))
                     .append(", ");
         }
         // qualified, so a table column called name, active, … can't shadow the part's own

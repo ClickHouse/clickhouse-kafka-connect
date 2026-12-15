@@ -140,6 +140,38 @@ class EligibilityTest {
     }
 
     @Test
+    void simpleAggregateFunctionColumnsAreSentAsTheirValue() {
+        metadata.columns.add(
+                new Column("s", "SimpleAggregateFunction(sum, UInt64)", "", "", false));
+        assertEquals(List.of(), problems());
+    }
+
+    @Test
+    void unmappableColumnTypeIsRefused() {
+        metadata.columns.add(new Column("ts", "DateTime64(6)", "", "", false));
+        assertOneProblemContaining("column ts has type DateTime64(6)");
+        assertTrue(problems().get(0).contains("precision above 3"), problems().get(0));
+    }
+
+    @Test
+    void everyUnmappableColumnIsNamed() {
+        metadata.columns.add(new Column("j", "JSON", "", "", false));
+        metadata.columns.add(new Column("v", "Variant(String, UInt8)", "DEFAULT", "'x'", false));
+        metadata.columns.add(new Column("ok", "Map(String, UInt8)", "", "", false));
+        List<String> problems = problems();
+        assertEquals(2, problems.size(), problems.toString());
+        assertTrue(problems.get(0).contains("column j"), problems.get(0));
+        assertTrue(problems.get(1).contains("column v"), problems.get(1));
+    }
+
+    @Test
+    void columnsThatAreNotSentMayHaveAnyType() {
+        metadata.columns.add(new Column("m", "JSON", "MATERIALIZED", "'{}'", false));
+        metadata.columns.add(new Column("a", "Dynamic", "ALIAS", "1", false));
+        assertEquals(List.of(), problems());
+    }
+
+    @Test
     void everyProblemIsReported() {
         metadata.databaseEngine = "Ordinary";
         metadata.settings.clear();

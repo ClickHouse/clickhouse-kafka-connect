@@ -32,6 +32,45 @@ class UnitQueryTest {
     }
 
     @Test
+    void textColumnsStopTheReadOnInvalidUtf8() {
+        UnitQuery query =
+                UnitQuery.of(
+                        "shop",
+                        "orders",
+                        List.of(
+                                new Column("id", "UInt64", "", "", true),
+                                new Column("s", "Nullable(String)", "", "", false),
+                                new Column("it's", "Array(FixedString(2))", "", "", false),
+                                new Column("m", "Map(String, UInt8)", "", "", false)));
+        String sql = query.statement(tile(KeyRange.all())).sql();
+        assertTrue(sql.contains("isValidUTF8(toString(`s`))"), sql);
+        assertTrue(sql.contains("'column it\\'s holds a value that is not valid UTF-8"), sql);
+        assertTrue(sql.contains("isValidUTF8(toString(`m`)), 1) AS UInt8), 'column m holds"), sql);
+        assertTrue(sql.contains("arrayZip(mapKeys(`m`), mapValues(`m`)), arrayZip("), sql);
+        assertFalse(sql.contains("toString(`id`)"), sql);
+        assertFalse(sql.substring(sql.indexOf("UNION ALL")).contains("isValidUTF8"), sql);
+    }
+
+    @Test
+    void mapColumnsAreReadAsEntries() {
+        UnitQuery query =
+                UnitQuery.of(
+                        "shop",
+                        "orders",
+                        List.of(
+                                new Column("id", "UInt64", "", "", true),
+                                new Column("tags", "Map(String, UInt8)", "", "", false)));
+        String sql = query.statement(tile(KeyRange.all())).sql();
+        assertTrue(sql.contains("arrayZip(mapKeys(`tags`), mapValues(`tags`))) AS `tags`"), sql);
+        assertTrue(
+                sql.contains(
+                        "arrayZip(mapKeys(defaultValueOfTypeName({t1:String})),"
+                                + " mapValues(defaultValueOfTypeName({t1:String}))) AS `tags`"),
+                sql);
+        assertTrue(sql.contains("SELECT `id`, "), sql);
+    }
+
+    @Test
     void tileQueryFiltersPartitionBlocksAndKeyRange() {
         UnitQuery.Statement statement = QUERY.statement(tile(KeyRange.all()));
         String sql = statement.sql();
@@ -86,7 +125,8 @@ class UnitQueryTest {
     @Test
     void onlyStoredColumnsAreSelected() {
         String sql = QUERY.statement(tile(KeyRange.all())).sql();
-        assertTrue(sql.startsWith("SELECT `tenant`, `ts`, `kind`, `note`, "), sql);
+        assertTrue(sql.startsWith("SELECT `tenant`, `ts`, `kind`, if(throwIf("), sql);
+        assertTrue(sql.contains(", `note`, `note`) AS `note`, toString(_partition_id)"), sql);
         assertFalse(sql.contains("`total`"), sql);
         assertFalse(sql.contains("`label`"), sql);
         assertEquals(List.of("tenant", "ts", "kind", "note"), QUERY.columnNames());
@@ -104,7 +144,7 @@ class UnitQueryTest {
         UnitQuery query =
                 UnitQuery.of("d", "t", List.of(new Column("we`ird", "String", "", "", false)));
         String sql = query.statement(ReadUnit.freshPart("all", "all_1_1_0", 1)).sql();
-        assertTrue(sql.startsWith("SELECT `we\\`ird`, "), sql);
+        assertTrue(sql.contains(", `we\\`ird`, `we\\`ird`) AS `we\\`ird`, "), sql);
     }
 
     @Test

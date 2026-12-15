@@ -2,9 +2,11 @@ package com.clickhouse.kafka.connect.source.clickhouse;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
+import com.clickhouse.kafka.connect.source.error.IneligibleTableException;
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.KeyRange;
 import com.clickhouse.kafka.connect.source.model.Part;
@@ -295,5 +297,84 @@ class ClickHouseUnitSourceIT {
         ReadResult result =
                 source("t").read(ReadUnit.tile("all", closed, List.of("id"), KeyRange.all(), null));
         assertEquals(20, result.rows().size());
+    }
+
+    @Test
+    void containersComeBackAsPlainValuesAndMapsAsEntries() throws InterruptedException {
+        sql(
+                "CREATE TABLE {db}.c (id UInt64, a Array(Nullable(Int32)), e Enum8('x' = 1, 'y' = 2),"
+                        + " ae Array(Enum8('x' = 1, 'y' = 2)), m Map(String, UInt8),"
+                        + " t Tuple(k String, v Array(UInt8))) ENGINE = MergeTree ORDER BY id"
+                        + BLOCK_SETTINGS);
+        sql(
+                "INSERT INTO {db}.c VALUES (1, [1, NULL], 'y', ['x', 'y'],"
+                        + " map('a', 1, 'a', 2, 'b', 3), ('k', [4, 5]))");
+        settle();
+        List<ReadRow> rows =
+                source("c")
+                        .read(
+                                ReadUnit.tile(
+                                        "all", closedSet("c"), List.of("id"), KeyRange.all(), null))
+                        .rows();
+        List<Object> values = rows.get(0).values();
+        assertEquals(Arrays.asList(1, null), values.get(1));
+        assertEquals("y", values.get(2));
+        assertEquals(List.of("x", "y"), values.get(3));
+        List<?> entries = (List<?>) values.get(4);
+        assertEquals(3, entries.size(), entries.toString());
+        assertEquals(List.of("a", (short) 2), Arrays.asList((Object[]) entries.get(1)));
+        Object[] tuple = (Object[]) values.get(5);
+        assertEquals("k", tuple[0]);
+        assertEquals(List.of((short) 4, (short) 5), tuple[1]);
+    }
+
+    @Test
+    void invalidUtf8StopsTheReadAtAnyDepth() throws InterruptedException {
+        sql(
+                "CREATE TABLE {db}.u (id UInt64, s String, a Array(String)) ENGINE = MergeTree"
+                        + " ORDER BY id"
+                        + BLOCK_SETTINGS);
+        sql("INSERT INTO {db}.u VALUES (1, 'ok', ['ok'])");
+        settle();
+        ReadUnit all = ReadUnit.tile("all", closedSet("u"), List.of("id"), KeyRange.all(), null);
+        assertEquals(1, source("u").read(all).rows().size());
+
+        sql("INSERT INTO {db}.u VALUES (2, 'ok', [unhex('FE')])");
+        settle();
+        ReadUnit both = ReadUnit.tile("all", closedSet("u"), List.of("id"), KeyRange.all(), null);
+        RuntimeException e = assertThrows(RuntimeException.class, () -> source("u").read(both));
+        assertTrue(
+                e.getMessage().contains("column a holds a value that is not valid UTF-8"),
+                e.getMessage());
+    }
+
+    @Test
+    void columnTypeChangedAfterStartStopsTheRead() throws InterruptedException {
+        sql(
+                "CREATE TABLE {db}.d (id UInt64, ts DateTime64(3)) ENGINE = MergeTree ORDER BY id"
+                        + BLOCK_SETTINGS);
+        sql("INSERT INTO {db}.d VALUES (1, now64(3))");
+        ClickHouseUnitSource source = source("d");
+        settle();
+        ReadUnit all = ReadUnit.tile("all", closedSet("d"), List.of("id"), KeyRange.all(), null);
+        assertEquals(1, source.read(all).rows().size());
+
+        sql("ALTER TABLE {db}.d MODIFY COLUMN ts DateTime64(6)");
+        IneligibleTableException e =
+                assertThrows(IneligibleTableException.class, () -> source.read(all));
+        assertTrue(e.getMessage().contains("column ts"), e.getMessage());
+        assertTrue(e.getMessage().contains("DateTime64(6)"), e.getMessage());
+    }
+
+    @Test
+    void mapColumnsWithLowCardinalityKeysPassTheTypeCheck() throws InterruptedException {
+        sql(
+                "CREATE TABLE {db}.l (id UInt64, m Map(LowCardinality(String), Nullable(Int64)))"
+                        + " ENGINE = MergeTree ORDER BY id"
+                        + BLOCK_SETTINGS);
+        sql("INSERT INTO {db}.l VALUES (1, map('a', NULL))");
+        settle();
+        ReadUnit all = ReadUnit.tile("all", closedSet("l"), List.of("id"), KeyRange.all(), null);
+        assertEquals(1, source("l").read(all).rows().size());
     }
 }
