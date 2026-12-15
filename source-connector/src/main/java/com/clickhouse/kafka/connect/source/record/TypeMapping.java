@@ -44,8 +44,9 @@ public final class TypeMapping {
 
     private static final long MILLIS_PER_DAY = 86_400_000L;
 
-    // DateTime64 up to 3 digits is a Connect Timestamp; 4 to 6 digits are sent as microseconds
-    // since the epoch, the INT64 Debezium calls MicroTimestamp (the sink reads it into DateTime64).
+    // DateTime64 up to 3 digits is a Connect Timestamp. Finer ones are sent as an INT64 count since
+    // the epoch, as Debezium does: microseconds up to 6 digits (MicroTimestamp), else nanoseconds
+    // (NanoTimestamp).
     private static final int MAX_MILLI_PRECISION = 3;
     private static final int MAX_MICRO_PRECISION = 6;
 
@@ -135,10 +136,6 @@ public final class TypeMapping {
     private static String problem(ClickHouseColumn type, boolean topLevel) {
         ClickHouseDataType dataType = type.getDataType();
         switch (dataType) {
-            case DateTime64:
-                return type.getScale() > MAX_MICRO_PRECISION
-                        ? "DateTime64 with precision above 6 is not supported yet"
-                        : null;
             case Map:
                 return topLevel
                         ? problem(type.getNestedColumns(), false)
@@ -223,8 +220,11 @@ public final class TypeMapping {
                         Date.builder(),
                         v -> new java.util.Date(((LocalDate) v).toEpochDay() * MILLIS_PER_DAY));
             case DateTime64:
+                if (type.getScale() > MAX_MICRO_PRECISION) {
+                    return scalar(column, type, epochCount("NanoTimestamp"), v -> nanos(column, v));
+                }
                 return type.getScale() > MAX_MILLI_PRECISION
-                        ? scalar(column, type, microTimestamp(), TypeMapping::micros)
+                        ? scalar(column, type, epochCount("MicroTimestamp"), TypeMapping::micros)
                         : timestamp(column, type);
             case DateTime:
             case DateTime32:
@@ -317,12 +317,9 @@ public final class TypeMapping {
                 v -> new java.util.Date(((ZonedDateTime) v).toInstant().toEpochMilli()));
     }
 
-    private SchemaBuilder microTimestamp() {
-        String name =
-                labels == TypeLabels.DEBEZIUM
-                        ? "io.debezium.time.MicroTimestamp"
-                        : "clickhouse.MicroTimestamp";
-        return SchemaBuilder.int64().name(name);
+    private SchemaBuilder epochCount(String unit) {
+        String prefix = labels == TypeLabels.DEBEZIUM ? "io.debezium.time." : "clickhouse.";
+        return SchemaBuilder.int64().name(prefix + unit);
     }
 
     // exact: at most 6 digits, so the nanoseconds are whole microseconds
@@ -331,6 +328,19 @@ public final class TypeMapping {
         return Math.addExact(
                 Math.multiplyExact(instant.getEpochSecond(), 1_000_000L),
                 instant.getNano() / 1_000);
+    }
+
+    // DateTime64(7) and (8) reach 2299, past the INT64 nanosecond range (April 2262)
+    private static Object nanos(String column, Object value) {
+        Instant instant = ((ZonedDateTime) value).toInstant();
+        try {
+            return Math.addExact(
+                    Math.multiplyExact(instant.getEpochSecond(), 1_000_000_000L),
+                    instant.getNano());
+        } catch (ArithmeticException e) {
+            throw new DataException(
+                    "column " + column + " has " + value + ", beyond INT64 nanoseconds", e);
+        }
     }
 
     private SchemaBuilder enumSchema(ClickHouseColumn type) {

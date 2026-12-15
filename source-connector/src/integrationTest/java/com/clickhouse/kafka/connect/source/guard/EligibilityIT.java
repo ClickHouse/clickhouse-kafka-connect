@@ -55,13 +55,13 @@ class EligibilityIT {
     }
 
     @Test
-    void dateTime64NanosIsRefused() {
+    void jsonColumnIsRefused() {
         sql(
-                "CREATE TABLE {db}.t (id UInt64, ts DateTime64(9)) ENGINE = MergeTree ORDER BY id"
+                "CREATE TABLE {db}.t (id UInt64, ts JSON) ENGINE = MergeTree ORDER BY id"
                         + BLOCK_SETTINGS);
         List<String> problems = problems("t");
         assertEquals(1, problems.size(), problems.toString());
-        assertTrue(problems.get(0).contains("column ts has type DateTime64(9)"), problems.get(0));
+        assertTrue(problems.get(0).contains("column ts has type JSON"), problems.get(0));
     }
 
     @Test

@@ -148,9 +148,9 @@ class EligibilityTest {
 
     @Test
     void unmappableColumnTypeIsRefused() {
-        metadata.columns.add(new Column("ts", "DateTime64(9)", "", "", false));
-        assertOneProblemContaining("column ts has type DateTime64(9)");
-        assertTrue(problems().get(0).contains("precision above 6"), problems().get(0));
+        metadata.columns.add(new Column("ts", "Time64(3)", "", "", false));
+        assertOneProblemContaining("column ts has type Time64(3)");
+        assertTrue(problems().get(0).contains("Time64 is not supported yet"), problems().get(0));
     }
 
     @Test

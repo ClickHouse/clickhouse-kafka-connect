@@ -135,6 +135,37 @@ class TypeMappingTest {
     }
 
     @Test
+    void nanosecondDateTime64IsNanosecondsSinceTheEpoch() {
+        ColumnType nanos = type("DateTime64(9, 'UTC')");
+        assertEquals(Schema.Type.INT64, nanos.schema().type());
+        assertEquals("io.debezium.time.NanoTimestamp", nanos.schema().name());
+        ZonedDateTime before1970 =
+                ZonedDateTime.ofInstant(
+                        java.time.Instant.ofEpochSecond(-2, 765_432_101), ZoneId.of("UTC"));
+        assertEquals(-1_234_567_899L, nanos.toConnect(before1970));
+        ZonedDateTime last =
+                ZonedDateTime.ofInstant(
+                        java.time.Instant.ofEpochSecond(Long.MAX_VALUE / 1_000_000_000L, 0),
+                        ZoneId.of("UTC"));
+        assertEquals(Long.MAX_VALUE / 1_000_000_000L * 1_000_000_000L, nanos.toConnect(last));
+        assertEquals(Schema.Type.INT64, type("DateTime64(7)").schema().type());
+        TypeMapping clickhouse =
+                new TypeMapping(TypeLabels.CLICKHOUSE, BigIntMode.DECIMAL, MapMode.STRICT);
+        assertEquals(
+                "clickhouse.NanoTimestamp", clickhouse.of("c", "DateTime64(8)").schema().name());
+    }
+
+    @Test
+    void instantsBeyondNanosecondRangeAreADataException() {
+        // DateTime64(7) and (8) reach 2299; INT64 nanoseconds end in April 2262
+        ZonedDateTime farFuture = ZonedDateTime.of(2299, 1, 1, 0, 0, 0, 0, ZoneId.of("UTC"));
+        DataException e =
+                assertThrows(DataException.class, () -> type("DateTime64(8)").toConnect(farFuture));
+        assertTrue(e.getMessage().contains("column c"), e.getMessage());
+        assertTrue(e.getMessage().contains("2299-01-01"), e.getMessage());
+    }
+
+    @Test
     void uuidAndEnumUseTheProfileNames() {
         UUID id = UUID.fromString("123e4567-e89b-12d3-a456-426614174000");
         assertEquals("io.debezium.data.Uuid", type("UUID").schema().name());
@@ -251,8 +282,6 @@ class TypeMappingTest {
     void unsupportedTypesAreNamed() {
         for (String type :
                 List.of(
-                        "DateTime64(7)",
-                        "DateTime64(9, 'UTC')",
                         "JSON",
                         "Variant(String, UInt8)",
                         "Dynamic",
@@ -270,7 +299,8 @@ class TypeMappingTest {
             assertTrue(TypeMapping.unsupported(type).isPresent(), type);
             assertThrows(IllegalArgumentException.class, () -> type(type), type);
         }
-        assertTrue(TypeMapping.unsupported("DateTime64(9)").get().contains("precision above 6"));
+        assertTrue(TypeMapping.unsupported("JSON").get().contains("JSON is not supported yet"));
+        assertTrue(TypeMapping.unsupported("DateTime64(9, 'UTC')").isEmpty());
         assertTrue(TypeMapping.unsupported("DateTime64(3)").isEmpty());
         assertTrue(TypeMapping.unsupported("DateTime64(6)").isEmpty());
         assertTrue(TypeMapping.unsupported("Map(String, Array(UInt8))").isEmpty());
