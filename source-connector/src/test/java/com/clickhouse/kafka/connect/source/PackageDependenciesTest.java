@@ -27,11 +27,12 @@ class PackageDependenciesTest {
     private static final Map<String, Set<String>> ALLOWED =
             Map.of(
                     "error", Set.of(),
+                    "util", Set.of(),
                     "model", Set.of("error"),
                     "config", Set.of(),
                     "plan", Set.of("model", "error"),
                     "offsets", Set.of("model", "error"),
-                    "clickhouse", Set.of("config", "model", "error"),
+                    "clickhouse", Set.of("config", "model", "error", "util"),
                     "guard", Set.of("model", "config", "error"));
 
     @Test

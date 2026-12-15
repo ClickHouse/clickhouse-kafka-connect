@@ -1,3 +1,4 @@
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 
 plugins {
@@ -14,11 +15,24 @@ repositories {
     mavenCentral()
 }
 
+// client-v2 uses the maintained at.yawk.lz4 fork; kafka-clients declares the original
+// org.lz4 artifact with the same capability. Pick the fork, as the root build does.
+configurations.all {
+    resolutionStrategy.capabilitiesResolution.withCapability("org.lz4:lz4-java") {
+        val fork = candidates.firstOrNull {
+            (it.id as? ModuleComponentIdentifier)?.group == "at.yawk.lz4"
+        }
+        if (fork != null) select(fork)
+    }
+}
+
 dependencies {
     // Provided by the Connect worker at runtime.
     compileOnly(libs.kafka.source.connect.api)
 
     implementation(libs.jackson.databind)
+    implementation(libs.clickhouse.client.v2.source)
+    implementation(libs.failsafe)
 
     testImplementation(libs.kafka.source.connect.api)
     testImplementation(platform(libs.junit.bom))
@@ -56,6 +70,28 @@ val generateVersionFile = tasks.register("generateVersionFile") {
 
 sourceSets.main {
     java.srcDir(generateVersionFile)
+}
+
+testing {
+    suites {
+        register<JvmTestSuite>("integrationTest") {
+            useJUnitJupiter(libs.versions.junitJupiter.get())
+            dependencies {
+                implementation(project())
+                implementation(libs.kafka.source.connect.api)
+                implementation(libs.clickhouse.client.v2.source)
+                implementation(libs.testcontainers.clickhouse)
+            }
+            targets.all {
+                testTask.configure {
+                    shouldRunAfter(tasks.test)
+                    // the root integrationTest --tests <sink test> also runs this task
+                    filter.isFailOnNoMatchingTests = false
+                    System.getenv("CLICKHOUSE_VERSION")?.let { systemProperty("clickhouse.version", it) }
+                }
+            }
+        }
+    }
 }
 
 tasks.test {

@@ -3,6 +3,9 @@ clickHouseDriver = "0.9.6"
 kafka = "2.7.0"
 # The source connector needs connect-api 3.3+ for exactly-once support.
 kafkaSource = "3.9.1"
+# The source connector pins its own ClickHouse client.
+clickHouseDriverSource = "0.11.3"
+failsafe = "3.3.2"
 gson = "2.13.1"
 jackson = "2.22.3"
 jacksonAnnotations = "2.22"
@@ -41,6 +44,8 @@ protobufPlugin = "0.10.0"
 kafka-connect-api = { module = "org.apache.kafka:connect-api", version.ref = "kafka" }
 kafka-connect-json = { module = "org.apache.kafka:connect-json", version.ref = "kafka" }
 kafka-source-connect-api = { module = "org.apache.kafka:connect-api", version.ref = "kafkaSource" }
+clickhouse-client-v2-source = { module = "com.clickhouse:client-v2", version.ref = "clickHouseDriverSource" }
+failsafe = { module = "dev.failsafe:failsafe", version.ref = "failsafe" }
 clickhouse-client = { module = "com.clickhouse:clickhouse-client", version.ref = "clickHouseDriver" }
 clickhouse-http-client = { module = "com.clickhouse:clickhouse-http-client", version.ref = "clickHouseDriver" }
 clickhouse-data = { module = "com.clickhouse:clickhouse-data", version.ref = "clickHouseDriver" }
