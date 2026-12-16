@@ -67,7 +67,8 @@ public final class Slots {
      * ranges, not its blocks.
      */
     public static IntervalSet positionsWithin(int slot, IntervalSet blocks) {
-        IntervalSet positions = IntervalSet.empty();
+        // the ranges ascend, and so do their positions: built in one pass
+        IntervalSet.Builder positions = IntervalSet.builder();
         for (long[] range : blocks.ranges()) {
             long first = position(range[0]);
             long last = position(range[1]);
@@ -79,10 +80,10 @@ public final class Slots {
                 last--;
             }
             if (first <= last) {
-                positions = positions.union(IntervalSet.range(first, last));
+                positions.add(first, last);
             }
         }
-        return positions;
+        return positions.build();
     }
 
     /** The blocks at these positions. One range per block, so meant for small sets. */

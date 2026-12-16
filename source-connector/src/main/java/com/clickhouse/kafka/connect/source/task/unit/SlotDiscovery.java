@@ -5,7 +5,9 @@ import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.model.Slots;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 
@@ -28,14 +30,20 @@ public final class SlotDiscovery {
             Function<String, IntervalSet> closedSets,
             BiFunction<String, Integer, SlotProgress> delivered) {
         List<SlotWork> work = new ArrayList<>();
+        // a closed set is the same for every part of its partition: in slot space once per scan
+        Map<String, IntervalSet> closedPositions = new HashMap<>();
         for (Part part : activeParts) {
             IntervalSet blocks = IntervalSet.range(part.minBlock(), part.maxBlock());
-            IntervalSet closed = closedSets.apply(part.partitionId());
             for (int slot : slots) {
+                String partition = part.partitionId();
+                IntervalSet closed =
+                        closedPositions.computeIfAbsent(
+                                partition + "/" + slot,
+                                k -> Slots.positionsWithin(slot, closedSets.apply(partition)));
                 IntervalSet pending =
                         Slots.positionsWithin(slot, blocks)
-                                .minus(Slots.positionsWithin(slot, closed))
-                                .minus(delivered.apply(part.partitionId(), slot).positions());
+                                .minus(closed)
+                                .minus(delivered.apply(partition, slot).positions());
                 if (!pending.isEmpty()) {
                     work.add(new SlotWork(part, slot, Slots.toBlocks(slot, pending)));
                 }

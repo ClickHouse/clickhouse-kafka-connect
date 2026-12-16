@@ -43,7 +43,7 @@ public final class IntervalSet {
             if (v < 0) {
                 throw new IllegalArgumentException("negative value " + v);
             }
-            builder.add(v, v);
+            builder.append(v, v);
         }
         return builder.build();
     }
@@ -145,10 +145,10 @@ public final class IntervalSet {
             boolean takeThis =
                     j >= other.bounds.length || (i < bounds.length && bounds[i] <= other.bounds[j]);
             if (takeThis) {
-                builder.add(bounds[i], bounds[i + 1]);
+                builder.append(bounds[i], bounds[i + 1]);
                 i += 2;
             } else {
-                builder.add(other.bounds[j], other.bounds[j + 1]);
+                builder.append(other.bounds[j], other.bounds[j + 1]);
                 j += 2;
             }
         }
@@ -163,7 +163,7 @@ public final class IntervalSet {
             long from = Math.max(bounds[i], other.bounds[j]);
             long to = Math.min(bounds[i + 1], other.bounds[j + 1]);
             if (from <= to) {
-                builder.add(from, to);
+                builder.append(from, to);
             }
             if (bounds[i + 1] < other.bounds[j + 1]) {
                 i += 2;
@@ -187,7 +187,7 @@ public final class IntervalSet {
             boolean covered = false;
             for (int k = j; k < other.bounds.length && other.bounds[k] <= to; k += 2) {
                 if (other.bounds[k] > next) {
-                    builder.add(next, other.bounds[k] - 1);
+                    builder.append(next, other.bounds[k] - 1);
                 }
                 if (other.bounds[k + 1] >= to) {
                     covered = true;
@@ -196,7 +196,7 @@ public final class IntervalSet {
                 next = Math.max(next, other.bounds[k + 1] + 1);
             }
             if (!covered) {
-                builder.add(next, to);
+                builder.append(next, to);
             }
         }
         return builder.build();
@@ -235,16 +235,32 @@ public final class IntervalSet {
         }
     }
 
+    /** Builds a set from ranges given in ascending order of their start, in linear time. */
+    public static Builder builder() {
+        return new Builder(2);
+    }
+
     /** Collects ranges in ascending order of their start, joining overlapping or adjacent ones. */
-    private static final class Builder {
+    public static final class Builder {
         private long[] bounds;
         private int size;
 
-        Builder(int capacity) {
+        private Builder(int capacity) {
             bounds = new long[Math.max(capacity, 2)];
         }
 
-        void add(long from, long to) {
+        /**
+         * @throws IllegalArgumentException if the range is invalid or starts before the last one
+         */
+        public Builder add(long from, long to) {
+            if (from < 0 || to < from || (size > 0 && from < bounds[size - 2])) {
+                throw new IllegalArgumentException("range " + from + "-" + to + " out of order");
+            }
+            append(from, to);
+            return this;
+        }
+
+        private void append(long from, long to) {
             // from - 1 can't underflow: values are never negative
             if (size > 0 && from - 1 <= bounds[size - 1]) {
                 bounds[size - 1] = Math.max(bounds[size - 1], to);
@@ -257,7 +273,7 @@ public final class IntervalSet {
             bounds[size++] = to;
         }
 
-        IntervalSet build() {
+        public IntervalSet build() {
             return size == 0 ? EMPTY : new IntervalSet(Arrays.copyOf(bounds, size));
         }
     }

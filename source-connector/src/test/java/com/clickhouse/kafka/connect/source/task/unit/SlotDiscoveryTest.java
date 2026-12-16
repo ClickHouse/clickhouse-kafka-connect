@@ -109,4 +109,22 @@ class SlotDiscoveryTest {
         assertEquals(1, work.size(), work.toString());
         assertEquals(1, work.get(0).blocks().size());
     }
+
+    @Test
+    void manyPartsOverAFragmentedClosedSetAreFoundQuickly() {
+        // 300 ranges of 16 blocks with gaps: every slot has a position in each
+        IntervalSet closed = IntervalSet.empty();
+        for (long i = 299; i >= 0; i--) {
+            closed = closed.union(IntervalSet.range(32 * i, 32 * i + 15));
+        }
+        Part[] parts = new Part[300];
+        for (int i = 0; i < parts.length; i++) {
+            parts[i] = fresh(10_000 + i);
+        }
+        long started = System.nanoTime();
+        List<SlotWork> work = find(all(), closed, parts);
+        long ms = (System.nanoTime() - started) / 1_000_000;
+        assertEquals(300, work.size());
+        assertTrue(ms < 100, "300 parts over 300 closed ranges took " + ms + " ms");
+    }
 }

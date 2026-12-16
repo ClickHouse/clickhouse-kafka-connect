@@ -172,4 +172,14 @@ class IntervalSetTest {
             assertEquals(n, IntervalSet.of(values).rangeCount());
         }
     }
+
+    @Test
+    void theBuilderJoinsAscendingRangesAndRefusesOthers() {
+        assertEquals(
+                IntervalSet.parse("1-5,9"),
+                IntervalSet.builder().add(1, 3).add(2, 4).add(5, 5).add(9, 9).build());
+        IntervalSet.Builder builder = IntervalSet.builder().add(5, 6);
+        assertThrows(IllegalArgumentException.class, () -> builder.add(4, 9));
+        assertThrows(IllegalArgumentException.class, () -> IntervalSet.builder().add(3, 2));
+    }
 }
