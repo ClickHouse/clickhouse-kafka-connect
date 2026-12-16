@@ -25,6 +25,7 @@ final class UnitQuery {
     private final List<String> sortKey;
     private final SelectList select;
     private final KeyPredicate keyPredicate;
+    private final ResultTypes resultTypes;
 
     private UnitQuery(String database, String table, ReadShape shape, List<String> sortKey) {
         this.database = database;
@@ -36,6 +37,7 @@ final class UnitQuery {
         this.sortKey = List.copyOf(sortKey);
         this.select = new SelectList(columns);
         this.keyPredicate = new KeyPredicate(sortKey);
+        this.resultTypes = new ResultTypes(columns);
     }
 
     /** Reads the columns of {@code shape}, in its order. */
@@ -57,58 +59,32 @@ final class UnitQuery {
         params.put(ReadSql.TABLE, table);
         params.put(ReadSql.PARTITION_ID, unit.partition());
         StringBuilder sql = new StringBuilder(select.data());
-        if (unit.kind() == ReadUnit.Kind.FRESH_PART) {
-            params.put(ReadSql.PART_NAME, unit.part().orElseThrow());
-            // the marker proves the part is there even if every row was deleted
-            sql.append(ReadSql.IN_PART)
-                    .append(ReadSql.UNION_ALL)
-                    .append(select.markers(ReadSql.MARKER_OF_PART));
-            return new Statement(sql.toString(), params);
+        switch (unit.kind()) {
+            case FRESH_PART:
+                params.put(ReadSql.PART_NAME, unit.part().orElseThrow());
+                // the marker proves the part is there even if every row was deleted
+                sql.append(ReadSql.IN_PART)
+                        .append(ReadSql.UNION_ALL)
+                        .append(select.markers(ReadSql.MARKER_OF_PART));
+                break;
+            case TILE:
+                PlanInputRules.require(unit, sortKey);
+                sql.append(keyPredicate.sql(unit))
+                        .append(ReadSql.UNION_ALL)
+                        .append(select.markers(""));
+                break;
+            default:
+                throw new IllegalStateException("no query for unit kind " + unit.kind());
         }
-        PlanInputRules.require(unit, sortKey);
-        sql.append(keyPredicate.sql(unit)).append(ReadSql.UNION_ALL).append(select.markers(""));
         return new Statement(sql.toString(), params);
     }
 
     /**
-     * Checks the result's leading columns, by position, against the columns this task was built
-     * with: their names, in order, and their types. The types come from {@code system.columns} when
-     * this task started; a restarted task reads them again and checks the table again. So this
-     * catches a type changed while the task runs (e.g. to a finer DateTime64), which the mapping
-     * built at start would convert wrongly. A change across a restart appears as a new schema.
-     *
-     * @throws IneligibleTableException naming the column and both types
+     * @throws IneligibleTableException if the result's columns aren't the ones this task started
+     *     with ({@link ResultTypes})
      */
     void requireTypesAsAtTaskStart(List<ClickHouseColumn> resultColumns) {
-        for (int i = 0; i < columns.size(); i++) {
-            ParsedColumn column = columns.get(i);
-            if (i >= resultColumns.size()) {
-                throw new IneligibleTableException(
-                        "result has no column " + (i + 1) + " for " + column.name());
-            }
-            ClickHouseColumn resultColumn = resultColumns.get(i);
-            if (!resultColumn.getColumnName().equals(column.name())) {
-                throw new IneligibleTableException(
-                        "result column "
-                                + (i + 1)
-                                + " is "
-                                + resultColumn.getColumnName()
-                                + ", not "
-                                + column.name()
-                                + "; restart the connector to check the table again");
-            }
-            if (!column.comparableForm().equals(ParsedColumn.comparableForm(resultColumn))) {
-                throw new IneligibleTableException(
-                        "column "
-                                + column.name()
-                                + " is now "
-                                + resultColumn.getOriginalTypeName()
-                                + ", not "
-                                + column.type()
-                                + " as when the task started; restart it to check the table"
-                                + " again");
-            }
-        }
+        resultTypes.require(resultColumns);
     }
 
     /** A query and its server-side parameters. */

@@ -49,7 +49,7 @@ final class PlanJson {
         for (PlanUnit unit : plan.units()) {
             Map<String, Object> u = new LinkedHashMap<>();
             u.put("i", unit.index());
-            u.put("k", unit.kind() == PlanUnit.Kind.TILE ? "T" : "S");
+            u.put("k", kindCode(unit.kind()));
             u.put("r", unit.range().toJson());
             unit.extraPredicate().ifPresent(x -> u.put("x", x));
             u.put("n", unit.estimatedRows());
@@ -177,6 +177,17 @@ final class PlanJson {
             strings.add(text(item, "array item"));
         }
         return strings;
+    }
+
+    private static String kindCode(PlanUnit.Kind kind) {
+        switch (kind) {
+            case TILE:
+                return "T";
+            case STREAM:
+                return "S";
+            default:
+                throw new IllegalArgumentException("unit kind " + kind + " has no stored code");
+        }
     }
 
     private static String text(Object value, String what) {

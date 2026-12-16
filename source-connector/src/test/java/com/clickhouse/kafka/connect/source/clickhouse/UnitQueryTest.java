@@ -161,6 +161,18 @@ class UnitQueryTest {
     }
 
     @Test
+    void everyUnitKindHasAQuery() {
+        for (ReadUnit.Kind kind : ReadUnit.Kind.values()) {
+            ReadUnit unit =
+                    kind == ReadUnit.Kind.TILE
+                            ? tile(KeyRange.all())
+                            : ReadUnit.freshPart("202610", "202610_1_1_0", 1);
+            assertEquals(kind, unit.kind(), "a new kind needs a case here and in UnitQuery");
+            assertTrue(QUERY.statement(unit).sql().contains(" UNION ALL "));
+        }
+    }
+
+    @Test
     void mapColumnsAreReadAsEntries() {
         UnitQuery query =
                 UnitQuery.of(

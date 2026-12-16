@@ -101,8 +101,13 @@ public final class ReadUnit {
 
     @Override
     public String toString() {
-        return kind == Kind.TILE
-                ? "tile " + range + " of " + partition + " over " + requiredBlocks
-                : "fresh part " + part;
+        switch (kind) {
+            case TILE:
+                return "tile " + range + " of " + partition + " over " + requiredBlocks;
+            case FRESH_PART:
+                return "fresh part " + part;
+            default:
+                throw new IllegalStateException("unit kind " + kind + " has no description");
+        }
     }
 }

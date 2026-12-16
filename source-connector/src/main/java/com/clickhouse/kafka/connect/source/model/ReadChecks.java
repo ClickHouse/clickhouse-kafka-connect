@@ -1,7 +1,6 @@
 package com.clickhouse.kafka.connect.source.model;
 
 import com.clickhouse.kafka.connect.source.error.IdentityConflictException;
-import com.clickhouse.kafka.connect.source.error.IncompleteReadException;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -26,31 +25,17 @@ public final class ReadChecks {
     public static ReadResult check(ReadUnit unit, List<ReadRow> rows, Set<String> presentParts) {
         Map<String, PartName> parts = new HashMap<>();
         presentParts.forEach(part -> parts.computeIfAbsent(part, ReadChecks::partName));
-        IntervalSet required = unit.requiredBlocks();
         Set<RowId> seen = new HashSet<>();
         for (ReadRow row : rows) {
-            RowId id = row.id();
-            if (!id.partition().equals(unit.partition())) {
-                throw new IdentityConflictException(
-                        row + " isn't in partition " + unit.partition());
-            }
             PartName part = parts.computeIfAbsent(row.part(), ReadChecks::partName);
-            if (id.block() < part.minBlock() || id.block() > part.maxBlock()) {
-                throw new IncompleteReadException(row + " lies outside its part's block range");
-            }
-            if (!required.contains(id.block())) {
-                throw new IdentityConflictException(row + " isn't a block of " + unit);
-            }
-            if (!seen.add(id)) {
-                throw new IdentityConflictException("row " + id + " came back twice in " + unit);
-            }
+            ReadResultRules.requireRow(unit, row, part, seen);
         }
         // a part counts once, whether it sent a marker, rows, or both
         IntervalSet covered = IntervalSet.empty();
         for (PartName part : parts.values()) {
             covered = covered.union(part.blocks());
         }
-        return new ReadResult(rows, required.minus(covered));
+        return new ReadResult(rows, unit.requiredBlocks().minus(covered));
     }
 
     private static PartName partName(String name) {
