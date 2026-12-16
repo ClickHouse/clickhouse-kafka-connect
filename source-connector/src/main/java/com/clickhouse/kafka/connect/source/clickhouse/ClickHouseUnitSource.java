@@ -2,6 +2,7 @@ package com.clickhouse.kafka.connect.source.clickhouse;
 
 import com.clickhouse.client.api.data_formats.ClickHouseBinaryFormatReader;
 import com.clickhouse.client.api.data_formats.internal.BinaryStreamReader;
+import com.clickhouse.client.api.metadata.TableSchema;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.model.ReadChecks;
 import com.clickhouse.kafka.connect.source.model.ReadResult;
@@ -65,13 +66,14 @@ public final class ClickHouseUnitSource implements UnitSource {
                 serverSettings,
                 reader -> {
                     query.requireTypesAsAtTaskStart(reader.getSchema().getColumns());
+                    Positions at = new Positions(reader.getSchema(), columns);
                     while (reader.hasNext()) {
                         reader.next();
-                        String part = reader.readValue(ReaderColumns.PART);
-                        if (number(reader, ReaderColumns.IS_DATA) == 0) {
+                        String part = reader.getString(at.part);
+                        if (reader.getLong(at.isData) == 0) {
                             presentParts.add(part);
                         } else {
-                            rows.add(row(reader, part));
+                            rows.add(row(reader, at, part));
                         }
                     }
                     return null;
@@ -79,17 +81,36 @@ public final class ClickHouseUnitSource implements UnitSource {
         return ReadChecks.check(unit, rows, presentParts);
     }
 
-    private ReadRow row(ClickHouseBinaryFormatReader reader, String part) {
-        List<Object> values = new ArrayList<>(columns.size());
-        for (String column : columns) {
+    private ReadRow row(ClickHouseBinaryFormatReader reader, Positions at, String part) {
+        List<Object> values = new ArrayList<>(at.columns.length);
+        for (int column : at.columns) {
             values.add(plain(reader.readValue(column)));
         }
         RowId id =
                 RowId.of(
-                        reader.readValue(ReaderColumns.PARTITION),
-                        number(reader, ReaderColumns.BLOCK),
-                        number(reader, ReaderColumns.OFFSET));
+                        reader.getString(at.partition),
+                        reader.getLong(at.block),
+                        reader.getLong(at.offset));
         return new ReadRow(id, part, values);
+    }
+
+    /** Where each column is in the result, looked up once per read instead of once per value. */
+    private static final class Positions {
+        final int[] columns;
+        final int partition;
+        final int block;
+        final int offset;
+        final int part;
+        final int isData;
+
+        Positions(TableSchema schema, List<String> names) {
+            this.columns = names.stream().mapToInt(schema::nameToColumnIndex).toArray();
+            this.partition = schema.nameToColumnIndex(ReaderColumns.PARTITION);
+            this.block = schema.nameToColumnIndex(ReaderColumns.BLOCK);
+            this.offset = schema.nameToColumnIndex(ReaderColumns.OFFSET);
+            this.part = schema.nameToColumnIndex(ReaderColumns.PART);
+            this.isData = schema.nameToColumnIndex(ReaderColumns.IS_DATA);
+        }
     }
 
     // Client-v2's own holders become plain Java values: an Array as a List, an Enum as its name.
@@ -117,11 +138,6 @@ public final class ClickHouseUnitSource implements UnitSource {
             return out;
         }
         return value;
-    }
-
-    // UInt64 and UInt8 come back as BigInteger and Short
-    private static long number(ClickHouseBinaryFormatReader reader, String column) {
-        return ((Number) reader.readValue(column)).longValue();
     }
 
     private static boolean knowsSetting(ClickHouseConnection connection, String setting) {

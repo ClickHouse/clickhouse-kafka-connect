@@ -1,6 +1,7 @@
 package com.clickhouse.kafka.connect.source.clickhouse;
 
 import com.clickhouse.client.api.Client;
+import com.clickhouse.client.api.ClientFaultCause;
 import com.clickhouse.client.api.data_formats.ClickHouseBinaryFormatReader;
 import com.clickhouse.client.api.query.GenericRecord;
 import com.clickhouse.client.api.query.QueryResponse;
@@ -36,6 +37,7 @@ public final class ClickHouseConnection implements AutoCloseable {
                         .setConnectTimeout(10, ChronoUnit.SECONDS)
                         .setSocketTimeout(config.socketTimeoutMs(), ChronoUnit.MILLIS)
                         .setMaxRetries(0)
+                        .retryOnFailures(ClientFaultCause.None)
                         .compressServerResponse(true)
                         .setClientName("clickhouse-kafka-connect-source")
                         .build();

@@ -1,5 +1,6 @@
 package com.clickhouse.kafka.connect.source.clickhouse;
 
+import com.clickhouse.client.api.sql.SQLUtils;
 import java.util.List;
 
 /**
@@ -94,12 +95,9 @@ final class ColumnReads {
         @Override
         public String read(ParsedColumn column, String expression) {
             String message =
-                    literal("column " + column.name() + " holds a value that is not valid UTF-8");
+                    SQLUtils.escapeSingleQuotes(
+                            "column " + column.name() + " holds a value that is not valid UTF-8");
             return ReadSql.validUtf8(column.quotedName(), expression, message);
-        }
-
-        private static String literal(String text) {
-            return text.replace("\\", "\\\\").replace("'", "\\'");
         }
     }
 }

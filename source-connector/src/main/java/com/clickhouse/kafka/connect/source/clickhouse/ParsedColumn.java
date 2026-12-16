@@ -2,6 +2,7 @@ package com.clickhouse.kafka.connect.source.clickhouse;
 
 import com.clickhouse.data.ClickHouseColumn;
 import com.clickhouse.data.ClickHouseDataType;
+import com.clickhouse.data.ClickHouseUtils;
 import com.clickhouse.kafka.connect.source.model.Column;
 
 /** A selected column with its ClickHouse type parsed once, and what the reader derives from it. */
@@ -95,6 +96,6 @@ final class ParsedColumn {
     }
 
     private static String quote(String identifier) {
-        return "`" + identifier.replace("\\", "\\\\").replace("`", "\\`") + "`";
+        return "`" + ClickHouseUtils.escape(identifier, '`') + "`";
     }
 }
