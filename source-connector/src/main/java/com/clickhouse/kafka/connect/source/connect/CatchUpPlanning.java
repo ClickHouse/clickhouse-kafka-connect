@@ -9,6 +9,7 @@ import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.MetadataSource;
 import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.Plan;
+import com.clickhouse.kafka.connect.source.model.ReadUnit;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.model.StartSet;
 import com.clickhouse.kafka.connect.source.plan.Backlog;
@@ -340,6 +341,17 @@ final class CatchUpPlanning {
             return Optional.of(round);
         }
         IntervalSet left = round.closedSet().minus(taken);
+        if (left.rangeCount() > ReadUnit.MAX_CLOSED_SET_RANGES) {
+            // nothing of it is committed, so its blocks simply go back to their slots
+            LOG.info(
+                    "catch-up round {} of partition {} is dropped: without blocks {} its closed set"
+                            + " has more than {} ranges",
+                    round.sweep(),
+                    round.partition(),
+                    taken,
+                    ReadUnit.MAX_CLOSED_SET_RANGES);
+            return Optional.empty();
+        }
         if (left.isEmpty()) {
             LOG.info(
                     "catch-up round {} of partition {} is dropped: its slots delivered blocks {}"

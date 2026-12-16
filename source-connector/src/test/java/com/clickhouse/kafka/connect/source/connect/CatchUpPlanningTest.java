@@ -323,4 +323,26 @@ class CatchUpPlanningTest {
         assertEquals(List.of(), rounds(plans));
         assertEquals(Optional.empty(), parts.planStatus().reason());
     }
+
+    // removing every other block can make a round's closed set too many ranges for one read
+    @Test
+    void aRoundPlannedAgainIntoTooManyRangesIsDropped() {
+        Plan round =
+                Plan.of(
+                        "all",
+                        1,
+                        0,
+                        IntervalSet.range(1, 3_000),
+                        List.of(List.of("id", "UInt64")),
+                        List.of(PlanUnit.tile(0, KeyRange.all(), 1_000)),
+                        Map.of());
+        IntervalSet.Builder odd = IntervalSet.builder();
+        for (long b = 1; b <= 2_001; b += 2) {
+            odd.add(b, b);
+        }
+        assertEquals(Optional.empty(), CatchUpPlanning.without(round, odd.build()));
+        assertEquals(
+                IntervalSet.range(11, 3_000),
+                CatchUpPlanning.without(round, IntervalSet.range(1, 10)).orElseThrow().closedSet());
+    }
 }
