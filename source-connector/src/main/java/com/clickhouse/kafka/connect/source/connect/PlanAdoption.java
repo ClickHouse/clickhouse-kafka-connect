@@ -2,82 +2,150 @@ package com.clickhouse.kafka.connect.source.connect;
 
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetCodec;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetKeys;
+import com.clickhouse.kafka.connect.source.connect.offsets.OffsetStore;
 import com.clickhouse.kafka.connect.source.connect.offsets.StoredPlan;
 import com.clickhouse.kafka.connect.source.error.IdentityConflictException;
 import com.clickhouse.kafka.connect.source.model.KeyRange;
 import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.PlanUnit;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.TreeMap;
 import org.apache.kafka.connect.storage.OffsetStorageReader;
 
 /**
  * Finds the plans a sweep already committed, so the connector keeps them instead of planning again
- * (a committed plan is frozen). Connect can't list offsets, so every unit key of a plan is probed.
+ * (a committed plan is frozen). A sweep of several plans is named whole by its sweep entry, which
+ * its first committed unit carried with every plan entry. A sweep of one plan is found by probing
+ * its unit keys, as Connect can't list offsets.
+ *
+ * <p>The connector reads before Connect fences the tasks, and a transaction's offsets lie in
+ * several partitions of the offsets topic, so one read may show part of a transaction. What it
+ * finds is a hint; the tasks check their plans again after fencing.
  */
 final class PlanAdoption {
 
+    static final int SETTLE_READS = 3;
+    static final long SETTLE_PAUSE_MS = 200;
+
     private final String table;
     private final OffsetStorageReader offsets;
+    private final TaskLoop.Sleeper sleeper;
 
-    PlanAdoption(String table, OffsetStorageReader offsets) {
+    /**
+     * @param sleeper waits between two reads of an unsettled sweep
+     */
+    PlanAdoption(String table, OffsetStorageReader offsets, TaskLoop.Sleeper sleeper) {
         this.table = table;
         this.offsets = offsets;
+        this.sleeper = sleeper;
     }
 
     /**
      * The committed plans of a partition's sweep, by plan index, or empty when none is committed.
+     * An unsettled sweep is read again a few times first.
      *
-     * @throws IdentityConflictException if the committed plans don't cover the whole key: a plan of
-     *     the sweep was never committed and can't be planned again identically
+     * @throws IdentityConflictException if the sweep stays unsettled, so its committed units can't
+     *     be matched to every plan of the sweep, or two plans are committed for one plan index
      */
     Optional<List<Plan>> committed(String partition, int sweep) {
-        // every index: the first unit committed can belong to any plan of the sweep
-        List<Plan> plans = new ArrayList<>();
-        boolean gap = false;
-        for (int index = 0; index < Plan.MAX_PLANS_PER_SWEEP; index++) {
-            Optional<Plan> plan = committedPlan(partition, sweep, index);
-            if (plan.isPresent()) {
-                gap |= plans.size() != index;
-                plans.add(plan.get());
+        CommittedSweep read = read(partition, sweep);
+        for (int reads = 1; read.isUnsettled() && reads < SETTLE_READS; reads++) {
+            try {
+                sleeper.sleep(SETTLE_PAUSE_MS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
             }
+            read = read(partition, sweep);
         }
-        if (plans.isEmpty()) {
-            return Optional.empty();
-        }
-        if (gap || !coversTheWholeKey(plans)) {
+        if (read.isUnsettled()) {
             throw new IdentityConflictException(
                     "partition "
                             + partition
                             + " sweep "
                             + sweep
-                            + " has "
-                            + plans.size()
-                            + " committed plan(s) that don't cover the whole key; a plan of it"
-                            + " was never committed");
+                            + " can't be adopted: "
+                            + read.why()
+                            + "; the offsets were edited or written by an older version");
         }
-        return Optional.of(plans);
+        return read.plans();
     }
 
-    private Optional<Plan> committedPlan(String partition, int sweep, int index) {
+    /**
+     * One read of a partition's sweep.
+     *
+     * @throws IdentityConflictException if an offset is unreadable or two plans are committed for
+     *     one plan index
+     */
+    CommittedSweep read(String partition, int sweep) {
+        Optional<List<String>> named = OffsetStore.sweepEntry(offsets, table, partition, sweep);
+        if (named.isPresent()) {
+            return namedPlans(partition, sweep, named.get());
+        }
+        Map<String, StoredPlan> inline = new HashMap<>();
+        Map<Integer, String> hashes = committedHashes(partition, sweep, inline);
+        if (hashes.isEmpty()) {
+            return CommittedSweep.none();
+        }
+        if (!hashes.keySet().equals(Set.of(0))) {
+            return CommittedSweep.unsettled(
+                    "plans " + hashes.keySet() + " have committed units but no sweep entry");
+        }
+        Optional<StoredPlan> plan =
+                Optional.ofNullable(inline.get(hashes.get(0)))
+                        .or(() -> planEntry(partition, sweep, 0, hashes.get(0)));
+        if (plan.isEmpty()) {
+            return CommittedSweep.unsettled(
+                    "a unit of plan " + hashes.get(0) + " has no plan entry");
+        }
+        if (!coversTheWholeKey(plan.get().plan())) {
+            return CommittedSweep.unsettled(
+                    "plan 0 doesn't cover the whole key, and no sweep entry names the others");
+        }
+        return CommittedSweep.plans(List.of(plan.get().plan()));
+    }
+
+    private CommittedSweep namedPlans(String partition, int sweep, List<String> hashes) {
+        List<Plan> plans = new ArrayList<>();
+        for (int index = 0; index < hashes.size(); index++) {
+            Optional<StoredPlan> plan = planEntry(partition, sweep, index, hashes.get(index));
+            if (plan.isEmpty()) {
+                return CommittedSweep.unsettled(
+                        "its sweep entry names plan " + hashes.get(index) + ", not visible yet");
+            }
+            plans.add(plan.get().plan());
+        }
+        return CommittedSweep.plans(plans);
+    }
+
+    // the plan hash every committed unit of each plan index was committed under; a unit of one
+    // record carried its plan inline, checked against its hash as it's decoded
+    private Map<Integer, String> committedHashes(
+            String partition, int sweep, Map<String, StoredPlan> inline) {
         List<Map<String, Object>> keys = new ArrayList<>();
-        for (int unit = 0; unit < Plan.MAX_UNITS; unit++) {
-            keys.add(OffsetKeys.unit(table, partition, sweep, index, unit));
+        for (int index = 0; index < Plan.MAX_PLANS_PER_SWEEP; index++) {
+            for (int unit = 0; unit < Plan.MAX_UNITS; unit++) {
+                keys.add(OffsetKeys.unit(table, partition, sweep, index, unit));
+            }
         }
         Map<Map<String, Object>, Map<String, Object>> found = offsets.offsets(keys);
-        StoredPlan plan = null;
+        Map<Integer, String> hashes = new TreeMap<>();
         for (Map<String, Object> key : keys) {
             Map<String, Object> value = found.get(key);
             if (value == null) {
                 continue;
             }
+            int index = Math.toIntExact((Long) key.get("pi"));
             OffsetCodec.DecodedUnit unit = OffsetCodec.decodeUnit(key, value);
-            if (plan == null) {
-                plan = unit.inlinePlan().orElseGet(() -> storedPlan(partition, sweep, index, unit));
-            }
-            if (!plan.hash().equals(unit.unit().planHash())) {
+            String hash = unit.unit().planHash();
+            unit.inlinePlan().ifPresent(plan -> inline.put(hash, plan));
+            String other = hashes.putIfAbsent(index, hash);
+            if (other != null && !other.equals(hash)) {
                 throw new IdentityConflictException(
                         "two committed plans for partition "
                                 + partition
@@ -86,44 +154,37 @@ final class PlanAdoption {
                                 + " plan "
                                 + index
                                 + ": "
-                                + plan.hash()
+                                + other
                                 + " and "
-                                + unit.unit().planHash());
+                                + hash);
             }
         }
-        return Optional.ofNullable(plan).map(StoredPlan::plan);
+        return hashes;
     }
 
-    private StoredPlan storedPlan(
-            String partition, int sweep, int index, OffsetCodec.DecodedUnit unit) {
-        Map<String, Object> key =
-                OffsetKeys.plan(table, partition, sweep, index, unit.unit().planHash());
+    private Optional<StoredPlan> planEntry(String partition, int sweep, int index, String hash) {
+        Map<String, Object> key = OffsetKeys.plan(table, partition, sweep, index, hash);
         Map<String, Object> value = offsets.offset(key);
-        if (value == null) {
-            throw new IdentityConflictException("a unit is committed without its plan " + key);
-        }
-        return OffsetCodec.decodePlan(key, value);
+        return value == null ? Optional.empty() : Optional.of(OffsetCodec.decodePlan(key, value));
     }
 
     // The range units, in plan order, must run from an open start to an open end without a gap.
-    private static boolean coversTheWholeKey(List<Plan> plans) {
+    private static boolean coversTheWholeKey(Plan plan) {
         Optional<List<String>> reached = Optional.empty();
         boolean first = true;
-        for (Plan plan : plans) {
-            for (PlanUnit unit : plan.units()) {
-                if (unit.extraPredicate().isPresent()) {
-                    continue;
-                }
-                KeyRange range = unit.range();
-                if (first ? range.lower().isPresent() : !range.lower().equals(reached)) {
-                    return false;
-                }
-                first = false;
-                if (range.upper().isEmpty()) {
-                    return plan == plans.get(plans.size() - 1) && unit == lastRangeUnit(plan);
-                }
-                reached = range.upper();
+        for (PlanUnit unit : plan.units()) {
+            if (unit.extraPredicate().isPresent()) {
+                continue;
             }
+            KeyRange range = unit.range();
+            if (first ? range.lower().isPresent() : !range.lower().equals(reached)) {
+                return false;
+            }
+            first = false;
+            if (range.upper().isEmpty()) {
+                return unit == lastRangeUnit(plan);
+            }
+            reached = range.upper();
         }
         return false;
     }

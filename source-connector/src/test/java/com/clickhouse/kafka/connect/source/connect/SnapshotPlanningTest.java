@@ -43,7 +43,7 @@ class SnapshotPlanningTest {
     private List<Plan> plans() {
         return new SnapshotPlanning(
                         metadata,
-                        new PlanAdoption(TABLE, offsets),
+                        new PlanAdoption(TABLE, offsets, ms -> {}),
                         ConnectorFactory.validators(),
                         1_000,
                         partition -> OffsetStore.slots(offsets, TABLE, partition))

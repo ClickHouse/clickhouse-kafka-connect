@@ -2,6 +2,7 @@ package com.clickhouse.kafka.connect.source.connect;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetCodec;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetKeys;
@@ -42,7 +43,31 @@ class PlanAdoptionTest {
     }
 
     private final FakeOffsets offsets = new FakeOffsets();
-    private final PlanAdoption adoption = new PlanAdoption(TABLE, offsets);
+    private final List<Long> pauses = new java.util.ArrayList<>();
+    private Runnable duringPause = () -> {};
+    private final PlanAdoption adoption =
+            new PlanAdoption(
+                    TABLE,
+                    offsets,
+                    ms -> {
+                        pauses.add(ms);
+                        duringPause.run();
+                    });
+
+    private void commitSweepEntry(Plan... plans) {
+        List<StoredPlan> stored = new java.util.ArrayList<>();
+        for (Plan plan : plans) {
+            stored.add(StoredPlan.of(plan));
+        }
+        offsets.commit(OffsetKeys.sweep(TABLE, "202610", 0), OffsetCodec.encodeSweep(stored));
+    }
+
+    private void commitPlanEntry(Plan plan) {
+        StoredPlan stored = StoredPlan.of(plan);
+        offsets.commit(
+                OffsetKeys.plan(TABLE, plan.partition(), plan.sweep(), plan.index(), stored.hash()),
+                OffsetCodec.encode(stored));
+    }
 
     private void commitUnit(Plan plan, int unit) {
         StoredPlan stored = StoredPlan.of(plan);
@@ -76,29 +101,68 @@ class PlanAdoptionTest {
         assertEquals(Optional.of(List.of(committed)), adoption.committed("202610", 0));
     }
 
+    // the first unit of the sweep carried both plans; plan 1 has no unit committed yet
     @Test
-    void severalCommittedPlansAreAdoptedWhenTheyCoverTheWholeKey() {
+    void aPartlyCommittedSweepIsAdoptedWholeFromItsSweepEntry() {
         Plan first = plan(0, range(null, "5"), range("5", "9"));
         Plan second = plan(1, range("9", null));
         commitUnit(first, 0);
-        commitUnit(second, 0);
+        commitPlanEntry(second);
+        commitSweepEntry(first, second);
         assertEquals(Optional.of(List.of(first, second)), adoption.committed("202610", 0));
     }
 
     @Test
-    void aSweepWithAPlanMissingStops() {
-        // plan 1 was never committed, so its key range [9, 20) can't be read again identically
+    void aSweepEntryWhosePlansArentAllVisibleIsUnsettled() {
+        Plan first = plan(0, range(null, "9"));
+        Plan second = plan(1, range("9", null));
+        commitUnit(first, 0);
+        commitSweepEntry(first, second);
+        assertTrue(adoption.read("202610", 0).isUnsettled());
+    }
+
+    // a torn read: the transaction's sweep entry and plan entries sit in different partitions
+    @Test
+    void anUnsettledSweepIsReadAgainBeforeItIsAdopted() {
+        Plan first = plan(0, range(null, "9"));
+        Plan second = plan(1, range("9", null));
+        commitUnit(first, 0);
+        commitSweepEntry(first, second);
+        duringPause = () -> commitPlanEntry(second);
+        assertEquals(Optional.of(List.of(first, second)), adoption.committed("202610", 0));
+        assertEquals(1, pauses.size());
+    }
+
+    @Test
+    void aUnitWhosePlanEntryIsntVisibleIsUnsettled() {
+        Plan committed = plan(0, range(null, null));
+        offsets.commit(
+                OffsetKeys.unit(TABLE, "202610", 0, 0, 0),
+                OffsetCodec.encode(UnitProgress.done(StoredPlan.of(committed).hash(), 100)));
+        assertTrue(adoption.read("202610", 0).isUnsettled());
+    }
+
+    // offsets no writer of this version leaves: plans with units but no sweep entry naming them
+    @Test
+    void unitsOfSeveralPlansWithoutASweepEntryStopAfterReadingThemAgain() {
         Plan first = plan(0, range(null, "9"));
         Plan third = plan(2, range("20", null));
         commitUnit(first, 0);
         commitUnit(third, 0);
         assertThrows(IdentityConflictException.class, () -> adoption.committed("202610", 0));
+        assertEquals(2, pauses.size(), "three reads");
     }
 
     @Test
-    void aLaterPlanCommittedWithoutTheFirstStops() {
-        // the largest unit came first and belonged to plan 1; plan 0 has nothing committed
+    void aLaterPlanCommittedWithoutTheFirstOrASweepEntryStops() {
         commitUnit(plan(1, range("9", null)), 0);
         assertThrows(IdentityConflictException.class, () -> adoption.committed("202610", 0));
+    }
+
+    @Test
+    void twoCommittedPlansForOneSweepStop() {
+        commitUnit(plan(0, range(null, null)), 0);
+        commitUnit(plan(0, range(null, "5"), range("5", null)), 1);
+        assertThrows(IdentityConflictException.class, () -> adoption.read("202610", 0));
     }
 }

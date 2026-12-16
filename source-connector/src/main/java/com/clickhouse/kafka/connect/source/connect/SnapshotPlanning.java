@@ -50,7 +50,7 @@ final class SnapshotPlanning {
 
     /**
      * @throws com.clickhouse.kafka.connect.source.error.SourceConnectorException if a new plan
-     *     can't be read, with every problem, or a committed sweep is incomplete
+     *     can't be read, with every problem, or a committed sweep can't be adopted
      */
     List<Plan> plans() {
         List<List<String>> keyColumns = keyColumns();

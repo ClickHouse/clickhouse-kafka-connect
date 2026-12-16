@@ -60,7 +60,7 @@ public final class ConnectorParts implements AutoCloseable {
                         ? List.of()
                         : new SnapshotPlanning(
                                         metadata,
-                                        new PlanAdoption(table(), offsets),
+                                        new PlanAdoption(table(), offsets, Thread::sleep),
                                         validators,
                                         config.maxRowsPerTransaction(),
                                         partition ->
