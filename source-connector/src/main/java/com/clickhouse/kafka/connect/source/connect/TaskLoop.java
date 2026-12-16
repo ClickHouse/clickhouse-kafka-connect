@@ -15,6 +15,7 @@ import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.ReadResult;
 import com.clickhouse.kafka.connect.source.model.ReadRow;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
+import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.model.StartSet;
 import com.clickhouse.kafka.connect.source.model.UnitSource;
 import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
@@ -191,17 +192,30 @@ public final class TaskLoop {
                             + " the connector plans again: {}",
                     view.mismatches());
         }
+        Map<String, List<SlotProgress>> delivered = new HashMap<>();
+        for (String partition : assignment.closedSets().keySet()) {
+            delivered.put(partition, OffsetStore.slots(offsets, table, partition));
+        }
+        Optional<String> overlap = ClosedSetCheck.stale(assignment, view, delivered);
+        if (overlap.isPresent()) {
+            stale = true;
+            LOG.warn(
+                    "this task's closed sets hold blocks the slots delivered, so it sends nothing"
+                            + " until the connector plans again: {}",
+                    overlap.get());
+        }
         List<UnitRef> pending =
                 assignment.units().stream()
                         .filter(unit -> !view.done(unit))
                         .collect(Collectors.toList());
         policies =
                 UnitPolicies.forTask(
-                        pending, slots ? Optional.of(slotSources(startSet)) : Optional.empty());
+                        pending,
+                        slots ? Optional.of(slotSources(startSet, delivered)) : Optional.empty());
     }
 
     // every plan's closed set belongs to the tiles, the start set to nobody, the rest to slots
-    private SlotSources slotSources(StartSet startSet) {
+    private SlotSources slotSources(StartSet startSet, Map<String, List<SlotProgress>> delivered) {
         Map<String, IntervalSet> closed = new HashMap<>(startSet.blocksByPartition());
         assignment.closedSets().forEach((p, blocks) -> closed.merge(p, blocks, IntervalSet::union));
         return new SlotSources(
@@ -209,7 +223,10 @@ public final class TaskLoop {
                 metadata::activeParts,
                 partition -> closed.getOrDefault(partition, IntervalSet.empty()),
                 new SlotBook(
-                        (partition, slot) -> OffsetStore.slot(offsets, table, partition, slot)),
+                        (partition, slot) ->
+                                delivered.containsKey(partition)
+                                        ? delivered.get(partition).get(slot)
+                                        : OffsetStore.slot(offsets, table, partition, slot)),
                 clock::millis,
                 pollIntervalMs,
                 maxRows);

@@ -13,6 +13,7 @@ import com.clickhouse.kafka.connect.source.connect.record.RecordBuilder;
 import com.clickhouse.kafka.connect.source.convert.BuiltInConverters;
 import com.clickhouse.kafka.connect.source.convert.ConverterChain;
 import com.clickhouse.kafka.connect.source.error.DroppedRecordException;
+import com.clickhouse.kafka.connect.source.error.IdentityConflictException;
 import com.clickhouse.kafka.connect.source.error.IncompleteReadException;
 import com.clickhouse.kafka.connect.source.model.Column;
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
@@ -422,6 +423,41 @@ class TaskLoopTest {
         assertTrue(now > 1_000_000 + 5_000, "past the coverage timeout");
         assertTrue(committedLast.isEmpty());
         assertTrue(reads.stream().allMatch(u -> u.kind() == ReadUnit.Kind.FRESH_PART));
+    }
+
+    private void slotDelivered(long block) {
+        int slot = Slots.slotOf(block);
+        offsets.commit(
+                OffsetKeys.slot(TABLE, "all", slot),
+                OffsetCodec.encode(
+                        SlotProgress.empty("all", slot).withBlock(block, IntervalSet.empty())));
+    }
+
+    // the connector planned block 5 into a tile while a slot of the last generation delivered it
+    @Test
+    void aClosedSetOverlappingADeliveredSetIsStale() throws InterruptedException {
+        slotDelivered(5);
+        metadata.parts.add(part(40, 40, 0));
+        Plan plan = plan(1);
+        for (TaskAssignment task : TaskAssigner.assign(List.of(plan), 2, true)) {
+            TaskLoop loop = loop(task, u -> rows(u, 2));
+            assertNull(loop.poll());
+            assertNull(loop.poll());
+        }
+        assertTrue(reads.isEmpty(), "neither the tile nor the slots read anything");
+    }
+
+    @Test
+    void aClosedSetOverlappingADeliveredSetOfACommittedSweepStops() {
+        slotDelivered(5);
+        Plan plan = plan(2);
+        offsets.commit(
+                OffsetKeys.unit(TABLE, "all", 0, 0, 0),
+                OffsetCodec.encode(UnitProgress.done(StoredPlan.of(plan).hash(), 2)));
+        TaskLoop loop = loop(TaskAssigner.assign(List.of(plan), 1, true).get(0), u -> rows(u, 2));
+        IdentityConflictException e = assertThrows(IdentityConflictException.class, loop::poll);
+        assertTrue(e.getMessage().contains("5"), e.getMessage());
+        assertTrue(reads.isEmpty());
     }
 
     @Test

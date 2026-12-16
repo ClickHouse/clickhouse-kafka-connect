@@ -19,6 +19,12 @@ public final class OffsetsView {
         return done.contains(unit);
     }
 
+    /** Whether any unit of the partition's sweep is committed under this task's plans. */
+    public boolean anyDone(String partition, int sweep) {
+        return done.stream()
+                .anyMatch(u -> u.plan().partition().equals(partition) && u.plan().sweep() == sweep);
+    }
+
     /** Units committed under another plan than this task's: its config is stale. */
     public List<String> mismatches() {
         return mismatches;
