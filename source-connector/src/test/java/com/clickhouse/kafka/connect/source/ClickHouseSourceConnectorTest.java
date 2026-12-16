@@ -100,11 +100,21 @@ class ClickHouseSourceConnectorTest {
     }
 
     @Test
-    void anEmptyTableStartsOneIdleTask() {
-        connector.start(safeProps());
+    void anEmptyTableInSnapshotModeStartsOneIdleTask() {
+        Map<String, String> props = safeProps();
+        props.put("mode", "snapshot");
+        connector.start(props);
         List<Map<String, String>> configs = connector.taskConfigs(4);
         assertEquals(1, configs.size());
         assertEquals(List.of(), TaskConfigs.decode(configs.get(0)).units());
+    }
+
+    @Test
+    void anEmptyTableStillGetsTasksForItsSlots() {
+        connector.start(safeProps());
+        List<Map<String, String>> configs = connector.taskConfigs(4);
+        assertEquals(4, configs.size());
+        assertEquals(List.of(1, 5, 9, 13), TaskConfigs.decode(configs.get(1)).slots());
     }
 
     @Test

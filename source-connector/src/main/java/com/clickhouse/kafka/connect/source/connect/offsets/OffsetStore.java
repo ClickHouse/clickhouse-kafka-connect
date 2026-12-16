@@ -1,6 +1,7 @@
 package com.clickhouse.kafka.connect.source.connect.offsets;
 
 import com.clickhouse.kafka.connect.source.model.Plan;
+import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
 import com.clickhouse.kafka.connect.source.plan.UnitRef;
 import java.util.ArrayList;
@@ -20,6 +21,16 @@ import org.apache.kafka.connect.storage.OffsetStorageReader;
 public final class OffsetStore {
 
     private OffsetStore() {}
+
+    /** A slot's committed progress in a partition, or its empty progress if none is committed. */
+    public static SlotProgress slot(
+            OffsetStorageReader reader, String table, String partition, int slot) {
+        Map<String, Object> key = OffsetKeys.slot(table, partition, slot);
+        Map<String, Object> value = reader.offset(key);
+        return value == null
+                ? SlotProgress.empty(partition, slot)
+                : OffsetCodec.decodeSlot(key, value);
+    }
 
     /**
      * @throws com.clickhouse.kafka.connect.source.error.SourceConnectorException if an offset is

@@ -7,6 +7,7 @@ import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /** The task's policies, one per kind it reads. */
 public final class UnitPolicies {
@@ -20,6 +21,21 @@ public final class UnitPolicies {
         // EnumMap values come in kind order, and the sort is stable
         ordered.sort(Comparator.comparingInt(UnitPolicy::priority));
         this.byPriority = List.copyOf(ordered);
+    }
+
+    /**
+     * A task's policies: its tiles not yet delivered and, with {@code slots}, the new blocks of its
+     * slots, fresh first and merged-away last.
+     */
+    public static UnitPolicies forTask(List<UnitRef> pendingTiles, Optional<SlotSources> slots) {
+        List<UnitPolicy> policies = new ArrayList<>(List.of(new SnapshotTilePolicy(pendingTiles)));
+        slots.ifPresent(
+                sources -> {
+                    SlotScanner scanner = new SlotScanner(sources);
+                    policies.add(new SlotPolicy(UnitKind.INCREMENTAL_FRESH, scanner));
+                    policies.add(new SlotPolicy(UnitKind.INCREMENTAL_MERGED_AWAY, scanner));
+                });
+        return of(policies);
     }
 
     /** The policies of a task in {@code snapshot} mode: its tiles not yet delivered. */

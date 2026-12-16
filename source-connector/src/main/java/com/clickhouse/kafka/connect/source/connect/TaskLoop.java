@@ -1,5 +1,6 @@
 package com.clickhouse.kafka.connect.source.connect;
 
+import com.clickhouse.kafka.connect.source.config.Mode;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetKeys;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetStore;
@@ -7,6 +8,9 @@ import com.clickhouse.kafka.connect.source.connect.offsets.OffsetsView;
 import com.clickhouse.kafka.connect.source.connect.record.RecordBuilder;
 import com.clickhouse.kafka.connect.source.error.DroppedRecordException;
 import com.clickhouse.kafka.connect.source.error.IncompleteReadException;
+import com.clickhouse.kafka.connect.source.model.IntervalSet;
+import com.clickhouse.kafka.connect.source.model.MetadataSource;
+import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.ReadResult;
 import com.clickhouse.kafka.connect.source.model.ReadRow;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
@@ -14,13 +18,17 @@ import com.clickhouse.kafka.connect.source.model.UnitSource;
 import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
 import com.clickhouse.kafka.connect.source.plan.UnitRef;
 import com.clickhouse.kafka.connect.source.task.unit.Commit;
+import com.clickhouse.kafka.connect.source.task.unit.SlotBook;
+import com.clickhouse.kafka.connect.source.task.unit.SlotSources;
 import com.clickhouse.kafka.connect.source.task.unit.UnitPolicies;
 import com.clickhouse.kafka.connect.source.task.unit.UnitPolicy;
 import com.clickhouse.kafka.connect.source.task.unit.WorkItem;
 import dev.failsafe.FailsafeExecutor;
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import org.apache.kafka.connect.source.SourceRecord;
@@ -50,6 +58,8 @@ public final class TaskLoop {
     private final TaskAssignment assignment;
     private final UnitSource reads;
     private final RecordBuilder records;
+    private final MetadataSource metadata;
+    private final boolean slots;
     private final OffsetStorageReader offsets;
     private final TransactionContext transactions;
     private final FailsafeExecutor<ReadResult> retries;
@@ -67,6 +77,7 @@ public final class TaskLoop {
             TaskAssignment assignment,
             UnitSource reads,
             RecordBuilder records,
+            MetadataSource metadata,
             OffsetStorageReader offsets,
             TransactionContext transactions,
             FailsafeExecutor<ReadResult> retries,
@@ -76,6 +87,8 @@ public final class TaskLoop {
         this.assignment = assignment;
         this.reads = reads;
         this.records = records;
+        this.metadata = metadata;
+        this.slots = config.mode() != Mode.SNAPSHOT && !assignment.slots().isEmpty();
         this.offsets = offsets;
         this.transactions = transactions;
         this.retries = retries;
@@ -136,7 +149,25 @@ public final class TaskLoop {
                 assignment.units().stream()
                         .filter(unit -> !view.done(unit))
                         .collect(Collectors.toList());
-        policies = UnitPolicies.snapshot(pending);
+        policies =
+                UnitPolicies.forTask(
+                        pending, slots ? Optional.of(slotSources()) : Optional.empty());
+    }
+
+    // every plan's closed set belongs to the tiles; the rest of a partition to its slots
+    private SlotSources slotSources() {
+        Map<String, IntervalSet> closed = new HashMap<>();
+        for (Plan plan : assignment.sweepPlans()) {
+            closed.merge(plan.partition(), plan.closedSet(), IntervalSet::union);
+        }
+        return new SlotSources(
+                assignment.slots(),
+                metadata::activeParts,
+                partition -> closed.getOrDefault(partition, IntervalSet.empty()),
+                new SlotBook(
+                        (partition, slot) -> OffsetStore.slot(offsets, table, partition, slot)),
+                clock::millis,
+                pollIntervalMs);
     }
 
     private Optional<Work> next() {

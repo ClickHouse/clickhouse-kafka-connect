@@ -17,6 +17,10 @@ public final class SlotWork {
         this.blocks = Objects.requireNonNull(blocks);
     }
 
+    Part partSource() {
+        return part;
+    }
+
     public String partition() {
         return part.partitionId();
     }

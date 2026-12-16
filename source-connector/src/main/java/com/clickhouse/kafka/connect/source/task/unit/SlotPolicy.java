@@ -1,0 +1,73 @@
+package com.clickhouse.kafka.connect.source.task.unit;
+
+import com.clickhouse.kafka.connect.source.model.ReadResult;
+import com.clickhouse.kafka.connect.source.model.ReadUnit;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * New blocks of the task's slots, of one kind: fresh parts read by name, or blocks a merge took
+ * first, read from the part holding them. Both share one scan of {@code system.parts}.
+ */
+final class SlotPolicy implements UnitPolicy {
+
+    private final UnitKind kind;
+    private final SlotScanner scanner;
+    private final Map<WorkItem, SlotWork> items = new HashMap<>();
+    private final Map<WorkItem, Commit> commits = new HashMap<>();
+
+    SlotPolicy(UnitKind kind, SlotScanner scanner) {
+        this.kind = kind;
+        this.scanner = scanner;
+    }
+
+    @Override
+    public UnitKind kind() {
+        return kind;
+    }
+
+    @Override
+    public Optional<WorkItem> next() {
+        return scanner.next(kind == UnitKind.INCREMENTAL_FRESH)
+                .map(
+                        w -> {
+                            WorkItem item = new WorkItem(kind, w.toString());
+                            items.put(item, w);
+                            return item;
+                        });
+    }
+
+    @Override
+    public ReadUnit readUnit(WorkItem item) {
+        SlotWork w = work(item);
+        return w.fresh()
+                ? ReadUnit.freshPart(w.partition(), w.part(), w.blocks().ranges().get(0)[0])
+                : ReadUnit.mergedAway(w.partition(), w.part(), w.blocks());
+    }
+
+    @Override
+    public Commit commit(WorkItem item, ReadResult result) {
+        Commit commit = Commit.slot(scanner.delivered(work(item)));
+        commits.put(item, commit);
+        return commit;
+    }
+
+    @Override
+    public void completed(WorkItem item) {
+        Commit commit = commits.remove(item);
+        if (commit == null) {
+            throw new IllegalStateException(item + " completed without a commit");
+        }
+        items.remove(item);
+        scanner.promote(commit.slotProgress());
+    }
+
+    private SlotWork work(WorkItem item) {
+        SlotWork w = items.get(item);
+        if (w == null) {
+            throw new IllegalArgumentException(item + " isn't pending in this task");
+        }
+        return w;
+    }
+}

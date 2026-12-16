@@ -51,6 +51,7 @@ public final class TaskFactory {
                 TaskConfigs.decode(props),
                 parts.reads(),
                 parts.records(),
+                parts.metadata(),
                 context.offsetStorageReader(),
                 transactions,
                 ReadRetries.executor(
@@ -63,7 +64,8 @@ public final class TaskFactory {
         Validators validators = ConnectorFactory.validators();
         ClickHouseConnection connection = ClickHouseConnection.open(config);
         try {
-            TableSnapshot table = new ClickHouseMetadata(connection, config).snapshot();
+            ClickHouseMetadata metadata = new ClickHouseMetadata(connection, config);
+            TableSnapshot table = metadata.snapshot();
             ConverterChain converters = ConnectorFactory.converters(config);
             Enforcer.atStart()
                     .enforce(
@@ -80,7 +82,7 @@ public final class TaskFactory {
                             info,
                             Validated.reads(validators, info.sortingKeyExpressions()));
             RecordBuilder records = new RecordBuilder(config, shape, converters);
-            return new TaskParts(connection, reads, records);
+            return new TaskParts(connection, reads, records, metadata);
         } catch (RuntimeException e) {
             connection.close();
             throw e;

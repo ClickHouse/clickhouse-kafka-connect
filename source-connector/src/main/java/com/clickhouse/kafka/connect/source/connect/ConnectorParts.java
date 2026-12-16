@@ -63,7 +63,8 @@ public final class ConnectorParts implements AutoCloseable {
                                         config.maxRowsPerTransaction())
                                 .plans();
         List<Map<String, String>> configs = new ArrayList<>();
-        for (TaskAssignment task : TaskAssigner.assign(plans, maxTasks)) {
+        boolean slots = config.mode() != Mode.SNAPSHOT;
+        for (TaskAssignment task : TaskAssigner.assign(plans, maxTasks, slots)) {
             configs.add(TaskConfigs.encode(props, task));
         }
         return configs;

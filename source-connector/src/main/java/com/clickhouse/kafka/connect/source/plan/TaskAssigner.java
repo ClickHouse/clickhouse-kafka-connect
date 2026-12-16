@@ -60,7 +60,11 @@ public final class TaskAssigner {
             }
             result.add(
                     new TaskAssignment(
-                            t, assigned.get(t), sweepPlans(plans, assigned.get(t)), owned));
+                            t,
+                            assigned.get(t),
+                            // a slot must know every closed set, or it could claim a tile's block
+                            slots ? plans : sweepPlans(plans, assigned.get(t)),
+                            owned));
         }
         return result;
     }

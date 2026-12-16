@@ -17,6 +17,7 @@ import com.clickhouse.kafka.connect.source.error.IncompleteReadException;
 import com.clickhouse.kafka.connect.source.model.Column;
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.KeyRange;
+import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.PlanUnit;
 import com.clickhouse.kafka.connect.source.model.ReadResult;
@@ -24,10 +25,13 @@ import com.clickhouse.kafka.connect.source.model.ReadRow;
 import com.clickhouse.kafka.connect.source.model.ReadShape;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
 import com.clickhouse.kafka.connect.source.model.RowId;
+import com.clickhouse.kafka.connect.source.model.SlotProgress;
+import com.clickhouse.kafka.connect.source.model.Slots;
 import com.clickhouse.kafka.connect.source.model.UnitProgress;
 import com.clickhouse.kafka.connect.source.model.UnitSource;
 import com.clickhouse.kafka.connect.source.plan.TaskAssigner;
 import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
+import com.clickhouse.kafka.connect.source.validation.rules.table.FakeMetadata;
 import dev.failsafe.Failsafe;
 import java.time.Clock;
 import java.time.Instant;
@@ -59,6 +63,7 @@ class TaskLoopTest {
             ReadShape.of(List.of(new Column("id", "Int64", "", "", true)));
 
     private final FakeOffsets offsets = new FakeOffsets();
+    private final FakeMetadata metadata = new FakeMetadata();
     private final List<SourceRecord> committedLast = new ArrayList<>();
     private final List<ReadUnit> reads = new ArrayList<>();
     private long now = 1_000_000;
@@ -149,6 +154,7 @@ class TaskLoopTest {
                 assignment,
                 reader,
                 records,
+                metadata,
                 offsets,
                 transactions,
                 Failsafe.none(),
@@ -312,5 +318,81 @@ class TaskLoopTest {
         TaskLoop loop = loop(holdsOnlyTheFirst, u -> rows(u, 2));
         assertNull(loop.poll());
         assertTrue(reads.isEmpty());
+    }
+
+    private static Part part(long min, long max, int level) {
+        return new Part("all_" + min + "_" + max + "_" + level, "all", min, max, level, 2, "h");
+    }
+
+    private static TaskAssignment slotsOnly() {
+        return TaskAssigner.assign(List.of(), 1, true).get(0);
+    }
+
+    @Test
+    void slotRecordsCarryPartialThenTheSlotValue() throws InterruptedException {
+        metadata.parts.add(part(40, 40, 0));
+        List<SourceRecord> batch = loop(slotsOnly(), u -> rows(u, 2)).poll();
+        Map<String, Object> slotKey = OffsetKeys.slot(TABLE, "all", Slots.slotOf(40));
+        assertEquals(slotKey, batch.get(0).sourcePartition());
+        assertEquals(OffsetCodec.partial(), batch.get(0).sourceOffset());
+        assertEquals(slotKey, batch.get(1).sourcePartition());
+        assertEquals(
+                OffsetCodec.encode(
+                        SlotProgress.empty("all", Slots.slotOf(40))
+                                .withBlock(40, IntervalSet.empty())),
+                batch.get(1).sourceOffset());
+        assertEquals(List.of(batch.get(1)), committedLast);
+    }
+
+    @Test
+    void freshPartsComeBeforeTilesAndMergedAwayAfter() throws InterruptedException {
+        metadata.parts.add(part(40, 40, 0));
+        metadata.parts.add(part(41, 41, 1));
+        Plan plan = plan(1);
+        TaskLoop loop = loop(TaskAssigner.assign(List.of(plan), 1, true).get(0), u -> rows(u, 2));
+        loop.poll();
+        loop.poll();
+        loop.poll();
+        assertEquals(
+                List.of(ReadUnit.Kind.FRESH_PART, ReadUnit.Kind.TILE, ReadUnit.Kind.HOLDING_PART),
+                reads.stream().map(ReadUnit::kind).collect(java.util.stream.Collectors.toList()));
+    }
+
+    @Test
+    void failedPollKeepsBlocksUndelivered() throws InterruptedException {
+        metadata.parts.add(part(40, 40, 0));
+        TaskLoop loop =
+                loop(
+                        slotsOnly(),
+                        u ->
+                                reads.size() == 1
+                                        ? new ReadResult(
+                                                List.of(
+                                                        new ReadRow(
+                                                                RowId.of("all", 40, 0),
+                                                                "all_40_40_0",
+                                                                List.of("not a number"))),
+                                                IntervalSet.empty())
+                                        : rows(u, 2));
+        assertThrows(DataException.class, loop::poll);
+        assertEquals(2, loop.poll().size(), "the same block is read again");
+        assertEquals(List.of("all_40_40_0", "all_40_40_0"), parts(reads));
+    }
+
+    @Test
+    void zeroRowBlockCommitsNothing() throws InterruptedException {
+        metadata.parts.add(part(40, 40, 0));
+        TaskLoop loop = loop(slotsOnly(), u -> rows(u, 0));
+        assertNull(loop.poll());
+        assertTrue(committedLast.isEmpty());
+        now += 10_000;
+        assertNull(loop.poll());
+        assertEquals(1, reads.size(), "delivered in memory, not read again");
+    }
+
+    private static List<String> parts(List<ReadUnit> units) {
+        return units.stream()
+                .map(u -> u.part().orElseThrow())
+                .collect(java.util.stream.Collectors.toList());
     }
 }

@@ -55,7 +55,7 @@ final class SnapshotTilePolicy implements UnitPolicy {
     @Override
     public Commit commit(WorkItem item, ReadResult result) {
         UnitRef tile = tile(item);
-        return new Commit(tile.plan(), tile.unit(), result.rows().size());
+        return Commit.tile(tile.plan(), tile.unit(), result.rows().size());
     }
 
     @Override
