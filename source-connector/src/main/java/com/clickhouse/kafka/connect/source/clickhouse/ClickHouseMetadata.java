@@ -3,12 +3,15 @@ package com.clickhouse.kafka.connect.source.clickhouse;
 import com.clickhouse.client.api.query.GenericRecord;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.model.Column;
+import com.clickhouse.kafka.connect.source.model.KeyColumnType;
+import com.clickhouse.kafka.connect.source.model.Mark;
 import com.clickhouse.kafka.connect.source.model.MetadataSource;
 import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.TableInfo;
 import com.clickhouse.kafka.connect.source.model.TableSnapshot;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -65,6 +68,47 @@ public final class ClickHouseMetadata implements MetadataSource {
     @Override
     public List<Part> activeParts() {
         return rows(MetadataSql.ACTIVE_PARTS, table, ClickHouseMetadata::part);
+    }
+
+    @Override
+    public List<List<String>> sortKey() {
+        return rows(MetadataSql.INDEX_COLUMNS_DESCRIBED, table, r -> r).stream()
+                .filter(r -> !MetadataSql.INDEX_COLUMNS.contains(r.getString("name")))
+                .map(r -> List.of(r.getString("name"), r.getString("type")))
+                .collect(Collectors.toUnmodifiableList());
+    }
+
+    @Override
+    public List<Mark> marks(Collection<Part> parts, List<List<String>> keyColumns) {
+        StringBuilder sql = new StringBuilder(MetadataSql.MARKS_SELECT);
+        StringBuilder order = new StringBuilder();
+        List<KeyColumnType> types = new ArrayList<>();
+        for (int i = 0; i < keyColumns.size(); i++) {
+            String column = ParsedColumn.quote(keyColumns.get(i).get(0));
+            sql.append(MetadataSql.markKey(i, column));
+            order.append(column).append(", ");
+            types.add(KeyColumnType.of(keyColumns.get(i).get(1)));
+        }
+        sql.append(MetadataSql.MARKS_FROM).append(order).append(MetadataSql.MARKS_ORDER_END);
+        Map<String, Object> params = new HashMap<>(table);
+        params.put(
+                "parts", parts.stream().map(Part::name).collect(Collectors.toUnmodifiableList()));
+        return rows(sql.toString(), params, r -> mark(r, types));
+    }
+
+    private static Mark mark(GenericRecord r, List<KeyColumnType> types) {
+        List<String> cut = new ArrayList<>(types.size());
+        for (int i = 0; i < types.size(); i++) {
+            Optional<String> literal =
+                    r.getLong(MetadataSql.noValue(i)) != 0
+                            ? Optional.empty()
+                            : KeyLiterals.of(types.get(i), r.getString(MetadataSql.keyValue(i)));
+            if (literal.isEmpty()) {
+                return new Mark(r.getString("part_name"), r.getLong("rows"), Optional.empty());
+            }
+            cut.add(literal.get());
+        }
+        return new Mark(r.getString("part_name"), r.getLong("rows"), Optional.of(cut));
     }
 
     // The table's own value, else the server default (one query for every setting it doesn't set).

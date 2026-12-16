@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.model.Column;
+import com.clickhouse.kafka.connect.source.model.Mark;
 import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.TableInfo;
 import com.clickhouse.kafka.connect.source.model.TableSnapshot;
@@ -216,6 +217,56 @@ class ClickHouseMetadataIT {
         } finally {
             sql("DROP USER IF EXISTS " + user);
             sql("DROP SETTINGS PROFILE IF EXISTS " + user);
+        }
+    }
+
+    @Test
+    void sortKeyHasEachExpressionWithItsType() {
+        sql(
+                "CREATE TABLE {db}.e (d DateTime, id UInt64, n Nullable(Int32)) ENGINE = MergeTree"
+                        + " ORDER BY (toDate(d), id, n)"
+                        + " SETTINGS allow_nullable_key = 1, enable_block_number_column = 1,"
+                        + " enable_block_offset_column = 1");
+        assertEquals(
+                List.of(
+                        List.of("toDate(d)", "Date"),
+                        List.of("id", "UInt64"),
+                        List.of("n", "Nullable(Int32)")),
+                metadata("e").sortKey());
+    }
+
+    @Test
+    void marksCarryEachGranulesFirstKeyAsALiteral() {
+        sql(
+                "CREATE TABLE {db}.m (s String, f Float64, id UInt64) ENGINE = MergeTree"
+                        + " ORDER BY (s, f, id)"
+                        + " SETTINGS index_granularity = 2, enable_block_number_column = 1,"
+                        + " enable_block_offset_column = 1");
+        sql(
+                "INSERT INTO {db}.m VALUES ('a''b', 1, 1), ('a''b', 2, 2), ('c\\\\d', nan, 3),"
+                        + " ('c\\\\d', nan, 4), ('e', inf, 5), ('e', 1, 6)");
+        ClickHouseMetadata metadata = metadata("m");
+        List<List<String>> key = metadata.sortKey();
+        List<Mark> marks = metadata.marks(metadata.activeParts(), key);
+        assertEquals(3, marks.size(), marks.toString());
+        assertEquals(6, marks.stream().mapToLong(Mark::rows).sum());
+        // the second granule starts at f = nan: no cut on the full key there
+        assertTrue(marks.get(1).cut().isEmpty(), marks.toString());
+        assertEquals(List.of("'e'", "1", "6"), marks.get(2).cut().orElseThrow());
+        // on the string column alone, every granule has a cut, and each literal finds its rows
+        for (Mark mark : metadata.marks(metadata.activeParts(), key.subList(0, 1))) {
+            String literal = mark.cut().orElseThrow().get(0);
+            long rows =
+                    connection
+                            .query(
+                                    "SELECT count() AS c FROM "
+                                            + database
+                                            + ".m WHERE s = "
+                                            + literal,
+                                    Map.of())
+                            .get(0)
+                            .getLong("c");
+            assertTrue(rows > 0, literal);
         }
     }
 }

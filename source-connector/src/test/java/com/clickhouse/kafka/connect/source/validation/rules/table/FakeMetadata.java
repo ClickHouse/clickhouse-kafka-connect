@@ -1,11 +1,13 @@
 package com.clickhouse.kafka.connect.source.validation.rules.table;
 
 import com.clickhouse.kafka.connect.source.model.Column;
+import com.clickhouse.kafka.connect.source.model.Mark;
 import com.clickhouse.kafka.connect.source.model.MetadataSource;
 import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.TableInfo;
 import com.clickhouse.kafka.connect.source.model.TableSnapshot;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -43,6 +45,16 @@ final class FakeMetadata implements MetadataSource {
 
     @Override
     public List<Part> activeParts() {
+        return List.of();
+    }
+
+    @Override
+    public List<List<String>> sortKey() {
+        return List.of();
+    }
+
+    @Override
+    public List<Mark> marks(Collection<Part> parts, List<List<String>> keyColumns) {
         return List.of();
     }
 }

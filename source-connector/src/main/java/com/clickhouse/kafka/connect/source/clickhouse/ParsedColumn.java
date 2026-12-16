@@ -86,7 +86,7 @@ final class ParsedColumn {
         return type.getNestedColumns().stream().anyMatch(ParsedColumn::holdsText);
     }
 
-    private static String quote(String identifier) {
+    static String quote(String identifier) {
         return "`" + ClickHouseUtils.escape(identifier, '`') + "`";
     }
 }

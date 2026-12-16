@@ -1,5 +1,7 @@
 package com.clickhouse.kafka.connect.source.clickhouse;
 
+import java.util.Set;
+
 /**
  * The SQL text of the metadata reads, in one place. Every query takes the database and table as
  * server-side parameters ({@code {db:String}}, {@code {table:String}}).
@@ -45,6 +47,39 @@ final class MetadataSql {
                     + " hash_of_all_files FROM system.parts"
                     + " WHERE database = {db:String} AND table = {table:String}"
                     + " AND active ORDER BY partition_id, min_block_number";
+
+    // the index's own columns; the rest are the sort-key expressions
+    static final Set<String> INDEX_COLUMNS = Set.of("part_name", "mark_number", "rows_in_granule");
+
+    static final String INDEX_COLUMNS_DESCRIBED =
+            "DESCRIBE TABLE mergeTreeIndex({db:String}, {table:String})";
+
+    // marks with rows hold their granule's first key; a part's final mark holds its last key
+    static final String MARKS_SELECT = "SELECT part_name, toInt64(rows_in_granule) AS rows";
+    static final String MARKS_FROM =
+            " FROM mergeTreeIndex({db:String}, {table:String})"
+                    + " WHERE rows_in_granule > 0 AND part_name IN {parts:Array(String)} ORDER BY ";
+    static final String MARKS_ORDER_END = "part_name, mark_number";
+
+    // NULL is flagged apart: an empty string is a key value too
+    static String markKey(int i, String quotedColumn) {
+        return ", ifNull(toString("
+                + quotedColumn
+                + "), '') AS "
+                + keyValue(i)
+                + ", isNull("
+                + quotedColumn
+                + ") AS "
+                + noValue(i);
+    }
+
+    static String keyValue(int i) {
+        return "k" + i;
+    }
+
+    static String noValue(int i) {
+        return "z" + i;
+    }
 
     static final String SETTING_EXISTS = "SELECT 1 FROM system.settings WHERE name = {name:String}";
 

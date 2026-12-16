@@ -1,6 +1,7 @@
 package com.clickhouse.kafka.connect.source.validation.rules.read;
 
 import com.clickhouse.kafka.connect.source.error.ReasonCode;
+import com.clickhouse.kafka.connect.source.model.KeyColumnType;
 import com.clickhouse.kafka.connect.source.validation.rule.AbstractRule;
 import com.clickhouse.kafka.connect.source.validation.rule.Checkpoint;
 import com.clickhouse.kafka.connect.source.validation.rule.Severity;
@@ -12,7 +13,7 @@ import java.util.regex.Pattern;
 final class LiteralIsPlainRule extends AbstractRule<QueryInput> {
 
     private static final Pattern LITERAL =
-            Pattern.compile("-?\\d+(\\.\\d+)?([eE][+-]?\\d+)?|'([^'\\\\]|\\\\.)*'");
+            Pattern.compile(KeyColumnType.PLAIN_NUMBER.pattern() + "|'([^'\\\\]|\\\\.)*'");
 
     LiteralIsPlainRule() {
         super(
