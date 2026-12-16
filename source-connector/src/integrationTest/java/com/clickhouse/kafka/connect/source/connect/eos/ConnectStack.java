@@ -162,6 +162,10 @@ final class ConnectStack implements AutoCloseable {
         return send(HttpRequest.newBuilder(uri(path)).GET().build());
     }
 
+    void delete(String path) {
+        send(HttpRequest.newBuilder(uri(path)).DELETE().build());
+    }
+
     void post(String path) {
         send(HttpRequest.newBuilder(uri(path)).POST(HttpRequest.BodyPublishers.noBody()).build());
     }

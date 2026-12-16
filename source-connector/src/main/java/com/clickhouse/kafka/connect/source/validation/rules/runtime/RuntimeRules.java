@@ -23,4 +23,9 @@ public final class RuntimeRules {
                 new PartitionDropRule(),
                 new BlockReuseRule());
     }
+
+    /** At connector start, with the tripwire on: the offsets and the topics agree. */
+    public static Validator<FreshStart> freshStart() {
+        return Validator.first(new TotalLossTripwireRule());
+    }
 }

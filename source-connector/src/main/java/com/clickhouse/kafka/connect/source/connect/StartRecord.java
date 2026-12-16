@@ -21,9 +21,13 @@ final class StartRecord {
 
     private StartRecord() {}
 
-    static SourceRecord of(String table, String topic, StartSet start) {
+    /**
+     * @param epoch the configured epoch, which the total-loss tripwire reads back
+     */
+    static SourceRecord of(String table, String topic, StartSet start, long epoch) {
         ConnectHeaders headers = new ConnectHeaders();
         headers.addString(RecordBuilder.ID_HEADER, "start:" + UUID.randomUUID());
+        headers.addString(RecordBuilder.EPOCH_HEADER, Long.toString(epoch));
         return new SourceRecord(
                 OffsetKeys.start(table),
                 OffsetCodec.encode(start),

@@ -41,6 +41,11 @@ public final class SourceConfig extends AbstractConfig {
     public static final String TOPIC = "topic";
     public static final String TOPIC_PREFIX = "topic.prefix";
 
+    /** Kafka consumer settings of the total-loss tripwire, e.g. its {@code bootstrap.servers}. */
+    public static final String TRIPWIRE_PREFIX = "tripwire.kafka.";
+
+    public static final String TRIPWIRE_BOOTSTRAP_SERVERS = TRIPWIRE_PREFIX + "bootstrap.servers";
+
     public static final String MODE = "mode";
     public static final String MAX_ROWS_PER_TRANSACTION = "max.rows.per.transaction";
     public static final String POLL_INTERVAL_MS = "poll.interval.ms";
@@ -129,6 +134,17 @@ public final class SourceConfig extends AbstractConfig {
         String prefix = topicPrefix();
         String name = database() + "." + table();
         return prefix.isEmpty() ? name : prefix + "." + name;
+    }
+
+    /**
+     * The consumer settings of the total-loss tripwire (every {@code tripwire.kafka.*} setting,
+     * without the prefix), or empty when {@code tripwire.kafka.bootstrap.servers} isn't set and the
+     * tripwire is off.
+     */
+    public Optional<Map<String, Object>> tripwireConsumer() {
+        return getString(TRIPWIRE_BOOTSTRAP_SERVERS).isBlank()
+                ? Optional.empty()
+                : Optional.of(originalsWithPrefix(TRIPWIRE_PREFIX));
     }
 
     public Mode mode() {
@@ -296,7 +312,17 @@ public final class SourceConfig extends AbstractConfig {
                         "",
                         TopicName.PREFIX,
                         MEDIUM,
-                        "Prefix of the default topic and of the record schema names.");
+                        "Prefix of the default topic and of the record schema names.")
+                .define(
+                        TRIPWIRE_BOOTSTRAP_SERVERS,
+                        Type.STRING,
+                        "",
+                        null,
+                        MEDIUM,
+                        "Kafka brokers of the topic, for the total-loss tripwire: at start, with no"
+                                + " committed offsets, the connector reads the topic's last records"
+                                + " and stops if they carry this epoch. Empty turns it off. Other"
+                                + " tripwire.kafka.* settings (security, SASL) go to its consumer.");
         new Group(def, "Reading")
                 .define(
                         MODE,

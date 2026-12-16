@@ -97,6 +97,13 @@ class RulesPageTest {
                         + " `max(poll.interval.ms, 5 s)`: what changed in the table since the task"
                         + " started. The first problem stops the task.",
                 List.of(ValidatorKey.RUNTIME));
+        section(
+                out,
+                "Fresh start",
+                "Checked when the connector starts, with the total-loss tripwire on"
+                        + " (`tripwire.kafka.bootstrap.servers`): the end of the topic and of its"
+                        + " control topic are read back before the offsets.",
+                List.of(ValidatorKey.FRESH_START));
         out.append("\n## Query shapers\n\n")
                 .append(
                         "Not checks with a verdict: rewrites that make the server fail a read"

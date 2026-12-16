@@ -33,7 +33,8 @@ public final class Validators {
                 .register(ValidatorKey.RESULT, ReadRules.result())
                 .register(ValidatorKey.PART_NAME, ReadRules.partName())
                 .register(ValidatorKey.ROW, ReadRules.row())
-                .register(ValidatorKey.RUNTIME, RuntimeRules.eachPoll(TableRules.table()));
+                .register(ValidatorKey.RUNTIME, RuntimeRules.eachPoll(TableRules.table()))
+                .register(ValidatorKey.FRESH_START, RuntimeRules.freshStart());
     }
 
     /** The validator for {@code key}; every key is registered. */

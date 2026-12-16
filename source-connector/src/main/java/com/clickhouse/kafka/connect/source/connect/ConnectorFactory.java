@@ -24,12 +24,26 @@ public final class ConnectorFactory {
         return ConverterChain.builtIn(BuiltInConverters.of(config));
     }
 
-    /** Opens the connection and checks the table at {@code start()}. */
+    /**
+     * Opens the connection, checks the table at {@code start()} and, with the tripwire on, that the
+     * offsets weren't lost.
+     */
     public static ConnectorParts create(SourceConfig config, OffsetStorageReader offsets) {
         ClickHouseConnection connection = ClickHouseConnection.open(config);
         try {
-            return ConnectorParts.of(
-                    config, new ClickHouseMetadata(connection, config), offsets, connection::close);
+            ClickHouseMetadata metadata = new ClickHouseMetadata(connection, config);
+            ConnectorParts parts = ConnectorParts.of(config, metadata, offsets, connection::close);
+            KafkaPublishedRecords.of(config)
+                    .ifPresent(
+                            published ->
+                                    TotalLossCheck.atStart(
+                                            config,
+                                            validators(),
+                                            metadata,
+                                            offsets,
+                                            published,
+                                            Thread::sleep));
+            return parts;
         } catch (RuntimeException e) {
             connection.close();
             throw e;

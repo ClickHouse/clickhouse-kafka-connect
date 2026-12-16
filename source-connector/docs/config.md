@@ -29,6 +29,7 @@ Generated from `SourceConfig.CONFIG_DEF` by `ConfigPageTest` (run it with `GOLDE
 |---|---|---|---|---|---|
 | `topic` | string | none | a Kafka topic name: letters, digits, '.', '_' or '-' | medium | Target topic. Defaults to &lt;topic.prefix&gt;.&lt;database&gt;.&lt;table&gt;. |
 | `topic.prefix` | string | "" | letters, digits, '.', '_' or '-', not starting or ending with '.' | medium | Prefix of the default topic and of the record schema names. |
+| `tripwire.kafka.bootstrap.servers` | string | "" |  | medium | Kafka brokers of the topic, for the total-loss tripwire: at start, with no committed offsets, the connector reads the topic's last records and stops if they carry this epoch. Empty turns it off. Other tripwire.kafka.* settings (security, SASL) go to its consumer. |
 
 ## Reading
 

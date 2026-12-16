@@ -79,6 +79,7 @@ public final class TaskLoop {
     private final boolean incremental;
     private final boolean roundsPossible;
     private final String controlTopic;
+    private final long epoch;
     private boolean startSent;
     private UnitPolicies policies;
     private SlotBook book;
@@ -142,6 +143,7 @@ public final class TaskLoop {
         // catch-up rounds read the slots' backlogs, so any mode with slots may have them
         this.roundsPossible = config.mode() != Mode.SNAPSHOT;
         this.controlTopic = config.topic() + StartRecord.CONTROL_TOPIC_SUFFIX;
+        this.epoch = config.epoch();
         this.offsets = offsets;
         this.guards = guards;
         this.transactions = transactions;
@@ -274,7 +276,7 @@ public final class TaskLoop {
                     IntervalSet.range(part.minBlock(), part.maxBlock()),
                     IntervalSet::union);
         }
-        SourceRecord record = StartRecord.of(table, controlTopic, StartSet.of(present));
+        SourceRecord record = StartRecord.of(table, controlTopic, StartSet.of(present), epoch);
         transactions.commitTransaction(record);
         events.sent(0, 1);
         startSent = true;

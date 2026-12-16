@@ -94,6 +94,14 @@ Checked by each task at the start of a poll, at most once every `max(poll.interv
 | `runtime.partition-drop` | no `TRUNCATE`, `DROP`, `DETACH`, `REPLACE` or `MOVE PARTITION` took partitions out of the table since the last check (`system.query_log`) | EACH_POLL | STOP | `PARTITION_DROP` (`DroppedPartitionException`) |
 | `runtime.block-reuse` | on plain MergeTree, every part as inserted at a block this task delivered is the part it read (`hash_of_all_files`, kept in the slot's `fp` and the plan's `fp`) | EACH_POLL | STOP | `REUSE` (`ReusedBlockNumberException`) |
 
+## Fresh start
+
+Checked when the connector starts, with the total-loss tripwire on (`tripwire.kafka.bootstrap.servers`): the end of the topic and of its control topic are read back before the offsets.
+
+| Id | Checks | When | Does | Reason |
+|---|---|---|---|---|
+| `start.total-loss-tripwire` | with the tripwire on, a start without committed offsets finds no record of the configured epoch at the end of the topic | ON_START | STOP | `IDENTITY` (`IdentityConflictException`) |
+
 ## Query shapers
 
 Not checks with a verdict: rewrites that make the server fail a read rather than answer it inexactly.

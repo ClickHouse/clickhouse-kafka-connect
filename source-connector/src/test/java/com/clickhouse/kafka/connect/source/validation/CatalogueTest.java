@@ -42,7 +42,8 @@ class CatalogueTest {
                         "result",
                         "part-name",
                         "row",
-                        "runtime"),
+                        "runtime",
+                        "fresh-start"),
                 BUILT_IN.keys().stream().map(ValidatorKey::name).collect(Collectors.toList()));
     }
 
