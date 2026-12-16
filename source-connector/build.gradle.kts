@@ -82,10 +82,18 @@ testing {
                 implementation(libs.clickhouse.client.v2.source)
                 implementation(libs.failsafe)
                 implementation(libs.testcontainers.clickhouse)
+                implementation(libs.testcontainers.kafka)
+                implementation(libs.jackson.databind)
             }
             targets.all {
                 testTask.configure {
                     shouldRunAfter(tasks.test)
+                    // the exactly-once tests run the connector in a real Connect worker
+                    dependsOn(tasks.shadowJar)
+                    systemProperty(
+                        "source.plugin.jar",
+                        tasks.shadowJar.get().archiveFile.get().asFile.absolutePath,
+                    )
                     // the root integrationTest --tests <sink test> also runs this task
                     filter.isFailOnNoMatchingTests = false
                     System.getenv("CLICKHOUSE_VERSION")?.let { systemProperty("clickhouse.version", it) }
