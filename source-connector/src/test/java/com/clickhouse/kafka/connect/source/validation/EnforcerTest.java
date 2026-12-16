@@ -8,6 +8,7 @@ import com.clickhouse.kafka.connect.source.error.IncompleteReadException;
 import com.clickhouse.kafka.connect.source.error.IneligibleTableException;
 import com.clickhouse.kafka.connect.source.error.ReasonCode;
 import com.clickhouse.kafka.connect.source.error.SourceConnectorException;
+import com.clickhouse.kafka.connect.source.model.RecordedEvents;
 import com.clickhouse.kafka.connect.source.validation.rule.Severity;
 import com.clickhouse.kafka.connect.source.validation.rule.ValidationReport;
 import com.clickhouse.kafka.connect.source.validation.rule.Violation;
@@ -81,5 +82,26 @@ class EnforcerTest {
     void aStopAfterARetryStillStops() {
         ValidationReport report = ValidationReport.of(List.of(RETRY, STOP));
         assertThrows(IdentityConflictException.class, () -> Enforcer.running().enforce(report));
+    }
+
+    @Test
+    void everyProblemIsReportedByItsRuleIdBeforeItActs() {
+        RecordedEvents events = new RecordedEvents();
+        Enforcer.running(events).enforce(WARNING);
+        Enforcer.running(events).enforce(RETRY);
+        assertThrows(IdentityConflictException.class, () -> Enforcer.running(events).enforce(STOP));
+        assertThrows(
+                IneligibleTableException.class,
+                () ->
+                        Enforcer.atStart(events)
+                                .enforce(ValidationReport.of(List.of(WARNING, refuse("a", "x")))));
+        assertEquals(
+                List.of(
+                        "violation w.slow",
+                        "violation r.missing",
+                        "violation s.dup",
+                        "violation w.slow",
+                        "violation a"),
+                events.lines());
     }
 }

@@ -18,6 +18,7 @@ import com.clickhouse.kafka.connect.source.model.ReadRow;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.model.StartSet;
+import com.clickhouse.kafka.connect.source.model.TaskEvents;
 import com.clickhouse.kafka.connect.source.model.UnitSource;
 import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
 import com.clickhouse.kafka.connect.source.plan.UnitRef;
@@ -38,6 +39,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.apache.kafka.connect.source.SourceRecord;
 import org.apache.kafka.connect.source.TransactionContext;
@@ -71,6 +73,7 @@ public final class TaskLoop {
     private final long pollIntervalMs;
     private final long coverageTimeoutMs;
     private final long maxRows;
+    private final TaskEvents events;
 
     private final boolean incremental;
     private final String controlTopic;
@@ -93,6 +96,36 @@ public final class TaskLoop {
             FailsafeExecutor<ReadResult> retries,
             Clock clock,
             Sleeper sleeper) {
+        this(
+                config,
+                assignment,
+                reads,
+                records,
+                metadata,
+                offsets,
+                transactions,
+                retries,
+                clock,
+                sleeper,
+                TaskEvents.NONE);
+    }
+
+    /**
+     * @param events what the loop reports as it reads and sends, for the metrics
+     */
+    public TaskLoop(
+            SourceConfig config,
+            TaskAssignment assignment,
+            UnitSource reads,
+            RecordBuilder records,
+            MetadataSource metadata,
+            OffsetStorageReader offsets,
+            TransactionContext transactions,
+            FailsafeExecutor<ReadResult> retries,
+            Clock clock,
+            Sleeper sleeper,
+            TaskEvents events) {
+        this.events = events;
         this.table = OffsetKeys.table(config.database(), config.table());
         this.assignment = assignment;
         this.reads = reads;
@@ -145,6 +178,7 @@ public final class TaskLoop {
             return null;
         }
         ReadResult result = read.get();
+        events.unitRead(item.kind().name(), result.rows().size());
         Commit commit = policy.commit(item, result);
         List<Plan> carry =
                 commit.kind() == Commit.Kind.TILE ? sweeps.toCarry(commit.plan()) : List.of();
@@ -164,9 +198,13 @@ public final class TaskLoop {
         List<SourceRecord> batch = build(result, unitOffsets);
         if (!batch.isEmpty()) {
             transactions.commitTransaction(batch.get(batch.size() - 1));
+            events.sent(batch.size(), batch.size());
         }
         // a unit without rows commits nothing; a restart reads it again, which is harmless
         policy.completed(item);
+        if (commit.kind() == Commit.Kind.TILE) {
+            events.tileDone();
+        }
         postponed.remove(item);
         if (!batch.isEmpty() && !carry.isEmpty()) {
             sweeps.carried(commit.plan());
@@ -228,6 +266,7 @@ public final class TaskLoop {
         }
         SourceRecord record = StartRecord.of(table, controlTopic, StartSet.of(present));
         transactions.commitTransaction(record);
+        events.sent(0, 1);
         startSent = true;
         return List.of(record);
     }
@@ -259,6 +298,7 @@ public final class TaskLoop {
                 assignment.units().stream()
                         .filter(unit -> !view.done(unit))
                         .collect(Collectors.toList());
+        events.tiles(assignment.units().size(), assignment.units().size() - pending.size());
         policies =
                 UnitPolicies.forTask(
                         pending,
@@ -267,6 +307,7 @@ public final class TaskLoop {
 
     private void staleBecause(String what, Object why) {
         stale = true;
+        events.stale(what + ": " + why);
         LOG.warn("{}, so it sends nothing until the connector plans again: {}", what, why);
     }
 
@@ -274,15 +315,20 @@ public final class TaskLoop {
     private SlotSources slotSources(StartSet startSet, Map<String, List<SlotProgress>> delivered) {
         Map<String, IntervalSet> closed = new HashMap<>(startSet.blocksByPartition());
         assignment.closedSets().forEach((p, blocks) -> closed.merge(p, blocks, IntervalSet::union));
-        return new SlotSources(
-                assignment.slots(),
-                metadata::activeParts,
-                partition -> closed.getOrDefault(partition, IntervalSet.empty()),
+        Function<String, IntervalSet> closedSets =
+                partition -> closed.getOrDefault(partition, IntervalSet.empty());
+        SlotBook book =
                 new SlotBook(
                         (partition, slot) ->
                                 delivered.containsKey(partition)
                                         ? delivered.get(partition).get(slot)
-                                        : OffsetStore.slot(offsets, table, partition, slot)),
+                                        : OffsetStore.slot(offsets, table, partition, slot));
+        return new SlotSources(
+                assignment.slots(),
+                SlotBacklog.reporting(
+                        metadata::activeParts, assignment.slots(), closedSets, book, events),
+                closedSets,
+                book,
                 clock::millis,
                 pollIntervalMs,
                 maxRows);

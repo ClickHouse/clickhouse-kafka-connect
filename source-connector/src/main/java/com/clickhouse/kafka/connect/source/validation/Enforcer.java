@@ -1,6 +1,7 @@
 package com.clickhouse.kafka.connect.source.validation;
 
 import com.clickhouse.kafka.connect.source.error.Stops;
+import com.clickhouse.kafka.connect.source.model.TaskEvents;
 import com.clickhouse.kafka.connect.source.validation.rule.Severity;
 import com.clickhouse.kafka.connect.source.validation.rule.ValidationReport;
 import com.clickhouse.kafka.connect.source.validation.rule.Violation;
@@ -21,13 +22,15 @@ public final class Enforcer {
 
     private static final String FIX_SEPARATOR = "; ";
 
-    private static final Enforcer AT_START = new Enforcer(true);
-    private static final Enforcer RUNNING = new Enforcer(false);
+    private static final Enforcer AT_START = new Enforcer(true, TaskEvents.NONE);
+    private static final Enforcer RUNNING = new Enforcer(false, TaskEvents.NONE);
 
     private final boolean atStart;
+    private final TaskEvents events;
 
-    private Enforcer(boolean atStart) {
+    private Enforcer(boolean atStart, TaskEvents events) {
         this.atStart = atStart;
+        this.events = events;
     }
 
     /** Refuses with every problem and its fix; warnings are logged. */
@@ -35,9 +38,19 @@ public final class Enforcer {
         return AT_START;
     }
 
+    /** As {@link #atStart()}, reporting each problem's rule id to {@code events} first. */
+    public static Enforcer atStart(TaskEvents events) {
+        return new Enforcer(true, events);
+    }
+
     /** Stops at the first problem with its reason code; a retry goes back to the caller. */
     public static Enforcer running() {
         return RUNNING;
+    }
+
+    /** As {@link #running()}, reporting each problem's rule id to {@code events} first. */
+    public static Enforcer running(TaskEvents events) {
+        return new Enforcer(false, events);
     }
 
     /**
@@ -49,6 +62,7 @@ public final class Enforcer {
         if (report.isClean()) {
             return Optional.empty();
         }
+        report.violations().forEach(v -> events.violation(v.ruleId()));
         report.violations().stream().filter(v -> !v.severity().blocks()).forEach(Enforcer::warn);
         List<Violation> blocking = report.blocking();
         if (blocking.isEmpty()) {
@@ -64,14 +78,19 @@ public final class Enforcer {
         // a stop outranks a retry: reading again can't fix what a stop found
         for (Violation violation : blocking) {
             if (violation.severity() != Severity.RETRY) {
-                return enforce(violation);
+                return act(violation);
             }
         }
-        return enforce(blocking.get(0));
+        return act(blocking.get(0));
     }
 
     /** One violation, as {@link #enforce(ValidationReport)} would treat it. */
     public Optional<Violation> enforce(Violation violation) {
+        events.violation(violation.ruleId());
+        return act(violation);
+    }
+
+    private Optional<Violation> act(Violation violation) {
         switch (violation.severity()) {
             case WARN:
                 warn(violation);

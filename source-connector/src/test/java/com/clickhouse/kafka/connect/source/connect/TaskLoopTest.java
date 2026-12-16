@@ -26,6 +26,7 @@ import com.clickhouse.kafka.connect.source.model.ReadResult;
 import com.clickhouse.kafka.connect.source.model.ReadRow;
 import com.clickhouse.kafka.connect.source.model.ReadShape;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
+import com.clickhouse.kafka.connect.source.model.RecordedEvents;
 import com.clickhouse.kafka.connect.source.model.RowId;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.model.Slots;
@@ -68,6 +69,7 @@ class TaskLoopTest {
     private final FakeMetadata metadata = new FakeMetadata();
     private final List<SourceRecord> committedLast = new ArrayList<>();
     private final List<ReadUnit> reads = new ArrayList<>();
+    private final RecordedEvents events = new RecordedEvents();
     private long now = 1_000_000;
 
     private final Clock clock =
@@ -171,7 +173,52 @@ class TaskLoopTest {
                 transactions,
                 Failsafe.none(),
                 clock,
-                ms -> now += ms);
+                ms -> now += ms,
+                events);
+    }
+
+    @Test
+    void aTileIsReportedReadByKindThenSentThenDone() throws InterruptedException {
+        Plan plan = plan(2);
+        offsets.commit(
+                OffsetKeys.unit(TABLE, "all", 0, 0, 0),
+                OffsetCodec.encode(UnitProgress.done(StoredPlan.of(plan).hash(), 2)));
+        loop(plan, u -> rows(u, 3)).poll();
+        assertEquals(
+                List.of("tiles 2 1", "unitRead SNAPSHOT_TILE 3", "sent 3 3", "tileDone"),
+                events.lines());
+    }
+
+    @Test
+    void aStaleConfigIsReported() throws InterruptedException {
+        offsets.commit(
+                OffsetKeys.unit(TABLE, "all", 0, 0, 0),
+                OffsetCodec.encode(UnitProgress.done(StoredPlan.of(plan(3)).hash(), 2)));
+        loop(plan(2), u -> rows(u, 2)).poll();
+        assertEquals(List.of("stale"), events.of("stale"));
+        assertEquals(List.of(), events.of("sent"));
+    }
+
+    @Test
+    void eachScanReportsThePartitionsUndeliveredBlocksInTheTasksSlots()
+            throws InterruptedException {
+        metadata.parts.add(part(40, 40, 0));
+        metadata.parts.add(part(41, 41, 0));
+        TaskLoop loop = loop(slotsOnly(), u -> rows(u, 2));
+        loop.poll();
+        assertEquals(List.of("backlog all 2 40"), events.of("backlog"));
+        assertEquals(List.of("unitRead INCREMENTAL_FRESH 2"), events.of("unitRead"));
+        loop.poll();
+        now += 10_000;
+        loop.poll();
+        assertEquals(List.of("backlog all 2 40", "backlog all 0 -1"), events.of("backlog"));
+    }
+
+    @Test
+    void theStartRecordIsSentAsOneRecordWithoutRows() throws InterruptedException {
+        metadata.parts.add(part(40, 40, 0));
+        loop(incrementalTask(0, 1), u -> rows(u, 2)).poll();
+        assertEquals(List.of("sent 0 1"), events.of("sent"));
     }
 
     @Test

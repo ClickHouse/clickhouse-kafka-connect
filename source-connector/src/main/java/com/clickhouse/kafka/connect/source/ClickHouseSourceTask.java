@@ -1,10 +1,12 @@
 package com.clickhouse.kafka.connect.source;
 
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
+import com.clickhouse.kafka.connect.source.connect.TaskConfigs;
 import com.clickhouse.kafka.connect.source.connect.TaskFactory;
 import com.clickhouse.kafka.connect.source.connect.TaskLoop;
 import com.clickhouse.kafka.connect.source.connect.TaskParts;
 import com.clickhouse.kafka.connect.source.error.IneligibleTableException;
+import com.clickhouse.kafka.connect.source.metrics.SourceMetrics;
 import java.util.List;
 import java.util.Map;
 import org.apache.kafka.clients.producer.RecordMetadata;
@@ -19,6 +21,10 @@ public final class ClickHouseSourceTask extends SourceTask {
 
     private static final Logger LOG = LoggerFactory.getLogger(ClickHouseSourceTask.class);
 
+    // Connect puts the connector's name in its config, and the config in every task's
+    static final String CONNECTOR_NAME = "name";
+
+    private SourceMetrics metrics;
     private TaskParts parts;
     private TaskLoop loop;
 
@@ -40,8 +46,18 @@ public final class ClickHouseSourceTask extends SourceTask {
                     "the worker must run with exactly.once.source.support=enabled and this"
                             + " connector with transaction.boundary=connector");
         }
-        parts = TaskFactory.create(config);
-        loop = TaskFactory.loop(config, props, parts, context, transactions);
+        metrics =
+                SourceMetrics.register(
+                        props.getOrDefault(CONNECTOR_NAME, config.table()),
+                        Integer.parseInt(props.getOrDefault(TaskConfigs.TASK_ID, "0")),
+                        System::currentTimeMillis);
+        try {
+            parts = TaskFactory.create(config, metrics);
+            loop = TaskFactory.loop(config, props, parts, context, transactions, metrics);
+        } catch (RuntimeException e) {
+            stop();
+            throw e;
+        }
     }
 
     @Override
@@ -66,6 +82,10 @@ public final class ClickHouseSourceTask extends SourceTask {
                 LOG.warn("closing the ClickHouse connection failed", e);
             }
             parts = null;
+        }
+        if (metrics != null) {
+            metrics.close();
+            metrics = null;
         }
     }
 }

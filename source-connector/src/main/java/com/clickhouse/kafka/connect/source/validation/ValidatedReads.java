@@ -23,8 +23,10 @@ final class ValidatedReads implements ReadGuard {
     private final Validator<ResultHeader> result;
     private final Validator<String> partName;
     private final Validator<RowCheck> row;
+    private final Enforcer enforcer;
 
-    ValidatedReads(Validators validators, List<String> sortKey) {
+    ValidatedReads(Validators validators, List<String> sortKey, Enforcer enforcer) {
+        this.enforcer = enforcer;
         this.queryInput = stopsOnly(validators.get(ValidatorKey.QUERY_INPUT));
         this.sortKey = List.copyOf(sortKey);
         this.result = stopsOnly(validators.get(ValidatorKey.RESULT));
@@ -52,9 +54,9 @@ final class ValidatedReads implements ReadGuard {
         stopOn(row.firstViolation(check));
     }
 
-    private static void stopOn(Optional<Violation> violation) {
+    private void stopOn(Optional<Violation> violation) {
         if (violation.isPresent()) {
-            Enforcer.running().enforce(violation.get());
+            enforcer.enforce(violation.get());
         }
     }
 

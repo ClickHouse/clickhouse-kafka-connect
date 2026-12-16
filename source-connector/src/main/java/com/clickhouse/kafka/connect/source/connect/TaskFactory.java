@@ -10,6 +10,7 @@ import com.clickhouse.kafka.connect.source.error.SourceConnectorException;
 import com.clickhouse.kafka.connect.source.model.ReadShape;
 import com.clickhouse.kafka.connect.source.model.TableInfo;
 import com.clickhouse.kafka.connect.source.model.TableSnapshot;
+import com.clickhouse.kafka.connect.source.model.TaskEvents;
 import com.clickhouse.kafka.connect.source.model.UnitSource;
 import com.clickhouse.kafka.connect.source.util.ReadRetries;
 import com.clickhouse.kafka.connect.source.validation.Checkpoints;
@@ -28,13 +29,6 @@ public final class TaskFactory {
     private TaskFactory() {}
 
     /**
-     * Opens the connection and checks the table again: it may have changed since the connector
-     * checked it.
-     *
-     * @throws com.clickhouse.kafka.connect.source.error.IneligibleTableException listing every
-     *     problem the table has now
-     */
-    /**
      * The task's poll loop, over the parts {@link #create} built.
      *
      * @throws com.clickhouse.kafka.connect.source.error.SourceConnectorException if the config's
@@ -46,6 +40,17 @@ public final class TaskFactory {
             TaskParts parts,
             SourceTaskContext context,
             TransactionContext transactions) {
+        return loop(config, props, parts, context, transactions, TaskEvents.NONE);
+    }
+
+    /** As {@link #loop(SourceConfig, Map, TaskParts, SourceTaskContext, TransactionContext)}. */
+    public static TaskLoop loop(
+            SourceConfig config,
+            Map<String, String> props,
+            TaskParts parts,
+            SourceTaskContext context,
+            TransactionContext transactions,
+            TaskEvents events) {
         return new TaskLoop(
                 config,
                 TaskConfigs.decode(props),
@@ -57,17 +62,30 @@ public final class TaskFactory {
                 ReadRetries.executor(
                         config.transientRetryTimeoutMs(), SourceConnectorException.class),
                 Clock.systemUTC(),
-                Thread::sleep);
+                Thread::sleep,
+                events);
     }
 
+    /**
+     * Opens the connection and checks the table again: it may have changed since the connector
+     * checked it.
+     *
+     * @throws com.clickhouse.kafka.connect.source.error.IneligibleTableException listing every
+     *     problem the table has now
+     */
     public static TaskParts create(SourceConfig config) {
+        return create(config, TaskEvents.NONE);
+    }
+
+    /** As {@link #create(SourceConfig)}, reporting the checks' problems to {@code events}. */
+    public static TaskParts create(SourceConfig config, TaskEvents events) {
         Validators validators = ConnectorFactory.validators();
         ClickHouseConnection connection = ClickHouseConnection.open(config);
         try {
             ClickHouseMetadata metadata = new ClickHouseMetadata(connection, config);
             TableSnapshot table = metadata.snapshot();
             ConverterChain converters = ConnectorFactory.converters(config);
-            Enforcer.atStart()
+            Enforcer.atStart(events)
                     .enforce(
                             new Checkpoints(validators)
                                     .table(table, RecordFormat.of(converters, config)));
@@ -80,7 +98,7 @@ public final class TaskFactory {
                             config,
                             shape,
                             info,
-                            Validated.reads(validators, info.sortingKeyExpressions()));
+                            Validated.reads(validators, info.sortingKeyExpressions(), events));
             RecordBuilder records = new RecordBuilder(config, shape, converters);
             return new TaskParts(connection, reads, records, metadata);
         } catch (RuntimeException e) {
