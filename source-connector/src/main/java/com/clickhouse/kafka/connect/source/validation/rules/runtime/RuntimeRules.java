@@ -17,6 +17,9 @@ public final class RuntimeRules {
      */
     public static Validator<PollCycle> eachPoll(Validator<TableSnapshot> tableChecks) {
         return Validator.first(
-                new EligibilityRule(tableChecks), new TableIdentityRule(), new AttachRule());
+                new EligibilityRule(tableChecks),
+                new TableIdentityRule(),
+                new AttachRule(),
+                new PartitionDropRule());
     }
 }

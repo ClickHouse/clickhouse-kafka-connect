@@ -21,6 +21,8 @@ public final class Stops {
                 return new PartialCommitException(detail);
             case DROPPED:
                 return new DroppedRecordException(detail);
+            case PARTITION_DROP:
+                return new DroppedPartitionException(detail);
             case WARNING:
                 throw new IllegalArgumentException("a warning doesn't stop the task: " + detail);
             default:

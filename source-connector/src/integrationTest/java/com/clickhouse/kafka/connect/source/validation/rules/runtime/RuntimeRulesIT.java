@@ -147,4 +147,27 @@ class RuntimeRulesIT {
         sql("ALTER TABLE {db}.t DROP PART '2_2_2_0'");
         assertEquals(Optional.empty(), check());
     }
+
+    @Test
+    void truncateStopsAsAPartitionDropNotAnAttach() {
+        sql("TRUNCATE TABLE {db}.t");
+        Violation violation = stop("runtime.partition-drop", ReasonCode.PARTITION_DROP);
+        assertTrue(violation.message().contains("TRUNCATE TABLE"), violation.message());
+    }
+
+    @Test
+    void dropPartitionStopsAsAPartitionDropNotAnAttach() {
+        sql("ALTER TABLE {db}.t DROP PARTITION 2");
+        Violation violation = stop("runtime.partition-drop", ReasonCode.PARTITION_DROP);
+        assertTrue(violation.message().contains("DROP PARTITION 2"), violation.message());
+    }
+
+    @Test
+    void droppingAPartitionOfAnotherTableDoesNotStop() {
+        sql(TABLE.replace("{db}.t", "{db}.t2"));
+        sql("INSERT INTO {db}.t2 VALUES (1, 1)");
+        sql("ALTER TABLE {db}.t2 DROP PARTITION 1");
+        sql("TRUNCATE TABLE {db}.t2");
+        assertEquals(Optional.empty(), check());
+    }
 }

@@ -164,9 +164,12 @@ unit can't be told apart.
 committed, so its row is missing from the topic.
 **Do:** remove the transform or fix the converter, then send the table again.
 
-#### `TRUNCATE` and `DROP PARTITION`
-These stop the connector today; their handling isn't designed yet. Send the table again after
-either.
+#### `PARTITION_DROP`
+`DroppedPartitionException`. `TRUNCATE`, `DROP PARTITION`, `DETACH PARTITION`, `REPLACE PARTITION`
+or `MOVE PARTITION` out of the table took away partitions whose progress is committed, so that
+progress no longer matches the table (rule `runtime.partition-drop`, checked every poll cycle on
+every server version; `DROP PART` doesn't stop). Their handling isn't designed yet.
+**Do:** send the table again.
 
 ### Warnings
 

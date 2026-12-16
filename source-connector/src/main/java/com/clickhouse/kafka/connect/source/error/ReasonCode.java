@@ -9,6 +9,8 @@ public enum ReasonCode {
     REUSE,
     PARTIAL_OFFSET,
     DROPPED,
+    /** {@code TRUNCATE} or {@code DROP PARTITION}: the handling isn't designed yet (§8.16). */
+    PARTITION_DROP,
     /** Logged and counted; never stops anything. */
     WARNING;
 

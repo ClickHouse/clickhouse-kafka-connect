@@ -17,6 +17,7 @@ class StopsTest {
         assertInstanceOf(ReusedBlockNumberException.class, Stops.of(ReasonCode.REUSE, "m"));
         assertInstanceOf(PartialCommitException.class, Stops.of(ReasonCode.PARTIAL_OFFSET, "m"));
         assertInstanceOf(DroppedRecordException.class, Stops.of(ReasonCode.DROPPED, "m"));
+        assertInstanceOf(DroppedPartitionException.class, Stops.of(ReasonCode.PARTITION_DROP, "m"));
     }
 
     @Test
