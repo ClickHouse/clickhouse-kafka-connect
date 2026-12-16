@@ -14,7 +14,7 @@ Checked by `validate()`, where each problem shows against its setting, and again
 | `config.transaction-boundary` | `transaction.boundary` is `connector` | ON_VALIDATE | REFUSE | `SETTINGS` (`IneligibleTableException`) |
 | `config.errors-tolerance` | `errors.tolerance` isn't `all` | ON_VALIDATE | REFUSE | `SETTINGS` (`IneligibleTableException`) |
 | `config.errors-retry-timeout` | below Kafka Connect 4.0, `errors.retry.timeout` is `-1` | ON_VALIDATE | REFUSE | `SETTINGS` (`IneligibleTableException`) |
-| `config.transform-allowed` | each transform changes records but never drops or reorders them | ON_VALIDATE | REFUSE | `SETTINGS` (`IneligibleTableException`) |
+| `config.transform-allowed` | each transform changes records but never drops or reorders them, or changes their column types | ON_VALIDATE | REFUSE | `SETTINGS` (`IneligibleTableException`) |
 | `config.transform-identity-headers` | no transform writes the `ch.*` identity headers | ON_VALIDATE | REFUSE | `SETTINGS` (`IneligibleTableException`) |
 
 ## Table

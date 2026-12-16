@@ -5,7 +5,8 @@ import java.util.Set;
 
 /**
  * The transforms that can run on this connector's records: ones that change a record but never drop
- * it or create new ones.
+ * it or create new ones, and don't change the types the value converter writes (Cast and Flatten
+ * do, after the connector checked them).
  */
 final class TransformAllowlist {
 
@@ -19,12 +20,8 @@ final class TransformAllowlist {
                     PKG + "ReplaceField$Value",
                     PKG + "MaskField$Key",
                     PKG + "MaskField$Value",
-                    PKG + "Cast$Key",
-                    PKG + "Cast$Value",
                     PKG + "TimestampConverter$Key",
                     PKG + "TimestampConverter$Value",
-                    PKG + "Flatten$Key",
-                    PKG + "Flatten$Value",
                     PKG + "HoistField$Key",
                     PKG + "HoistField$Value",
                     PKG + "ExtractField$Key",

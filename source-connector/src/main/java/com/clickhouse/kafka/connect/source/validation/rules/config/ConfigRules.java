@@ -74,7 +74,9 @@ public final class ConfigRules {
             Rule.<Transform>id("config.transform-allowed")
                     .at(Checkpoint.ON_VALIDATE)
                     .refuse(ReasonCode.SETTINGS)
-                    .describe("each transform changes records but never drops or reorders them")
+                    .describe(
+                            "each transform changes records but never drops or reorders them,"
+                                    + " or changes their column types")
                     .when(t -> !TransformAllowlist.allows(t))
                     .message(
                             t ->
@@ -82,7 +84,8 @@ public final class ConfigRules {
                                             + t.alias()
                                             + " ("
                                             + t.property("type")
-                                            + ") is not allowed: it can drop or reorder records");
+                                            + ") is not allowed: it can drop or reorder records, or"
+                                            + " change the types the converter writes");
 
     static final Rule<Transform> NO_IDENTITY_HEADERS =
             Rule.<Transform>id("config.transform-identity-headers")

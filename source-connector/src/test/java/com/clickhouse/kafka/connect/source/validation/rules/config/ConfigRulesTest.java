@@ -10,6 +10,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class ConfigRulesTest {
 
@@ -81,8 +83,20 @@ class ConfigRulesTest {
         Map<String, String> props = valid();
         props.put("transforms", " a , b ");
         props.put("transforms.a.type", PKG + "InsertField$Value");
-        props.put("transforms.b.type", PKG + "Cast$Value");
+        props.put("transforms.b.type", PKG + "MaskField$Value");
         assertEquals(Map.of(), errors(props, WORKER_3_9));
+    }
+
+    // they change the schema the value converter writes after the connector checked it
+    @ParameterizedTest
+    @ValueSource(strings = {"Cast$Key", "Cast$Value", "Flatten$Key", "Flatten$Value"})
+    void transformsThatChangeTheSchemaAreRefused(String transform) {
+        Map<String, String> props = valid();
+        props.put("transforms", "a");
+        props.put("transforms.a.type", PKG + transform);
+        List<String> errors = errors(props, WORKER_3_9).get("transforms");
+        assertEquals(1, errors == null ? 0 : errors.size(), String.valueOf(errors));
+        assertTrue(errors.get(0).startsWith("transform a "), errors.get(0));
     }
 
     @Test

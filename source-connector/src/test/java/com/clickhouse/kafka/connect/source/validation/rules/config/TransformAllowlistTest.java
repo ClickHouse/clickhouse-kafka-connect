@@ -45,7 +45,8 @@ class TransformAllowlistTest {
                         "transform t ("
                                 + PKG
                                 + name
-                                + ") is not allowed: it can drop or reorder records"),
+                                + ") is not allowed: it can drop or reorder records, or change the"
+                                + " types the converter writes"),
                 check(PKG + name));
     }
 
