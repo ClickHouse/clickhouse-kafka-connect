@@ -74,7 +74,7 @@ final class PlanCheck {
 
     private Optional<String> reason(String id, List<Plan> plans) {
         Plan any = plans.get(0);
-        CommittedSweep committed = adoption.read(any.partition(), any.sweep());
+        CommittedSweep committed = adoption.readForCheck(any.partition(), any.sweep());
         if (committed.isUnsettled()) {
             return Optional.empty();
         }

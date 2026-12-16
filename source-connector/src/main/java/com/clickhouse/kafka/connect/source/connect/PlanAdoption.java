@@ -83,12 +83,28 @@ final class PlanAdoption {
      *     one plan index
      */
     CommittedSweep read(String partition, int sweep) {
+        return read(partition, sweep, Plan.MAX_PLANS_PER_SWEEP);
+    }
+
+    /**
+     * One read for the check while running, which repeats every few seconds: the sweep entry and
+     * the units of plan 0 only. A unit of a later plan is committed only with or after its sweep
+     * entry, so what this misses is a torn read or offsets {@link #committed} refuses at the next
+     * {@code taskConfigs()}.
+     *
+     * @throws IdentityConflictException as {@link #read}
+     */
+    CommittedSweep readForCheck(String partition, int sweep) {
+        return read(partition, sweep, 1);
+    }
+
+    private CommittedSweep read(String partition, int sweep, int probedPlans) {
         Optional<List<String>> named = OffsetStore.sweepEntry(offsets, table, partition, sweep);
         if (named.isPresent()) {
             return namedPlans(partition, sweep, named.get());
         }
         Map<String, StoredPlan> inline = new HashMap<>();
-        Map<Integer, String> hashes = committedHashes(partition, sweep, inline);
+        Map<Integer, String> hashes = committedHashes(partition, sweep, probedPlans, inline);
         if (hashes.isEmpty()) {
             return CommittedSweep.none();
         }
@@ -126,9 +142,9 @@ final class PlanAdoption {
     // the plan hash every committed unit of each plan index was committed under; a unit of one
     // record carried its plan inline, checked against its hash as it's decoded
     private Map<Integer, String> committedHashes(
-            String partition, int sweep, Map<String, StoredPlan> inline) {
+            String partition, int sweep, int probedPlans, Map<String, StoredPlan> inline) {
         List<Map<String, Object>> keys = new ArrayList<>();
-        for (int index = 0; index < Plan.MAX_PLANS_PER_SWEEP; index++) {
+        for (int index = 0; index < probedPlans; index++) {
             for (int unit = 0; unit < Plan.MAX_UNITS; unit++) {
                 keys.add(OffsetKeys.unit(table, partition, sweep, index, unit));
             }

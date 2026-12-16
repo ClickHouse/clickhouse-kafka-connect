@@ -159,6 +159,19 @@ class PlanAdoptionTest {
         assertThrows(IdentityConflictException.class, () -> adoption.committed("202610", 0));
     }
 
+    // the connector's check runs every few seconds: a sweep's later plans can only commit after
+    // its sweep entry, so it reads that and plan 0's units
+    @Test
+    void theRunningCheckReadsOnlyTheSweepEntryAndTheFirstPlan() {
+        commitUnit(plan(2, range("20", null)), 0);
+        assertTrue(adoption.read("202610", 0).isUnsettled());
+        assertEquals(Optional.empty(), adoption.readForCheck("202610", 0).plans());
+        assertTrue(!adoption.readForCheck("202610", 0).isUnsettled());
+        Plan first = plan(0, range(null, null));
+        commitUnit(first, 7);
+        assertEquals(Optional.of(List.of(first)), adoption.readForCheck("202610", 0).plans());
+    }
+
     @Test
     void twoCommittedPlansForOneSweepStop() {
         commitUnit(plan(0, range(null, null)), 0);

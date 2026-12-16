@@ -92,6 +92,10 @@ public final class PlanWatch implements AutoCloseable {
             scheduler.shutdown();
             raiseError.accept(e);
         } catch (RuntimeException e) {
+            if (scheduler.isShutdown()) {
+                // the connector stops: the read was interrupted
+                return;
+            }
             // the tasks check their plans themselves; the next check tries again
             LOG.warn("the check of the committed plans failed; it runs again", e);
         }
