@@ -1,8 +1,10 @@
 package com.clickhouse.kafka.connect.source.connect;
 
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetCodec;
+import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.MetadataSource;
 import com.clickhouse.kafka.connect.source.model.Plan;
+import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.plan.ClosedSet;
 import com.clickhouse.kafka.connect.source.plan.TilePlanner;
 import com.clickhouse.kafka.connect.source.validation.Enforcer;
@@ -14,6 +16,7 @@ import com.clickhouse.kafka.connect.source.validation.rules.plan.PlannedPlan;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Function;
 
 /**
  * The snapshot's plans, one sweep per partition: those already committed, kept as they are, and new
@@ -27,9 +30,18 @@ final class SnapshotPlanning {
     private final PlanAdoption adoption;
     private final Validators validators;
     private final long maxRows;
+    private final Function<String, List<SlotProgress>> delivered;
 
+    /**
+     * @param delivered every slot's committed progress in a partition
+     */
     SnapshotPlanning(
-            MetadataSource metadata, PlanAdoption adoption, Validators validators, long maxRows) {
+            MetadataSource metadata,
+            PlanAdoption adoption,
+            Validators validators,
+            long maxRows,
+            Function<String, List<SlotProgress>> delivered) {
+        this.delivered = delivered;
         this.metadata = metadata;
         this.adoption = adoption;
         this.validators = validators;
@@ -51,11 +63,15 @@ final class SnapshotPlanning {
                 plans.addAll(committed.get());
                 continue;
             }
+            IntervalSet closedSet = undelivered(closed);
+            if (closedSet.isEmpty()) {
+                continue;
+            }
             List<Plan> fresh =
                     planner.plan(
                             closed.partition(),
                             SNAPSHOT,
-                            closed.blocks(),
+                            closedSet,
                             keyColumns,
                             metadata.marks(closed.parts(), keyColumns.size()),
                             closed.fingerprints());
@@ -72,6 +88,16 @@ final class SnapshotPlanning {
         }
         Enforcer.atStart().enforce(ValidationReport.of(problems));
         return plans;
+    }
+
+    // A partition planned again before any of its tiles committed: the slots may have delivered
+    // some of its blocks since the last plan, and those are theirs now.
+    private IntervalSet undelivered(ClosedSet closed) {
+        IntervalSet blocks = closed.blocks();
+        for (SlotProgress slot : delivered.apply(closed.partition())) {
+            blocks = blocks.minus(slot.deliveredWithin(blocks));
+        }
+        return blocks;
     }
 
     // the table's own spelling of each key expression, with the index's type for it; the index

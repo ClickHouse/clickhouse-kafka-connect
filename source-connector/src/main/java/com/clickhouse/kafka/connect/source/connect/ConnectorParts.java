@@ -4,6 +4,7 @@ import com.clickhouse.kafka.connect.source.config.Mode;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetEntries;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetKeys;
+import com.clickhouse.kafka.connect.source.connect.offsets.OffsetStore;
 import com.clickhouse.kafka.connect.source.model.MetadataSource;
 import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.plan.TaskAssigner;
@@ -53,6 +54,7 @@ public final class ConnectorParts implements AutoCloseable {
 
     /** One config per task: the connector's settings plus its units and their plans. */
     public List<Map<String, String>> taskConfigs(Map<String, String> props, int maxTasks) {
+        boolean slots = config.mode() != Mode.SNAPSHOT;
         List<Plan> plans =
                 config.mode() == Mode.INCREMENTAL
                         ? List.of()
@@ -60,10 +62,14 @@ public final class ConnectorParts implements AutoCloseable {
                                         metadata,
                                         new PlanAdoption(table(), offsets),
                                         validators,
-                                        config.maxRowsPerTransaction())
+                                        config.maxRowsPerTransaction(),
+                                        partition ->
+                                                slots
+                                                        ? OffsetStore.slots(
+                                                                offsets, table(), partition)
+                                                        : List.of())
                                 .plans();
         List<Map<String, String>> configs = new ArrayList<>();
-        boolean slots = config.mode() != Mode.SNAPSHOT;
         for (TaskAssignment task : TaskAssigner.assign(plans, maxTasks, slots)) {
             configs.add(TaskConfigs.encode(props, task));
         }

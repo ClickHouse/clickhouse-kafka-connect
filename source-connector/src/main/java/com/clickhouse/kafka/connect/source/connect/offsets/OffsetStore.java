@@ -2,6 +2,7 @@ package com.clickhouse.kafka.connect.source.connect.offsets;
 
 import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
+import com.clickhouse.kafka.connect.source.model.Slots;
 import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
 import com.clickhouse.kafka.connect.source.plan.UnitRef;
 import java.util.ArrayList;
@@ -30,6 +31,25 @@ public final class OffsetStore {
         return value == null
                 ? SlotProgress.empty(partition, slot)
                 : OffsetCodec.decodeSlot(key, value);
+    }
+
+    /** Every slot's committed progress in a partition, by slot, read in one call. */
+    public static List<SlotProgress> slots(
+            OffsetStorageReader reader, String table, String partition) {
+        List<Map<String, Object>> keys = new ArrayList<>();
+        for (int slot = 0; slot < Slots.COUNT; slot++) {
+            keys.add(OffsetKeys.slot(table, partition, slot));
+        }
+        Map<Map<String, Object>, Map<String, Object>> found = reader.offsets(keys);
+        List<SlotProgress> slots = new ArrayList<>();
+        for (int slot = 0; slot < Slots.COUNT; slot++) {
+            Map<String, Object> value = found.get(keys.get(slot));
+            slots.add(
+                    value == null
+                            ? SlotProgress.empty(partition, slot)
+                            : OffsetCodec.decodeSlot(keys.get(slot), value));
+        }
+        return slots;
     }
 
     /**

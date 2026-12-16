@@ -54,6 +54,14 @@ public final class SlotProgress {
                 : new SlotProgress(partition, slot, positions.with(position), fingerprints);
     }
 
+    /**
+     * The delivered blocks that lie in {@code blocks}: only the overlap is put in block space, so a
+     * long delivered history costs its ranges.
+     */
+    public IntervalSet deliveredWithin(IntervalSet blocks) {
+        return Slots.toBlocks(slot, Slots.positionsWithin(slot, blocks).intersect(positions));
+    }
+
     public boolean contains(long block) {
         return Slots.slotOf(block) == slot && positions.contains(Slots.position(block));
     }
