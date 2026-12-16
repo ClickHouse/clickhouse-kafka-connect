@@ -76,7 +76,7 @@ class OffsetCodecTest {
     @Test
     void unitProgressRoundTrip() {
         UnitProgress done = UnitProgress.done("ab12", 89_600);
-        assertEquals(done, OffsetCodec.decodeUnit(KEY, OffsetCodec.encode(done)));
+        assertEquals(done, OffsetCodec.decodeUnit(KEY, OffsetCodec.encode(done)).unit());
         assertEquals(
                 Map.of("v", 1L, "s", "done", "ph", "ab12", "rows", 89_600L),
                 OffsetCodec.encode(done));
@@ -149,7 +149,7 @@ class OffsetCodecTest {
         Map<String, Object> value = new HashMap<>(OffsetCodec.encode(UnitProgress.done("ab12", 7)));
         value.put("v", 1);
         value.put("rows", 7);
-        assertEquals(UnitProgress.done("ab12", 7), OffsetCodec.decodeUnit(KEY, value));
+        assertEquals(UnitProgress.done("ab12", 7), OffsetCodec.decodeUnit(KEY, value).unit());
     }
 
     @Test
@@ -217,12 +217,38 @@ class OffsetCodecTest {
         Map<String, Object> key = OffsetKeys.unit("shop.orders", "202610", 0, 0, 1);
         Map<String, Object> value =
                 new HashMap<>(OffsetCodec.encode(UnitProgress.done(entry.hash(), 1), entry));
-        assertEquals(UnitProgress.done(entry.hash(), 1), OffsetCodec.decodeUnit(key, value));
-        assertEquals(Optional.of(entry), OffsetCodec.inlinePlan(key, value));
+        OffsetCodec.DecodedUnit decoded = OffsetCodec.decodeUnit(key, value);
+        assertEquals(UnitProgress.done(entry.hash(), 1), decoded.unit());
+        assertEquals(Optional.of(entry), decoded.inlinePlan());
         value.put("ph", "00000000000000000000000000000000");
         assertThrows(IdentityConflictException.class, () -> OffsetCodec.decodeUnit(key, value));
         value.remove("ph");
         assertThrows(IdentityConflictException.class, () -> OffsetCodec.decodeUnit(key, value));
+    }
+
+    @Test
+    void decodeUnitReturnsItsInlinePlan() {
+        StoredPlan entry = StoredPlan.of(plan(2));
+        Map<String, Object> key = OffsetKeys.unit("shop.orders", "202610", 0, 0, 1);
+        OffsetCodec.DecodedUnit decoded =
+                OffsetCodec.decodeUnit(
+                        key, OffsetCodec.encode(UnitProgress.done(entry.hash(), 1), entry));
+        assertEquals(entry, decoded.inlinePlan().orElseThrow());
+        assertEquals(
+                Optional.empty(),
+                OffsetCodec.decodeUnit(KEY, OffsetCodec.encode(UnitProgress.done("ab12", 1)))
+                        .inlinePlan());
+    }
+
+    @Test
+    void negativeRowCountIsUnreadable() {
+        Map<String, Object> value = new HashMap<>(OffsetCodec.encode(UnitProgress.done("ab12", 1)));
+        value.put("rows", -1L);
+        IdentityConflictException e =
+                assertThrows(
+                        IdentityConflictException.class, () -> OffsetCodec.decodeUnit(KEY, value));
+        assertTrue(e.getMessage().contains("unit progress unreadable"), e.getMessage());
+        assertTrue(e.getCause() instanceof IllegalArgumentException, String.valueOf(e.getCause()));
     }
 
     @Test

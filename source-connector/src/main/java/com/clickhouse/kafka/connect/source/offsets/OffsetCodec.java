@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Supplier;
 
 /**
  * Turns progress into Connect offset values and back. Every value carries a format version and a
@@ -66,21 +67,21 @@ public final class OffsetCodec {
         return value;
     }
 
-    public static UnitProgress decodeUnit(Map<String, ?> key, Map<String, ?> value) {
+    /** A unit's progress and the plan it carries, checked against the unit's hash and key. */
+    public static DecodedUnit decodeUnit(Map<String, ?> key, Map<String, ?> value) {
         checked(key, value, Set.of("ph", "rows", "pp"), DONE);
-        UnitProgress unit = UnitProgress.done(string(key, value, "ph"), rows(key, value));
-        inlinePlan(key, value); // checks an inline plan against the unit, if there is one
-        return unit;
-    }
-
-    /** The plan a single-record unit carries, checked against the unit's hash and key. */
-    public static Optional<StoredPlan> inlinePlan(Map<String, ?> key, Map<String, ?> value) {
-        if (!value.containsKey("pp")) {
-            return Optional.empty();
+        UnitProgress unit =
+                readable(
+                        key,
+                        "unit progress",
+                        () ->
+                                UnitProgress.done(
+                                        string(key, value, "ph"), number(key, value, "rows")));
+        StoredPlan plan = value.containsKey("pp") ? parsePlan(key, string(key, value, "pp")) : null;
+        if (plan != null) {
+            checkMatches(key, plan, unit.planHash());
         }
-        StoredPlan plan = parsePlan(key, string(key, value, "pp"));
-        checkMatches(key, plan, string(key, value, "ph"));
-        return Optional.of(plan);
+        return new DecodedUnit(unit, plan);
     }
 
     public static Map<String, Object> encode(StreamCursor cursor) {
@@ -92,15 +93,15 @@ public final class OffsetCodec {
 
     public static StreamCursor decodeStream(Map<String, ?> key, Map<String, ?> value) {
         String status = checked(key, value, Set.of("c", "ph"), CURSOR, DONE);
-        try {
-            String planHash = string(key, value, "ph");
-            String position = string(key, value, "c");
-            return status.equals(DONE)
-                    ? StreamCursor.done(planHash, position)
-                    : StreamCursor.at(planHash, position);
-        } catch (IllegalArgumentException e) {
-            throw unreadable(key, "stream cursor", e);
-        }
+        String planHash = string(key, value, "ph");
+        String position = string(key, value, "c");
+        return readable(
+                key,
+                "stream cursor",
+                () ->
+                        status.equals(DONE)
+                                ? StreamCursor.done(planHash, position)
+                                : StreamCursor.at(planHash, position));
     }
 
     public static Map<String, Object> encode(SlotProgress slot) {
@@ -113,15 +114,15 @@ public final class OffsetCodec {
     /** The partition and slot come from the key. */
     public static SlotProgress decodeSlot(Map<String, ?> key, Map<String, ?> value) {
         checked(key, value, Set.of("dl", "fp"), DONE);
-        try {
-            return SlotProgress.of(
-                    string(key, key, "p"),
-                    Math.toIntExact(number(key, key, "slot")),
-                    IntervalSet.parse(string(key, value, "dl")),
-                    PlanJson.readStrings(string(key, value, "fp")));
-        } catch (IllegalArgumentException | ArithmeticException e) {
-            throw unreadable(key, "slot progress", e);
-        }
+        return readable(
+                key,
+                "slot progress",
+                () ->
+                        SlotProgress.of(
+                                string(key, key, "p"),
+                                Math.toIntExact(number(key, key, "slot")),
+                                IntervalSet.parse(string(key, value, "dl")),
+                                PlanJson.readStrings(string(key, value, "fp"))));
     }
 
     public static Map<String, Object> encode(SliceProgress slice) {
@@ -133,7 +134,10 @@ public final class OffsetCodec {
 
     public static SliceProgress decodeSlice(Map<String, ?> key, Map<String, ?> value) {
         checked(key, value, Set.of("sh", "rows"), DONE);
-        return SliceProgress.done(string(key, value, "sh"), rows(key, value));
+        return readable(
+                key,
+                "slice progress",
+                () -> SliceProgress.done(string(key, value, "sh"), number(key, value, "rows")));
     }
 
     public static Map<String, Object> encode(StartSet start) {
@@ -147,14 +151,17 @@ public final class OffsetCodec {
 
     public static StartSet decodeStart(Map<String, ?> key, Map<String, ?> value) {
         checked(key, value, Set.of("ex"), DONE);
-        try {
-            Map<String, IntervalSet> blocks = new TreeMap<>();
-            PlanJson.readStrings(string(key, value, "ex"))
-                    .forEach((partition, set) -> blocks.put(partition, IntervalSet.parse(set)));
-            return StartSet.of(blocks);
-        } catch (IllegalArgumentException e) {
-            throw unreadable(key, "start set", e);
-        }
+        return readable(
+                key,
+                "start set",
+                () -> {
+                    Map<String, IntervalSet> blocks = new TreeMap<>();
+                    PlanJson.readStrings(string(key, value, "ex"))
+                            .forEach(
+                                    (partition, set) ->
+                                            blocks.put(partition, IntervalSet.parse(set)));
+                    return StartSet.of(blocks);
+                });
     }
 
     /** The value's size once Connect writes it: UTF-8 JSON, with strings escaped. */
@@ -219,12 +226,13 @@ public final class OffsetCodec {
         }
     }
 
-    private static long rows(Map<String, ?> key, Map<String, ?> value) {
-        long rows = number(key, value, "rows");
-        if (rows < 0) {
-            throw new IdentityConflictException("negative row count for " + key);
+    // The model refuses invalid values; read back from the offsets, they make the value unreadable.
+    private static <T> T readable(Map<String, ?> key, String what, Supplier<T> decode) {
+        try {
+            return decode.get();
+        } catch (IllegalArgumentException | ArithmeticException e) {
+            throw unreadable(key, what, e);
         }
-        return rows;
     }
 
     private static String string(Map<String, ?> key, Map<String, ?> value, String field) {
@@ -247,5 +255,24 @@ public final class OffsetCodec {
     private static IdentityConflictException unreadable(
             Map<String, ?> key, String what, RuntimeException cause) {
         return new IdentityConflictException(what + " unreadable for " + key, cause);
+    }
+
+    /** A unit's progress and, for a unit of a single record, the plan it carries. */
+    public static final class DecodedUnit {
+        private final UnitProgress unit;
+        private final StoredPlan inlinePlan;
+
+        private DecodedUnit(UnitProgress unit, StoredPlan inlinePlan) {
+            this.unit = unit;
+            this.inlinePlan = inlinePlan;
+        }
+
+        public UnitProgress unit() {
+            return unit;
+        }
+
+        public Optional<StoredPlan> inlinePlan() {
+            return Optional.ofNullable(inlinePlan);
+        }
     }
 }

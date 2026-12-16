@@ -195,11 +195,7 @@ final class PlanJson {
     }
 
     private static String string(Map<String, Object> json, String field) {
-        Object value = json.get(field);
-        if (!(value instanceof String)) {
-            throw new IllegalArgumentException(field + " isn't a string");
-        }
-        return (String) value;
+        return text(json.get(field), field);
     }
 
     private static long number(Map<String, Object> json, String field) {
