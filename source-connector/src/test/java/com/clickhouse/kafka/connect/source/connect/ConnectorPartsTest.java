@@ -2,6 +2,7 @@ package com.clickhouse.kafka.connect.source.connect;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
@@ -9,6 +10,8 @@ import com.clickhouse.kafka.connect.source.connect.offsets.OffsetCodec;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetKeys;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetStore;
 import com.clickhouse.kafka.connect.source.connect.offsets.StoredPlan;
+import com.clickhouse.kafka.connect.source.error.IneligibleTableException;
+import com.clickhouse.kafka.connect.source.error.ReasonCode;
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.KeyRange;
 import com.clickhouse.kafka.connect.source.model.Mark;
@@ -234,5 +237,41 @@ class ConnectorPartsTest {
             found = parts.reconfigurationReason().isPresent();
         }
         assertTrue(found, "a stale plan is still found within the longest gap");
+    }
+
+    // 8 partitions of 2,000 tiles each
+    private void largePartitions() {
+        for (int p = 0; p < 8; p++) {
+            String partition = "20260" + p;
+            String name = partition + "_1_1_0";
+            metadata.parts.add(new Part(name, partition, 1, 1, 0, 2_000_000, "h" + name));
+            for (long k = 0; k < 2_000; k++) {
+                metadata.marks.add(
+                        new Mark(
+                                name,
+                                1_000,
+                                Optional.of(List.of(Long.toString(1_000_000_000L + 1_000 * k)))));
+            }
+        }
+    }
+
+    // a single task would hold every plan of the table in its config
+    @Test
+    void aTaskConfigOverTheConfigTopicLimitIsRefused() {
+        largePartitions();
+        IneligibleTableException e =
+                assertThrows(IneligibleTableException.class, () -> parts.taskConfigs(props, 1));
+        assertEquals(ReasonCode.SETTINGS, e.reason());
+        assertTrue(e.getMessage().contains("max.rows.per.transaction"), e.getMessage());
+        assertTrue(e.getMessage().contains("tasks.max"), e.getMessage());
+    }
+
+    @Test
+    void moreTasksKeepEachConfigUnderTheLimit() {
+        largePartitions();
+        for (Map<String, String> config : parts.taskConfigs(props, 8)) {
+            long bytes = TaskConfigs.recordBytes(config);
+            assertTrue(bytes <= TaskConfigs.MAX_RECORD_BYTES, bytes + " bytes");
+        }
     }
 }

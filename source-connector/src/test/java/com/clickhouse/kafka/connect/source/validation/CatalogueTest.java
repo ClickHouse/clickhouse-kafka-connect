@@ -37,6 +37,7 @@ class CatalogueTest {
                         "table",
                         "column",
                         "plan",
+                        "task-config",
                         "query-input",
                         "result",
                         "part-name",

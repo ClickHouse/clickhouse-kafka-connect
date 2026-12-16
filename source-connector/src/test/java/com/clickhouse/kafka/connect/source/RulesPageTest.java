@@ -73,9 +73,10 @@ class RulesPageTest {
         section(
                 out,
                 "Planning",
-                "Checked when the connector freezes each plan in the task configs: every problem is"
-                        + " listed and the connector doesn't start its tasks.",
-                List.of(ValidatorKey.PLAN));
+                "Checked when the connector freezes each plan in the task configs, and on each task"
+                        + " config: every problem is listed and the connector doesn't start its"
+                        + " tasks.",
+                List.of(ValidatorKey.PLAN, ValidatorKey.TASK_CONFIG));
         section(
                 out,
                 "Plan input",

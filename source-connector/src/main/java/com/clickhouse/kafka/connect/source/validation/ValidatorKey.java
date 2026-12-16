@@ -6,6 +6,7 @@ import com.clickhouse.kafka.connect.source.model.TableSnapshot;
 import com.clickhouse.kafka.connect.source.validation.rules.config.ConnectorSettings;
 import com.clickhouse.kafka.connect.source.validation.rules.config.Transform;
 import com.clickhouse.kafka.connect.source.validation.rules.plan.PlannedPlan;
+import com.clickhouse.kafka.connect.source.validation.rules.plan.PlannedTaskConfig;
 import com.clickhouse.kafka.connect.source.validation.rules.read.QueryInput;
 import com.clickhouse.kafka.connect.source.validation.rules.table.ColumnOfTable;
 
@@ -23,6 +24,8 @@ public final class ValidatorKey<S> {
     public static final ValidatorKey<TableSnapshot> TABLE = new ValidatorKey<>("table", true);
     public static final ValidatorKey<ColumnOfTable> COLUMN = new ValidatorKey<>("column", true);
     public static final ValidatorKey<PlannedPlan> PLAN = new ValidatorKey<>("plan", false);
+    public static final ValidatorKey<PlannedTaskConfig> TASK_CONFIG =
+            new ValidatorKey<>("task-config", false);
     public static final ValidatorKey<QueryInput> QUERY_INPUT =
             new ValidatorKey<>("query-input", false);
     public static final ValidatorKey<ResultHeader> RESULT = new ValidatorKey<>("result", false);

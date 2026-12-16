@@ -76,10 +76,36 @@ public final class PlanRules {
                                             + Plan.MAX_PLANS_PER_SWEEP
                                             + " plans; raise max.rows.per.transaction");
 
+    static final Rule<PlannedTaskConfig> TASK_CONFIG_SIZE =
+            Rule.<PlannedTaskConfig>id("planning.task-config-size")
+                    .at(Checkpoint.ON_TASK_CONFIGS)
+                    .refuse(ReasonCode.SETTINGS)
+                    .describe("a task's config, with the plans it holds, fits one config record")
+                    .when(c -> c.recordBytes() > c.maxRecordBytes())
+                    .message(
+                            c ->
+                                    "the config of task "
+                                            + c.taskId()
+                                            + " of "
+                                            + c.tasks()
+                                            + " would be "
+                                            + c.recordBytes()
+                                            + " bytes with the plans it holds, more than the "
+                                            + c.maxRecordBytes()
+                                            + " a Connect config record takes safely; raise"
+                                            + " max.rows.per.transaction for fewer, larger tiles,"
+                                            + " or raise tasks.max to share the plans among more"
+                                            + " tasks");
+
     private PlanRules() {}
 
     public static Validator<PlannedPlan> plan() {
         return Validator.all(CLOSED_SET_CAP, UNIT_ROW_LIMIT, ENTRY_SIZE, PLANS_PER_SWEEP);
+    }
+
+    /** The checks each task config passes before it is handed to Connect. */
+    public static Validator<PlannedTaskConfig> taskConfig() {
+        return Validator.all(TASK_CONFIG_SIZE);
     }
 
     private static long largest(PlannedPlan p) {

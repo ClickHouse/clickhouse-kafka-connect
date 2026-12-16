@@ -27,6 +27,7 @@ public final class Validators {
                 .register(ValidatorKey.TABLE, TableRules.table())
                 .register(ValidatorKey.COLUMN, TableRules.column())
                 .register(ValidatorKey.PLAN, PlanRules.plan())
+                .register(ValidatorKey.TASK_CONFIG, PlanRules.taskConfig())
                 .register(ValidatorKey.QUERY_INPUT, ReadRules.queryInput())
                 .register(ValidatorKey.RESULT, ReadRules.result())
                 .register(ValidatorKey.PART_NAME, ReadRules.partName())

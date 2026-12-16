@@ -36,9 +36,28 @@ public final class TaskConfigs {
     private static final String SWEEP = "sw";
     private static final String HASHES = "phs";
 
+    /**
+     * The most a task config may take in the Connect config topic. Connect writes each task config
+     * as one record, {@code {"properties": {…}}} in JSON (connect-runtime 3.9.1, {@code
+     * KafkaConfigBackingStore.putTaskConfigs}), and the producer and broker take at most about 1 MB
+     * by default; this leaves room for the key and the record batch.
+     */
+    public static final int MAX_RECORD_BYTES = 900 * 1024;
+
+    private static final String RECORD_FIELD = "properties";
+
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private TaskConfigs() {}
+
+    /** The size of a task config as Connect writes it to the config topic. */
+    public static long recordBytes(Map<String, String> config) {
+        try {
+            return JSON.writeValueAsBytes(Map.of(RECORD_FIELD, config)).length;
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("a map of strings always serializes", e);
+        }
+    }
 
     public static Map<String, String> encode(Map<String, String> connector, TaskAssignment task) {
         ObjectNode assignment = JSON.createObjectNode();

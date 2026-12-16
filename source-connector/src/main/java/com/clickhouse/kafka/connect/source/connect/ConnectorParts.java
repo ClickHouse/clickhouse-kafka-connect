@@ -14,7 +14,11 @@ import com.clickhouse.kafka.connect.source.plan.TaskAssigner;
 import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
 import com.clickhouse.kafka.connect.source.validation.Checkpoints;
 import com.clickhouse.kafka.connect.source.validation.Enforcer;
+import com.clickhouse.kafka.connect.source.validation.ValidatorKey;
 import com.clickhouse.kafka.connect.source.validation.Validators;
+import com.clickhouse.kafka.connect.source.validation.rule.ValidationReport;
+import com.clickhouse.kafka.connect.source.validation.rule.Violation;
+import com.clickhouse.kafka.connect.source.validation.rules.plan.PlannedTaskConfig;
 import com.clickhouse.kafka.connect.source.validation.rules.table.RecordFormat;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -67,6 +71,9 @@ public final class ConnectorParts implements AutoCloseable {
     /**
      * One config per task: the connector's settings plus its units and their plans. A sweep with
      * nothing committed gets the plan handed out last, if no slot delivered into it since.
+     *
+     * @throws com.clickhouse.kafka.connect.source.error.IneligibleTableException if a task's config
+     *     would be too large for the Connect config topic, naming the settings that fix it
      */
     public List<Map<String, String>> taskConfigs(Map<String, String> props, int maxTasks) {
         boolean slots = config.mode() != Mode.SNAPSHOT;
@@ -91,8 +98,24 @@ public final class ConnectorParts implements AutoCloseable {
         for (TaskAssignment task : TaskAssigner.assign(plans, maxTasks, slots, planHash)) {
             configs.add(TaskConfigs.encode(props, task));
         }
+        requireConfigsFit(configs);
         handout = new Handout(newCheck(plans), last.generation + 1);
         return configs;
+    }
+
+    private void requireConfigsFit(List<Map<String, String>> configs) {
+        List<Violation> problems = new ArrayList<>();
+        for (int task = 0; task < configs.size(); task++) {
+            PlannedTaskConfig subject =
+                    new PlannedTaskConfig(
+                            task,
+                            configs.size(),
+                            TaskConfigs.recordBytes(configs.get(task)),
+                            TaskConfigs.MAX_RECORD_BYTES);
+            problems.addAll(
+                    validators.get(ValidatorKey.TASK_CONFIG).validate(subject).violations());
+        }
+        Enforcer.atStart().enforce(ValidationReport.of(problems));
     }
 
     /**

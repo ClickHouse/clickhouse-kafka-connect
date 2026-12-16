@@ -1,6 +1,7 @@
 package com.clickhouse.kafka.connect.source.validation.rules.plan;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.KeyRange;
@@ -63,5 +64,22 @@ class PlanRulesTest {
         assertEquals(
                 List.of("planning.entry-size"),
                 ids(new PlannedPlan(plan(IntervalSet.parse("1-10"), 10), 1_000, 300_000, 262_144)));
+    }
+
+    @Test
+    void aTaskConfigOverTheRecordLimitIsRefusedWithBothFixes() {
+        List<Violation> refused =
+                PlanRules.taskConfig()
+                        .validate(new PlannedTaskConfig(2, 4, 950_000, 921_600))
+                        .violations();
+        assertEquals(1, refused.size());
+        assertEquals("planning.task-config-size", refused.get(0).ruleId());
+        assertEquals(Severity.REFUSE, refused.get(0).severity());
+        assertTrue(refused.get(0).message().contains("tasks.max"), refused.get(0).message());
+        assertEquals(
+                List.of(),
+                PlanRules.taskConfig()
+                        .validate(new PlannedTaskConfig(2, 4, 921_600, 921_600))
+                        .violations());
     }
 }

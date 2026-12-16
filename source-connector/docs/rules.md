@@ -46,7 +46,7 @@ Checked at start for each column; a column reports its first problem.
 
 ## Planning
 
-Checked when the connector freezes each plan in the task configs: every problem is listed and the connector doesn't start its tasks.
+Checked when the connector freezes each plan in the task configs, and on each task config: every problem is listed and the connector doesn't start its tasks.
 
 | Id | Checks | When | Does | Reason |
 |---|---|---|---|---|
@@ -54,6 +54,7 @@ Checked when the connector freezes each plan in the task configs: every problem 
 | `planning.unit-row-limit` | every unit is planned to at most W rows | ON_TASK_CONFIGS | WARN | `WARNING` |
 | `planning.entry-size` | a plan's offset entry fits the 256 KiB offset value cap | ON_TASK_CONFIGS | REFUSE | `SETTINGS` (`IneligibleTableException`) |
 | `planning.plans-per-sweep` | a partition's snapshot fits 16 plans | ON_TASK_CONFIGS | REFUSE | `SETTINGS` (`IneligibleTableException`) |
+| `planning.task-config-size` | a task's config, with the plans it holds, fits one config record | ON_TASK_CONFIGS | REFUSE | `SETTINGS` (`IneligibleTableException`) |
 
 ## Plan input
 
