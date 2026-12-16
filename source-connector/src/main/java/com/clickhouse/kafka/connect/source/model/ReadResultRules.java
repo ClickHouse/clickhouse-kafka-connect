@@ -24,6 +24,9 @@ public final class ReadResultRules {
         SourceConnectorException stop(String problem);
     }
 
+    /** Runs before the row rules: the part name the server returned must be a part name. */
+    static final String PART_NAME_ID = "row.part-name";
+
     static final List<RowRule> ROW =
             List.of(new InPartition(), new InsidePartRange(), new BlockRequired(), new Unique());
 

@@ -20,6 +20,9 @@ import java.util.regex.Pattern;
  */
 public final class TableRules {
 
+    /** Runs first: a missing table is the only problem reported. */
+    static final String EXISTS_ID = "table.exists";
+
     /** Checks of the table as a whole. */
     static final List<Rule<TableSnapshot>> TABLE =
             List.of(
@@ -126,17 +129,7 @@ public final class TableRules {
 
         @Override
         public Optional<String> check(TableSnapshot t) {
-            boolean on =
-                    MetadataSource.BLOCK_SETTINGS.stream()
-                            .allMatch(
-                                    s ->
-                                            t.setting(s)
-                                                    .map(
-                                                            v ->
-                                                                    v.equals("1")
-                                                                            || v.equalsIgnoreCase(
-                                                                                    "true"))
-                                                    .orElse(false));
+            boolean on = MetadataSource.BLOCK_SETTINGS.stream().allMatch(s -> isOn(t, s));
             return on
                     ? Optional.empty()
                     : Optional.of(
@@ -145,6 +138,12 @@ public final class TableRules {
                                     + " MODIFY SETTING"
                                     + " enable_block_number_column = 1, enable_block_offset_column = 1");
         }
+    }
+
+    private static boolean isOn(TableSnapshot table, String setting) {
+        return table.setting(setting)
+                .map(v -> v.equals("1") || v.equalsIgnoreCase("true"))
+                .orElse(false);
     }
 
     static final class NoLegacyParts implements Rule<TableSnapshot> {

@@ -24,16 +24,6 @@ final class ReadSql {
     static final String PARTITION_ID = "p";
     static final String PART_NAME = "part";
 
-    // Appended to every read, so a user profile can't shorten a result: LIMIT or an overflow mode
-    // of "break" would silently drop rows (parts, columns, unit rows), so limits must throw.
-    // Written into the SQL, so every query path carries them. All exist on 25.8, the minimum.
-    static final String COMPLETE_RESULTS =
-            " SETTINGS limit = 0, offset = 0, result_overflow_mode = 'throw',"
-                    + " read_overflow_mode = 'throw', read_overflow_mode_leaf = 'throw',"
-                    + " timeout_overflow_mode = 'throw', timeout_overflow_mode_leaf = 'throw',"
-                    + " additional_table_filters = {}, additional_result_filter = '',"
-                    + " enable_parallel_replicas = 0, max_parallel_replicas = 1";
-
     static final String SELECT = "SELECT ";
     static final String SEPARATOR = ", ";
     static final String AND = " AND ";
@@ -98,28 +88,30 @@ final class ReadSql {
 
     static final String MARKER_OF_PART = AND + PARTS_ALIAS + ".name = {" + PART_NAME + ":String}";
 
+    // A part younger than this at query start may not be in the read's snapshot.
+    private static final int SETTLE_SECONDS = 1;
+
+    /**
+     * Parts present when the query started: older than {@link #SETTLE_SECONDS}, and active or
+     * removed since.
+     */
+    static final String PRESENT_AT_QUERY_START =
+            AND
+                    + PARTS_ALIAS
+                    + ".modification_time < now() - "
+                    + SETTLE_SECONDS
+                    + " AND ("
+                    + PARTS_ALIAS
+                    + ".active OR "
+                    + PARTS_ALIAS
+                    + ".remove_time >= now() - "
+                    + SETTLE_SECONDS
+                    + ")";
+
     /** No block is required: a closed set can't be empty, but the predicate must still parse. */
     static final String NO_BLOCKS = "0";
 
     private ReadSql() {}
-
-    /**
-     * Parts present when the query started: older than {@code settleSeconds}, and active or removed
-     * since. A younger part may not be in the read's snapshot.
-     */
-    static String presentAtQueryStart(int settleSeconds) {
-        return AND
-                + PARTS_ALIAS
-                + ".modification_time < now() - "
-                + settleSeconds
-                + " AND ("
-                + PARTS_ALIAS
-                + ".active OR "
-                + PARTS_ALIAS
-                + ".remove_time >= now() - "
-                + settleSeconds
-                + ")";
-    }
 
     static String typeParameter(int column) {
         return "t" + column;

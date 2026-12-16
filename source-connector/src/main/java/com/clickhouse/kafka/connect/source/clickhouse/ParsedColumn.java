@@ -11,19 +11,15 @@ final class ParsedColumn {
     private final Column column;
     private final ClickHouseColumn type;
     private final String quotedName;
-    private final String resultType;
     private final String comparableForm;
 
     ParsedColumn(Column column) {
         this.column = column;
         this.type = ClickHouseColumn.of(column.name(), column.type());
         this.quotedName = quote(column.name());
-        this.resultType = isMap() ? entriesType(type) : column.type();
+        // what the read returns: a Map comes back as Array(Tuple(K, V))
+        String resultType = isMap() ? entriesType(type) : column.type();
         this.comparableForm = comparableForm(ClickHouseColumn.of(column.name(), resultType));
-    }
-
-    Column column() {
-        return column;
     }
 
     String name() {
@@ -45,11 +41,6 @@ final class ParsedColumn {
     /** Whether the column holds text anywhere in its type, e.g. inside an Array or a Map. */
     boolean holdsText() {
         return holdsText(type);
-    }
-
-    /** The type the read returns: a Map comes back as {@code Array(Tuple(K, V))}. */
-    String resultType() {
-        return resultType;
     }
 
     /** What decides the values sent; LowCardinality doesn't (and mapKeys drops it). */

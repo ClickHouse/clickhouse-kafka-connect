@@ -8,6 +8,7 @@ import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.model.Column;
 import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.TableInfo;
+import com.clickhouse.kafka.connect.source.model.TableSnapshot;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -191,5 +192,30 @@ class ClickHouseMetadataIT {
 
     private String now() {
         return connection.query("SELECT toString(now64(6)) AS t", Map.of()).get(0).getString("t");
+    }
+
+    @Test
+    void emptyTableHasASnapshotUnderAnEmptyResultProfile() {
+        // a profile can make a keyless aggregation over no rows return no row at all
+        sql("CREATE TABLE {db}.e (id UInt64) ENGINE = MergeTree ORDER BY id" + BLOCK_SETTINGS);
+        String user = "empty_" + database;
+        sql(
+                "CREATE SETTINGS PROFILE "
+                        + user
+                        + " SETTINGS empty_result_for_aggregation_by_empty_set = 1");
+        sql("CREATE USER " + user + " IDENTIFIED BY 'x' SETTINGS PROFILE '" + user + "'");
+        sql("GRANT SELECT ON *.* TO " + user);
+        Map<String, String> props = ClickHouseServer.props(database, "e");
+        props.put(SourceConfig.USER, user);
+        props.put(SourceConfig.PASSWORD, "x");
+        SourceConfig config = new SourceConfig(props);
+        try (ClickHouseConnection profiled = ClickHouseConnection.open(config)) {
+            TableSnapshot snapshot = new ClickHouseMetadata(profiled, config).snapshot();
+            assertEquals(Set.of(), snapshot.legacyParts());
+            assertEquals(Set.of(), snapshot.columnsMissingFromSomeParts());
+        } finally {
+            sql("DROP USER IF EXISTS " + user);
+            sql("DROP SETTINGS PROFILE IF EXISTS " + user);
+        }
     }
 }

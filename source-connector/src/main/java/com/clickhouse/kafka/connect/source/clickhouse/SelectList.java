@@ -10,9 +10,6 @@ import java.util.Map;
  */
 final class SelectList {
 
-    // A part younger than this at query start may not be in the read's snapshot.
-    private static final int SETTLE_SECONDS = 1;
-
     private final String data;
     private final String markers;
     private final Map<String, Object> typeParameters;
@@ -45,7 +42,7 @@ final class SelectList {
 
     /** {@code SELECT …} of the marker rows, filtered to {@code partFilter} and parts present. */
     String markers(String partFilter) {
-        return markers + partFilter + ReadSql.presentAtQueryStart(SETTLE_SECONDS);
+        return markers + partFilter + ReadSql.PRESENT_AT_QUERY_START;
     }
 
     /** The column types the marker rows' defaults take as parameters. */

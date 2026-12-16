@@ -8,7 +8,9 @@ import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.TableInfo;
 import com.clickhouse.kafka.connect.source.model.TableSnapshot;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -33,9 +35,7 @@ public final class ClickHouseMetadata implements MetadataSource {
         this.table = Map.of("db", config.database(), "table", config.table());
     }
 
-    /**
-     * Four or five queries: the table, its database, setting defaults if needed, columns, parts.
-     */
+    /** At most five queries: table, database, setting defaults if needed, columns, parts. */
     @Override
     public TableSnapshot snapshot() {
         Optional<TableInfo> info =
@@ -48,15 +48,18 @@ public final class ClickHouseMetadata implements MetadataSource {
                         .findFirst()
                         .orElse("");
         List<Column> columns = rows(MetadataSql.COLUMNS, table, ClickHouseMetadata::column);
-        GenericRecord parts = connection.query(MetadataSql.PARTS_COLUMNS, table).get(0);
+        // no row when a profile sets empty_result_for_aggregation_by_empty_set and there are no
+        // parts
+        Optional<GenericRecord> parts =
+                connection.query(MetadataSql.PARTS_COLUMNS, table).stream().findFirst();
         return TableSnapshot.of(
                 name,
                 info.get(),
                 databaseEngine,
                 blockSettings(info.get().engineFull()),
                 columns,
-                Set.of(parts.getStringArray("legacy")),
-                Set.of(parts.getStringArray("missing")));
+                strings(parts, "legacy"),
+                strings(parts, "missing"));
     }
 
     @Override
@@ -89,6 +92,11 @@ public final class ClickHouseMetadata implements MetadataSource {
                 Pattern.compile("\\b" + Pattern.quote(name) + "\\s*=\\s*'?([^,']*)'?")
                         .matcher(settings.group(1));
         return value.find() ? Optional.of(value.group(1).trim()) : Optional.empty();
+    }
+
+    private static Set<String> strings(Optional<GenericRecord> row, String column) {
+        return row.map(r -> new HashSet<>(Arrays.asList(r.getStringArray(column))))
+                .orElseGet(HashSet::new);
     }
 
     private <T> List<T> rows(

@@ -58,6 +58,7 @@ Run on every read (`ResultTypes`, `ReadResultRules`).
 | Id | Checks | Raises |
 |---|---|---|
 | `result.columns-as-at-task-start` | the result's columns are, by position, the names and types the task started with | `IneligibleTableException` (`SETTINGS`) |
+| `row.part-name` | the part name the server returned for a row or marker is a valid part name | `IdentityConflictException` (`IDENTITY`) |
 | `row.in-partition` | the row is in the unit's partition | `IdentityConflictException` (`IDENTITY`) |
 | `row.inside-part-range` | the row's block is inside its part's block range | `IncompleteReadException` (`RANGE_CHECK`) |
 | `row.block-required` | the row's block is one the unit requires | `IdentityConflictException` (`IDENTITY`) |

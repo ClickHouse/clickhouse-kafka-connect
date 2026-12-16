@@ -21,6 +21,16 @@ import java.util.function.Supplier;
  */
 public final class ClickHouseConnection implements AutoCloseable {
 
+    // Appended to every read, so a user profile can't shorten a result: LIMIT or an overflow mode
+    // of "break" would silently drop rows (parts, columns, unit rows), so limits must throw.
+    // Written into the SQL, so every query path carries them. All exist on 25.8, the minimum.
+    static final String COMPLETE_RESULTS =
+            " SETTINGS limit = 0, offset = 0, result_overflow_mode = 'throw',"
+                    + " read_overflow_mode = 'throw', read_overflow_mode_leaf = 'throw',"
+                    + " timeout_overflow_mode = 'throw', timeout_overflow_mode_leaf = 'throw',"
+                    + " additional_table_filters = {}, additional_result_filter = '',"
+                    + " enable_parallel_replicas = 0, max_parallel_replicas = 1";
+
     private final Client client;
 
     private ClickHouseConnection(Client client) {
@@ -46,7 +56,7 @@ public final class ClickHouseConnection implements AutoCloseable {
 
     /** Runs a small read and returns all its rows. */
     public List<GenericRecord> query(String sql, Map<String, Object> params) {
-        return client.queryAll(sql + ReadSql.COMPLETE_RESULTS, params);
+        return client.queryAll(sql + COMPLETE_RESULTS, params);
     }
 
     /** Runs a statement that returns no rows, e.g. DDL in tests. */
@@ -73,8 +83,7 @@ public final class ClickHouseConnection implements AutoCloseable {
                         .setFormat(ClickHouseFormat.RowBinaryWithNamesAndTypes)
                         .waitEndOfQuery(true);
         serverSettings.forEach(settings::serverSetting);
-        QueryResponse response =
-                client.query(sql + ReadSql.COMPLETE_RESULTS, params, settings).join();
+        QueryResponse response = client.query(sql + COMPLETE_RESULTS, params, settings).join();
         return closing(response, () -> handler.apply(client.newBinaryFormatReader(response)));
     }
 

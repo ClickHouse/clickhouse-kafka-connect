@@ -4,7 +4,8 @@ import java.util.Optional;
 
 /**
  * One named check. Its id is stable: it appears in the rules page, in logs and in tests. The stage
- * list a rule belongs to decides which stop a failed check raises.
+ * a rule belongs to decides which stop a failed check raises; row rules, called per row, use their
+ * own allocation-free shape ({@code ReadResultRules.RowRule}).
  *
  * @param <T> what the rule checks
  */

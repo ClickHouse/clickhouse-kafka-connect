@@ -25,14 +25,14 @@ final class MetadataSql {
 
     /**
      * Legacy parts (level > 0, without both block columns) and the columns some part doesn't store,
-     * in one query, so a merge can't change the parts between two reads.
+     * in one query, so a merge can't change the parts between two reads. Each part's columns are
+     * counted once (sumMap), so the cost is linear in parts × columns.
      */
     static final String PARTS_COLUMNS =
-            "SELECT legacy, arrayFilter(c -> countEqual(all_columns, c) < parts,"
-                    + " arrayDistinct(all_columns)) AS missing"
+            "SELECT legacy, arrayFilter((c, n) -> n < parts, counts.1, counts.2) AS missing"
                     + " FROM (SELECT groupArrayIf(part_name, level > 0 AND block_columns < 2)"
-                    + " AS legacy, arrayFlatten(groupArray(part_columns)) AS all_columns,"
-                    + " count() AS parts"
+                    + " AS legacy, sumMap(part_columns, arrayResize([toUInt64(1)],"
+                    + " length(part_columns), toUInt64(1))) AS counts, count() AS parts"
                     + " FROM (SELECT name AS part_name, any(level) AS level,"
                     + " countIf(column IN ('_block_number', '_block_offset')) AS block_columns,"
                     + " groupArray(column) AS part_columns FROM system.parts_columns"

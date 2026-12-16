@@ -69,7 +69,7 @@ public final class ClickHouseUnitSource implements UnitSource {
                     Positions at = new Positions(reader.getSchema(), columns);
                     while (reader.hasNext()) {
                         reader.next();
-                        String part = reader.getString(at.part);
+                        String part = reader.readValue(at.part);
                         if (reader.getLong(at.isData) == 0) {
                             presentParts.add(part);
                         } else {
@@ -88,7 +88,7 @@ public final class ClickHouseUnitSource implements UnitSource {
         }
         RowId id =
                 RowId.of(
-                        reader.getString(at.partition),
+                        reader.readValue(at.partition),
                         reader.getLong(at.block),
                         reader.getLong(at.offset));
         return new ReadRow(id, part, values);

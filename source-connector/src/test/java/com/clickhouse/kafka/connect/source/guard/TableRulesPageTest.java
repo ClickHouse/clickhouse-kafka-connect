@@ -14,7 +14,7 @@ class TableRulesPageTest {
 
     @Test
     void tableRulesArePublished() {
-        List<String> ids = new ArrayList<>(List.of("table.exists"));
+        List<String> ids = new ArrayList<>(List.of(TableRules.EXISTS_ID));
         ids.addAll(TableRules.TABLE.stream().map(Rule::id).collect(Collectors.toList()));
         assertEquals(ids, RulesPage.ids("Table"));
     }
