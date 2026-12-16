@@ -141,12 +141,14 @@ public final class SourceMetrics implements TaskEvents, AutoCloseable {
     /** Unregisters this task's beans; a newer copy of the task keeps its own. */
     @Override
     public void close() {
-        for (ObjectName name : registered) {
-            if (OWNERS.remove(name, this)) {
-                try {
-                    SERVER.unregisterMBean(name);
-                } catch (JMException e) {
-                    LOG.warn("unregistering MBean {} failed", name, e);
+        synchronized (OWNERS) {
+            for (ObjectName name : registered) {
+                if (OWNERS.remove(name, this)) {
+                    try {
+                        SERVER.unregisterMBean(name);
+                    } catch (JMException e) {
+                        LOG.warn("unregistering MBean {} failed", name, e);
+                    }
                 }
             }
         }
@@ -212,15 +214,19 @@ public final class SourceMetrics implements TaskEvents, AutoCloseable {
         }
     }
 
-    // a newer copy of the task replaces the bean of an older one still registered
+    // A newer copy of the task replaces the bean of an older one still registered. One lock for
+    // every copy (registration is rare), and ownership only once registered, so two copies
+    // starting together can't leave a bean that neither of them unregisters.
     private void register(ObjectName name, MetricBean bean) {
         try {
-            OWNERS.put(name, this);
-            if (SERVER.isRegistered(name)) {
-                SERVER.unregisterMBean(name);
+            synchronized (OWNERS) {
+                if (SERVER.isRegistered(name)) {
+                    SERVER.unregisterMBean(name);
+                }
+                SERVER.registerMBean(bean, name);
+                OWNERS.put(name, this);
+                registered.add(name);
             }
-            SERVER.registerMBean(bean, name);
-            registered.add(name);
         } catch (JMException e) {
             LOG.warn("registering MBean {} failed", name, e);
         }

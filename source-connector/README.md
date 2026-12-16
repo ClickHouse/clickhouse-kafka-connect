@@ -25,7 +25,7 @@ events, and rows already sent aren't sent again when they change.
 Build the plugin archive and unzip it into a directory on the workers' `plugin.path`:
 
 ```sh
-./gradlew :source-connector:createConfluentArchive
+./gradlew :source-connector:createSourceConfluentArchive
 # source-connector/build/confluent/clickhouse-kafka-connect-source-<version>.zip
 ```
 
