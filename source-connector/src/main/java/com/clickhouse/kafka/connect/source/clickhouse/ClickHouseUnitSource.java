@@ -8,6 +8,7 @@ import com.clickhouse.kafka.connect.source.model.ReadResult;
 import com.clickhouse.kafka.connect.source.model.ReadRow;
 import com.clickhouse.kafka.connect.source.model.ReadShape;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
+import com.clickhouse.kafka.connect.source.model.ReaderColumns;
 import com.clickhouse.kafka.connect.source.model.RowId;
 import com.clickhouse.kafka.connect.source.model.TableInfo;
 import com.clickhouse.kafka.connect.source.model.UnitSource;
@@ -66,8 +67,8 @@ public final class ClickHouseUnitSource implements UnitSource {
                     query.requireTypesAsAtTaskStart(reader.getSchema().getColumns());
                     while (reader.hasNext()) {
                         reader.next();
-                        String part = reader.readValue("__part");
-                        if (number(reader, "__s") == 0) {
+                        String part = reader.readValue(ReaderColumns.PART);
+                        if (number(reader, ReaderColumns.IS_DATA) == 0) {
                             presentParts.add(part);
                         } else {
                             rows.add(row(reader, part));
@@ -83,7 +84,11 @@ public final class ClickHouseUnitSource implements UnitSource {
         for (String column : columns) {
             values.add(plain(reader.readValue(column)));
         }
-        RowId id = RowId.of(reader.readValue("__p"), number(reader, "__b"), number(reader, "__o"));
+        RowId id =
+                RowId.of(
+                        reader.readValue(ReaderColumns.PARTITION),
+                        number(reader, ReaderColumns.BLOCK),
+                        number(reader, ReaderColumns.OFFSET));
         return new ReadRow(id, part, values);
     }
 

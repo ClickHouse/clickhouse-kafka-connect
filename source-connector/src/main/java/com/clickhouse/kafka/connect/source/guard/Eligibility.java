@@ -3,6 +3,7 @@ package com.clickhouse.kafka.connect.source.guard;
 import com.clickhouse.kafka.connect.source.error.IneligibleTableException;
 import com.clickhouse.kafka.connect.source.model.Column;
 import com.clickhouse.kafka.connect.source.model.MetadataSource;
+import com.clickhouse.kafka.connect.source.model.ReaderColumns;
 import com.clickhouse.kafka.connect.source.model.TableInfo;
 import com.clickhouse.kafka.connect.source.record.TypeMapping;
 import java.util.ArrayList;
@@ -16,20 +17,6 @@ import java.util.regex.Pattern;
  * to fix it; the connector refuses to start while any is left.
  */
 public final class Eligibility {
-
-    // The reader's own result columns and the virtual columns it reads by name.
-    private static final Set<String> RESERVED =
-            Set.of(
-                    "__p",
-                    "__b",
-                    "__o",
-                    "__part",
-                    "__s",
-                    "__parts",
-                    "_part",
-                    "_partition_id",
-                    "_block_number",
-                    "_block_offset");
 
     private static final Set<String> ENGINES =
             Set.of("MergeTree", "ReplicatedMergeTree", "SharedMergeTree");
@@ -119,7 +106,7 @@ public final class Eligibility {
 
     private static Optional<String> columnProblem(
             String table, Column column, Set<String> notStoredEverywhere) {
-        if (RESERVED.contains(column.name())) {
+        if (ReaderColumns.RESERVED.contains(column.name())) {
             return Optional.of(
                     "column "
                             + column.name()

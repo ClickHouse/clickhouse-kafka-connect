@@ -63,33 +63,33 @@ final class UnitQuery {
 
     Statement statement(ReadUnit unit) {
         Map<String, Object> params = new HashMap<>();
-        params.put("db", database);
-        params.put("table", table);
-        params.put("p", unit.partition());
-        StringBuilder sql = new StringBuilder("SELECT ");
+        params.put(ReadSql.DATABASE, database);
+        params.put(ReadSql.TABLE, table);
+        params.put(ReadSql.PARTITION_ID, unit.partition());
+        StringBuilder sql = new StringBuilder(ReadSql.SELECT);
         for (Column column : columns) {
-            sql.append(checked(column)).append(", ");
+            sql.append(checked(column)).append(ReadSql.SEPARATOR);
         }
-        sql.append("toString(_partition_id) AS __p, toUInt64(_block_number) AS __b,")
-                .append(" toUInt64(_block_offset) AS __o, toString(_part) AS __part,")
-                .append(" toUInt8(1) AS __s FROM {db:Identifier}.{table:Identifier}")
-                .append(" WHERE _partition_id = {p:String}");
+        sql.append(ReadSql.DATA_READER_COLUMNS)
+                .append(ReadSql.FROM_TABLE)
+                .append(ReadSql.IN_PARTITION);
         if (unit.kind() == ReadUnit.Kind.FRESH_PART) {
-            params.put("part", unit.part().orElseThrow());
-            sql.append(" AND _part = {part:String}");
+            params.put(ReadSql.PART_NAME, unit.part().orElseThrow());
+            sql.append(ReadSql.IN_PART);
             // the marker proves the part is there even if every row was deleted
-            sql.append(" UNION ALL ")
-                    .append(markerRows(params, " AND __parts.name = {part:String}"));
+            sql.append(ReadSql.UNION_ALL).append(markerRows(params, ReadSql.MARKER_OF_PART));
             return new Statement(sql.toString(), params);
         }
-        sql.append(" AND ").append(blockPredicate(unit.requiredBlocks()));
+        sql.append(ReadSql.AND).append(blockPredicate(unit.requiredBlocks()));
         List<String> key = trustedKey(unit);
         String range = keyPredicate(parenthesized(key), unit.range());
         if (!range.isEmpty()) {
-            sql.append(" AND ").append(range);
+            sql.append(ReadSql.AND).append(range);
         }
-        unit.extraPredicate().ifPresent(p -> sql.append(" AND (").append(edge(p, key)).append(')'));
-        sql.append(" UNION ALL ").append(markerRows(params, ""));
+        unit.extraPredicate()
+                .ifPresent(
+                        p -> sql.append(ReadSql.AND).append('(').append(edge(p, key)).append(')'));
+        sql.append(ReadSql.UNION_ALL).append(markerRows(params, ""));
         return new Statement(sql.toString(), params);
     }
 
@@ -173,17 +173,13 @@ final class UnitQuery {
 
     // A Map is read as its entries: client-v2 would collapse duplicate keys into one.
     private static String selected(Column column, String value) {
-        String read = isMap(column) ? entries(value) : value;
-        return read.equals(quote(column.name())) ? read : read + " AS " + quote(column.name());
+        String read = isMap(column) ? ReadSql.mapEntries(value) : value;
+        return read.equals(quote(column.name())) ? read : ReadSql.as(read, quote(column.name()));
     }
 
     private static boolean isMap(Column column) {
         return ClickHouseColumn.of(column.name(), column.type()).getDataType()
                 == ClickHouseDataType.Map;
-    }
-
-    private static String entries(String value) {
-        return "arrayZip(mapKeys(" + value + "), mapValues(" + value + "))";
     }
 
     // client-v2 decodes text as UTF-8 and silently replaces bytes that aren't, so a column holding
@@ -194,18 +190,10 @@ final class UnitQuery {
         if (!holdsText(ClickHouseColumn.of(column.name(), column.type()))) {
             return selected(column, name);
         }
-        String read = isMap(column) ? entries(name) : name;
-        // the CAST drops LowCardinality, which throwIf misreads as true
-        return "if(throwIf(CAST(NOT ifNull(isValidUTF8(toString("
-                + name
-                + ")), 1) AS UInt8), '"
-                + literal("column " + column.name() + " holds a value that is not valid UTF-8")
-                + "') = 0, "
-                + read
-                + ", "
-                + read
-                + ") AS "
-                + name;
+        String read = isMap(column) ? ReadSql.mapEntries(name) : name;
+        String message =
+                literal("column " + column.name() + " holds a value that is not valid UTF-8");
+        return ReadSql.as(ReadSql.validUtf8(name, read, message), name);
     }
 
     private static boolean holdsText(ClickHouseColumn type) {
@@ -221,23 +209,16 @@ final class UnitQuery {
     }
 
     private String markerRows(Map<String, Object> params, String partFilter) {
-        StringBuilder sql = new StringBuilder("SELECT ");
+        StringBuilder sql = new StringBuilder(ReadSql.SELECT);
         for (int i = 0; i < columns.size(); i++) {
-            params.put("t" + i, columns.get(i).type());
-            sql.append(selected(columns.get(i), "defaultValueOfTypeName({t" + i + ":String})"))
-                    .append(", ");
+            params.put(ReadSql.typeParameter(i), columns.get(i).type());
+            sql.append(selected(columns.get(i), ReadSql.defaultOfType(i)))
+                    .append(ReadSql.SEPARATOR);
         }
-        // qualified, so a table column called name, active, … can't shadow the part's own
-        return sql.append("__parts.partition_id, toUInt64(0), toUInt64(0), __parts.name,")
-                .append(" toUInt8(0) FROM system.parts AS __parts")
-                .append(" WHERE __parts.database = {db:String} AND __parts.table = {table:String}")
-                .append(" AND __parts.partition_id = {p:String}")
+        return sql.append(ReadSql.MARKER_READER_COLUMNS)
+                .append(ReadSql.FROM_PARTS)
                 .append(partFilter)
-                .append(" AND __parts.modification_time < now() - ")
-                .append(SETTLE_SECONDS)
-                .append(" AND (__parts.active OR __parts.remove_time >= now() - ")
-                .append(SETTLE_SECONDS)
-                .append(')')
+                .append(ReadSql.presentAtQueryStart(SETTLE_SECONDS))
                 .toString();
     }
 
@@ -270,10 +251,10 @@ final class UnitQuery {
         for (long[] range : blocks.ranges()) {
             ranges.add(
                     range[0] == range[1]
-                            ? "_block_number = " + range[0]
-                            : "_block_number BETWEEN " + range[0] + " AND " + range[1]);
+                            ? ReadSql.block(range[0])
+                            : ReadSql.blocks(range[0], range[1]));
         }
-        return ranges.isEmpty() ? "0" : "(" + String.join(" OR ", ranges) + ")";
+        return ranges.isEmpty() ? ReadSql.NO_BLOCKS : "(" + String.join(" OR ", ranges) + ")";
     }
 
     private static String edge(String predicate, List<String> keyColumns) {
