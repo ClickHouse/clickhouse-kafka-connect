@@ -36,7 +36,7 @@ public final class StoredPlan {
     /**
      * @throws IllegalArgumentException if the JSON isn't a valid plan
      */
-    static StoredPlan parse(String json) {
+    public static StoredPlan parse(String json) {
         return new StoredPlan(PlanJson.read(json), json);
     }
 
@@ -48,7 +48,8 @@ public final class StoredPlan {
         return hash;
     }
 
-    String json() {
+    /** The canonical JSON, exactly as stored and hashed. */
+    public String json() {
         return json;
     }
 

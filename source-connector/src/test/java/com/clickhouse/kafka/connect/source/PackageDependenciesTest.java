@@ -43,6 +43,7 @@ class PackageDependenciesTest {
                             "connect",
                             Set.of(
                                     "validation",
+                                    "plan",
                                     "clickhouse",
                                     "convert",
                                     "config",

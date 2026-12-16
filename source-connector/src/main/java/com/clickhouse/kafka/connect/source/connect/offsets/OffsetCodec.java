@@ -3,6 +3,7 @@ package com.clickhouse.kafka.connect.source.connect.offsets;
 import com.clickhouse.kafka.connect.source.error.IdentityConflictException;
 import com.clickhouse.kafka.connect.source.error.PartialCommitException;
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
+import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.SliceProgress;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.model.StartSet;
@@ -167,6 +168,13 @@ public final class OffsetCodec {
     }
 
     /** The value's size once Connect writes it: UTF-8 JSON, with strings escaped. */
+    /** The size a plan's entry would have, before {@link StoredPlan#of} refuses it. */
+    public static long planEntryBytes(Plan plan) {
+        Map<String, Object> value = value(DONE);
+        value.put("pp", PlanJson.write(plan));
+        return serializedBytes(value);
+    }
+
     public static long serializedBytes(Map<String, ?> value) {
         return PlanJson.utf8Length(value);
     }
