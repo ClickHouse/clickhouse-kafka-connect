@@ -3,7 +3,7 @@ package com.clickhouse.kafka.connect.source.task.unit;
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
-import java.util.ArrayList;
+import com.clickhouse.kafka.connect.source.model.Slots;
 import java.util.List;
 import java.util.Optional;
 
@@ -38,10 +38,14 @@ final class SlotScanner {
             if (w.fresh() != fresh) {
                 continue;
             }
+            // in position space: the delivered history is never expanded into blocks
             IntervalSet left =
-                    w.blocks().minus(sources.book.progress(w.partition(), w.slot()).blocks());
+                    Slots.toPositions(w.slot(), w.blocks())
+                            .minus(sources.book.progress(w.partition(), w.slot()).positions());
             if (!left.isEmpty()) {
-                return Optional.of(new SlotWork(w.partSource(), w.slot(), capped(left)));
+                return Optional.of(
+                        new SlotWork(
+                                w.partSource(), w.slot(), capped(Slots.toBlocks(w.slot(), left))));
             }
         }
         return Optional.empty();
@@ -73,11 +77,7 @@ final class SlotScanner {
         if (ranges.size() <= ReadUnit.MAX_CLOSED_SET_RANGES) {
             return blocks;
         }
-        List<long[]> first = new ArrayList<>(ranges.subList(0, ReadUnit.MAX_CLOSED_SET_RANGES));
-        IntervalSet capped = IntervalSet.empty();
-        for (long[] r : first) {
-            capped = capped.union(IntervalSet.range(r[0], r[1]));
-        }
-        return capped;
+        long lastKept = ranges.get(ReadUnit.MAX_CLOSED_SET_RANGES - 1)[1];
+        return blocks.intersect(IntervalSet.range(ranges.get(0)[0], lastKept));
     }
 }
