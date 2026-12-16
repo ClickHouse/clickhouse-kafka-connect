@@ -15,26 +15,35 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
-/** Packages depend only downwards; the connector and task at the top may use everything. */
+/**
+ * Packages depend only downwards; the connector and task at the root may use everything. A package
+ * is named by its path under the root ({@code connect.offsets}); a rule for a package also covers
+ * its subpackages unless they have their own.
+ */
 class PackageDependenciesTest {
 
     private static final String ROOT = "com.clickhouse.kafka.connect.source";
     private static final Pattern IMPORT =
             Pattern.compile(
-                    "^import (?:static )?" + Pattern.quote(ROOT) + "\\.(\\w+)\\.",
+                    "^import (?:static )?" + Pattern.quote(ROOT) + "\\.([\\w.]+?)\\.[A-Z]",
                     Pattern.MULTILINE);
 
+    // what each package may import, besides itself and its own subpackages
     private static final Map<String, Set<String>> ALLOWED =
-            Map.of(
-                    "error", Set.of(),
-                    "util", Set.of(),
-                    "model", Set.of("error"),
-                    "config", Set.of(),
-                    "plan", Set.of("model", "error"),
-                    "offsets", Set.of("model", "error"),
-                    "clickhouse", Set.of("config", "model", "error", "util"),
-                    "guard", Set.of("model", "config", "error", "record"),
-                    "record", Set.of("model", "config", "error"));
+            Map.ofEntries(
+                    Map.entry("error", Set.of()),
+                    Map.entry("util", Set.of()),
+                    Map.entry("config", Set.of()),
+                    Map.entry("model", Set.of("error")),
+                    Map.entry("plan", Set.of("model", "error")),
+                    Map.entry("convert", Set.of("model", "config", "error")),
+                    Map.entry("clickhouse", Set.of("config", "model", "error", "util")),
+                    Map.entry("connect.offsets", Set.of("model", "error")),
+                    Map.entry("connect.record", Set.of("model", "config", "error", "convert")),
+                    Map.entry("validation.rules.config", Set.of("config", "error")),
+                    Map.entry(
+                            "validation.rules.table",
+                            Set.of("model", "config", "error", "convert")));
 
     @Test
     void packagesDependOnlyDownwards() throws IOException {
@@ -48,8 +57,8 @@ class PackageDependenciesTest {
                 if (relative.getNameCount() == 1) {
                     continue; // the connector and task
                 }
-                String pkg = relative.getName(0).toString();
-                Set<String> allowed = ALLOWED.get(pkg);
+                String pkg = relative.getParent().toString().replace('/', '.');
+                Set<String> allowed = rule(pkg);
                 if (allowed == null) {
                     violations.add(pkg + " is a new package: add its rule here");
                     continue;
@@ -57,12 +66,28 @@ class PackageDependenciesTest {
                 Matcher m = IMPORT.matcher(Files.readString(file));
                 while (m.find()) {
                     String target = m.group(1);
-                    if (!target.equals(pkg) && !allowed.contains(target)) {
+                    boolean own = target.equals(pkg) || target.startsWith(pkg + ".");
+                    if (!own
+                            && allowed.stream()
+                                    .noneMatch(
+                                            a -> target.equals(a) || target.startsWith(a + "."))) {
                         violations.add(relative + " imports " + target);
                     }
                 }
             }
         }
         assertEquals(List.of(), violations);
+    }
+
+    // the rule of the package, or of its nearest parent that has one
+    private static Set<String> rule(String pkg) {
+        for (String p = pkg;
+                !p.isEmpty();
+                p = p.contains(".") ? p.substring(0, p.lastIndexOf('.')) : "") {
+            if (ALLOWED.containsKey(p)) {
+                return ALLOWED.get(p);
+            }
+        }
+        return null;
     }
 }

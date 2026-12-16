@@ -1,7 +1,7 @@
 package com.clickhouse.kafka.connect.source;
 
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
-import com.clickhouse.kafka.connect.source.guard.ExactlyOnceSettings;
+import com.clickhouse.kafka.connect.source.validation.rules.config.ExactlyOnceSettings;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
