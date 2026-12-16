@@ -15,6 +15,8 @@ import com.clickhouse.kafka.connect.source.model.ReadResult;
 import com.clickhouse.kafka.connect.source.model.ReadRow;
 import com.clickhouse.kafka.connect.source.model.ReadShape;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
+import com.clickhouse.kafka.connect.source.validation.Validated;
+import com.clickhouse.kafka.connect.source.validation.Validators;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -54,7 +56,8 @@ class ClickHouseUnitSourceIT {
                 connection,
                 config,
                 ReadShape.of(metadata.snapshot().columns()),
-                metadata.snapshot().table().orElseThrow());
+                metadata.snapshot().table().orElseThrow(),
+                Validated.reads(Validators.builtIn()));
     }
 
     private List<Part> parts(String table) {
@@ -246,7 +249,8 @@ class ClickHouseUnitSourceIT {
                             new ClickHouseMetadata(connection, config)
                                     .snapshot()
                                     .table()
-                                    .orElseThrow());
+                                    .orElseThrow(),
+                            Validated.reads(Validators.builtIn()));
             ReadUnit tile = ReadUnit.tile("all", closed, List.of("id"), KeyRange.all(), null);
             try {
                 ReadResult result = source.read(tile);
@@ -282,7 +286,8 @@ class ClickHouseUnitSourceIT {
                             new ClickHouseMetadata(connection, config)
                                     .snapshot()
                                     .table()
-                                    .orElseThrow());
+                                    .orElseThrow(),
+                            Validated.reads(Validators.builtIn()));
             ReadResult result =
                     source.read(ReadUnit.tile("all", closed, List.of("id"), KeyRange.all(), null));
             assertTrue(result.isComplete());
@@ -309,7 +314,7 @@ class ClickHouseUnitSourceIT {
     @Test
     void closedSetsUpToTheRangeCapAreRead() throws InterruptedException {
         orders();
-        long[] blocks = new long[PlanInputRules.MAX_CLOSED_SET_RANGES - 2];
+        long[] blocks = new long[ReadUnit.MAX_CLOSED_SET_RANGES - 2];
         for (int i = 0; i < blocks.length; i++) {
             blocks[i] = 2L * i + 101; // past the table's own blocks
         }
@@ -448,7 +453,8 @@ class ClickHouseUnitSourceIT {
                             new ClickHouseMetadata(connection, config)
                                     .snapshot()
                                     .table()
-                                    .orElseThrow());
+                                    .orElseThrow(),
+                            Validated.reads(Validators.builtIn()));
             ReadUnit tile =
                     ReadUnit.tile("all", closedSet("big"), List.of("id"), KeyRange.all(), null);
             // wait_end_of_query: the server finishes the query before it sends the result, so

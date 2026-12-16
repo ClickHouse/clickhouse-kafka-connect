@@ -27,8 +27,8 @@ class UnitQueryTest {
                     new Column("label", "String", "ALIAS", "'x'", false),
                     new Column("note", "String", "DEFAULT", "''", false));
 
-    private static final UnitQuery QUERY =
-            UnitQuery.of("shop", "orders", ReadShape.of(COLUMNS), List.of("tenant", "ts"));
+    private static final CheckedQuery QUERY =
+            CheckedQuery.of("shop", "orders", ReadShape.of(COLUMNS), List.of("tenant", "ts"));
 
     private static ReadUnit tile(KeyRange range) {
         return ReadUnit.tile(
@@ -373,7 +373,7 @@ class UnitQueryTest {
 
     @Test
     void closedSetsOverTheRangeCapAreRefused() {
-        long[] blocks = new long[PlanInputRules.MAX_CLOSED_SET_RANGES + 1];
+        long[] blocks = new long[ReadUnit.MAX_CLOSED_SET_RANGES + 1];
         for (int i = 0; i < blocks.length; i++) {
             blocks[i] = 2L * i;
         }

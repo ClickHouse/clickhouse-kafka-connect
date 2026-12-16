@@ -1,5 +1,6 @@
 package com.clickhouse.kafka.connect.source.model;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 
@@ -12,6 +13,18 @@ public final class ReadResult {
     public ReadResult(List<ReadRow> rows, IntervalSet missing) {
         this.rows = List.copyOf(rows);
         this.missing = Objects.requireNonNull(missing);
+    }
+
+    /**
+     * The rows of a read of {@code unit}, missing the required blocks none of {@code parts} holds.
+     * A part counts once, whether it sent a marker, rows, or both.
+     */
+    public static ReadResult of(ReadUnit unit, List<ReadRow> rows, Collection<PartName> parts) {
+        IntervalSet covered = IntervalSet.empty();
+        for (PartName part : parts) {
+            covered = covered.union(part.blocks());
+        }
+        return new ReadResult(rows, unit.requiredBlocks().minus(covered));
     }
 
     public List<ReadRow> rows() {

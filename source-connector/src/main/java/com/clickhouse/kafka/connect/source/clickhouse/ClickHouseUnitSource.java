@@ -4,24 +4,25 @@ import com.clickhouse.client.api.data_formats.ClickHouseBinaryFormatReader;
 import com.clickhouse.client.api.data_formats.internal.BinaryStreamReader;
 import com.clickhouse.client.api.metadata.TableSchema;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
-import com.clickhouse.kafka.connect.source.model.ReadChecks;
+import com.clickhouse.kafka.connect.source.model.PartName;
+import com.clickhouse.kafka.connect.source.model.ReadGuard;
 import com.clickhouse.kafka.connect.source.model.ReadResult;
 import com.clickhouse.kafka.connect.source.model.ReadRow;
 import com.clickhouse.kafka.connect.source.model.ReadShape;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
 import com.clickhouse.kafka.connect.source.model.ReaderColumns;
+import com.clickhouse.kafka.connect.source.model.RowCheck;
 import com.clickhouse.kafka.connect.source.model.RowId;
 import com.clickhouse.kafka.connect.source.model.TableInfo;
 import com.clickhouse.kafka.connect.source.model.UnitSource;
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
- * Reads units from ClickHouse. Rows are collected until the stream ends cleanly; only then are they
- * checked and returned, so a read cut off halfway is never used.
+ * Reads units from ClickHouse. Each row is checked as it streams in; rows are returned only when
+ * the stream ends cleanly, so a read cut off halfway is never used.
  */
 public final class ClickHouseUnitSource implements UnitSource {
 
@@ -32,53 +33,71 @@ public final class ClickHouseUnitSource implements UnitSource {
     private final UnitQuery query;
     private final List<String> columns;
     private final Map<String, String> serverSettings;
+    private final ReadGuard guard;
 
     private ClickHouseUnitSource(
-            ClickHouseConnection connection, UnitQuery query, Map<String, String> serverSettings) {
+            ClickHouseConnection connection,
+            UnitQuery query,
+            Map<String, String> serverSettings,
+            ReadGuard guard) {
         this.connection = connection;
         this.query = query;
         this.columns = query.columnNames();
         this.serverSettings = serverSettings;
+        this.guard = guard;
     }
 
-    /** Reads units of the configured table, returning the columns of {@code shape}. */
+    /**
+     * Reads units of the configured table, returning the columns of {@code shape}. A unit's plan
+     * values must have passed the query-input rules; {@code guard} checks each result as it
+     * streams.
+     */
     public static ClickHouseUnitSource open(
             ClickHouseConnection connection,
             SourceConfig config,
             ReadShape shape,
-            TableInfo table) {
+            TableInfo table,
+            ReadGuard guard) {
         UnitQuery query =
                 UnitQuery.of(
                         config.database(), config.table(), shape, table.sortingKeyExpressions());
         Map<String, String> settings =
                 knowsSetting(connection, SHARED_SNAPSHOT) ? Map.of(SHARED_SNAPSHOT, "1") : Map.of();
-        return new ClickHouseUnitSource(connection, query, settings);
+        return new ClickHouseUnitSource(connection, query, settings, guard);
     }
 
     @Override
     public ReadResult read(ReadUnit unit) {
         UnitQuery.Statement statement = query.statement(unit);
         List<ReadRow> rows = new ArrayList<>();
-        Set<String> presentParts = new HashSet<>();
+        // the parts the answering server had when the query started, from markers and rows
+        Map<String, PartName> parts = new HashMap<>();
+        RowCheck check = new RowCheck(unit);
         connection.stream(
                 statement.sql(),
                 statement.params(),
                 serverSettings,
                 reader -> {
-                    query.requireTypesAsAtTaskStart(reader.getSchema().getColumns());
+                    guard.header(query.header(reader.getSchema().getColumns()));
                     Positions at = new Positions(reader.getSchema(), columns);
                     while (reader.hasNext()) {
                         reader.next();
-                        String part = reader.readValue(at.part);
-                        if (reader.getLong(at.isData) == 0) {
-                            presentParts.add(part);
-                        } else {
-                            rows.add(row(reader, at, part));
+                        String name = reader.readValue(at.part);
+                        PartName part = parts.computeIfAbsent(name, this::part);
+                        if (reader.getLong(at.isData) != 0) {
+                            ReadRow row = row(reader, at, name);
+                            guard.row(check.at(row, part));
+                            rows.add(row);
                         }
                     }
                     return null;
                 });
-        return ReadChecks.check(unit, rows, presentParts);
+        return ReadResult.of(unit, rows, parts.values());
+    }
+
+    private PartName part(String name) {
+        guard.part(name);
+        return PartName.parse(name);
     }
 
     private ReadRow row(ClickHouseBinaryFormatReader reader, Positions at, String part) {

@@ -16,6 +16,8 @@ import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.ReadRow;
 import com.clickhouse.kafka.connect.source.model.ReadShape;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
+import com.clickhouse.kafka.connect.source.validation.Validated;
+import com.clickhouse.kafka.connect.source.validation.Validators;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.LocalDate;
@@ -75,7 +77,8 @@ class RecordsIT {
                                 connection,
                                 config,
                                 shape,
-                                metadata.snapshot().table().orElseThrow())
+                                metadata.snapshot().table().orElseThrow(),
+                                Validated.reads(Validators.builtIn()))
                         .read(ReadUnit.tile("all", blocks, List.of("id"), KeyRange.all(), null))
                         .rows();
         RecordBuilder builder = new RecordBuilder(config, shape);

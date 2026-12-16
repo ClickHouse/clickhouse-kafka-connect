@@ -3,23 +3,9 @@ package com.clickhouse.kafka.connect.source.model;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.util.List;
-import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
-class ReadResultRulesTest {
-
-    @Test
-    void rowRulesRunInOrderWithStableIds() {
-        assertEquals(
-                List.of(
-                        "row.in-partition",
-                        "row.inside-part-range",
-                        "row.block-required",
-                        "row.unique"),
-                ReadResultRules.ROW.stream()
-                        .map(ReadResultRules.RowRule::id)
-                        .collect(Collectors.toList()));
-    }
+class ReadUnitKindsTest {
 
     @Test
     void everyReadUnitKindHasADescription() {

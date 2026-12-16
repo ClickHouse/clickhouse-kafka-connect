@@ -10,6 +10,12 @@ import java.util.Optional;
  */
 public final class ReadUnit {
 
+    /**
+     * The most block ranges a closed set may have: more make the query too large to parse and slow
+     * to filter. The planner stays below.
+     */
+    public static final int MAX_CLOSED_SET_RANGES = 1_000;
+
     public enum Kind {
         TILE,
         FRESH_PART

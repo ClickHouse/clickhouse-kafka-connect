@@ -1,0 +1,85 @@
+package com.clickhouse.kafka.connect.source.validation;
+
+import com.clickhouse.kafka.connect.source.error.Stops;
+import com.clickhouse.kafka.connect.source.validation.rule.Severity;
+import com.clickhouse.kafka.connect.source.validation.rule.ValidationReport;
+import com.clickhouse.kafka.connect.source.validation.rule.Violation;
+import java.util.List;
+import java.util.Optional;
+import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/** Turns violations into what they do: the only place a severity becomes an action. */
+public final class Enforcer {
+
+    private static final Logger LOG = LoggerFactory.getLogger(Enforcer.class);
+
+    private static final String FIX_SEPARATOR = "; ";
+
+    private static final Enforcer AT_START = new Enforcer(true);
+    private static final Enforcer RUNNING = new Enforcer(false);
+
+    private final boolean atStart;
+
+    private Enforcer(boolean atStart) {
+        this.atStart = atStart;
+    }
+
+    /** Refuses with every problem and its fix; warnings are logged. */
+    public static Enforcer atStart() {
+        return AT_START;
+    }
+
+    /** Stops at the first problem with its reason code; a retry goes back to the caller. */
+    public static Enforcer running() {
+        return RUNNING;
+    }
+
+    /**
+     * @return the violation to read again for, when it's a {@link Severity#RETRY} while running
+     * @throws com.clickhouse.kafka.connect.source.error.SourceConnectorException for a blocking
+     *     violation
+     */
+    public Optional<Violation> enforce(ValidationReport report) {
+        if (report.isClean()) {
+            return Optional.empty();
+        }
+        report.violations().stream().filter(v -> !v.severity().blocks()).forEach(Enforcer::warn);
+        List<Violation> blocking = report.blocking();
+        if (blocking.isEmpty()) {
+            return Optional.empty();
+        }
+        if (atStart) {
+            throw Stops.of(
+                    blocking.get(0).reason(),
+                    blocking.stream()
+                            .map(Violation::message)
+                            .collect(Collectors.joining(FIX_SEPARATOR)));
+        }
+        return enforce(blocking.get(0));
+    }
+
+    /** One violation, as {@link #enforce(ValidationReport)} would treat it. */
+    public Optional<Violation> enforce(Violation violation) {
+        switch (violation.severity()) {
+            case WARN:
+                warn(violation);
+                return Optional.empty();
+            case RETRY:
+                if (!atStart) {
+                    return Optional.of(violation);
+                }
+                throw Stops.of(violation.reason(), violation.message());
+            case REFUSE:
+            case STOP:
+                throw Stops.of(violation.reason(), violation.message());
+            default:
+                throw new IllegalStateException("no action for " + violation.severity());
+        }
+    }
+
+    private static void warn(Violation violation) {
+        LOG.warn("{}: {}", violation.ruleId(), violation.message());
+    }
+}

@@ -1,4 +1,4 @@
-package com.clickhouse.kafka.connect.source.model;
+package com.clickhouse.kafka.connect.source.validation;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -7,11 +7,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.clickhouse.kafka.connect.source.error.IdentityConflictException;
 import com.clickhouse.kafka.connect.source.error.IncompleteReadException;
+import com.clickhouse.kafka.connect.source.model.IntervalSet;
+import com.clickhouse.kafka.connect.source.model.KeyRange;
+import com.clickhouse.kafka.connect.source.model.ReadResult;
+import com.clickhouse.kafka.connect.source.model.ReadRow;
+import com.clickhouse.kafka.connect.source.model.ReadUnit;
+import com.clickhouse.kafka.connect.source.model.RowId;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
-class ReadChecksTest {
+class ValidatedReadsTest {
 
     private static final ReadUnit TILE =
             ReadUnit.tile(
@@ -24,7 +30,7 @@ class ReadChecksTest {
     @Test
     void coveredWhenEveryRequiredBlockIsInAPresentPart() {
         ReadResult result =
-                ReadChecks.check(
+                CheckedReads.check(
                         TILE,
                         List.of(row(3, 0, "202610_1_10_1")),
                         Set.of("202610_1_10_1", "202610_12_12_0"));
@@ -36,7 +42,7 @@ class ReadChecksTest {
     void partsThatReturnedRowsCountAsPresent() {
         // the part that answered was merged just before the read, so it isn't a marker yet
         ReadResult result =
-                ReadChecks.check(
+                CheckedReads.check(
                         TILE, List.of(row(12, 0, "202610_1_12_2")), Set.of("202610_1_10_1"));
         assertTrue(result.isComplete());
     }
@@ -45,10 +51,10 @@ class ReadChecksTest {
     void malformedPartNameIsAnIdentityConflict() {
         assertThrows(
                 IdentityConflictException.class,
-                () -> ReadChecks.check(TILE, List.of(row(3, 0, "not-a-part")), Set.of()));
+                () -> CheckedReads.check(TILE, List.of(row(3, 0, "not-a-part")), Set.of()));
         assertThrows(
                 IdentityConflictException.class,
-                () -> ReadChecks.check(TILE, List.of(), Set.of("202610_x_y_0")));
+                () -> CheckedReads.check(TILE, List.of(), Set.of("202610_x_y_0")));
     }
 
     @Test
@@ -57,15 +63,15 @@ class ReadChecksTest {
         for (int offset = 0; offset < 1_000; offset++) {
             rows.add(row(3, offset, "202610_1_10_1"));
         }
-        ReadResult many = ReadChecks.check(TILE, rows, Set.of());
-        ReadResult one = ReadChecks.check(TILE, List.of(row(3, 0, "202610_1_10_1")), Set.of());
+        ReadResult many = CheckedReads.check(TILE, rows, Set.of());
+        ReadResult one = CheckedReads.check(TILE, List.of(row(3, 0, "202610_1_10_1")), Set.of());
         assertEquals(one.missing(), many.missing());
         assertEquals(IntervalSet.of(12), many.missing());
     }
 
     @Test
     void missingBlocksAreReported() {
-        ReadResult result = ReadChecks.check(TILE, List.of(), Set.of("202610_1_5_1"));
+        ReadResult result = CheckedReads.check(TILE, List.of(), Set.of("202610_1_5_1"));
         assertFalse(result.isComplete());
         assertEquals(IntervalSet.parse("6-10,12"), result.missing());
     }
@@ -74,7 +80,7 @@ class ReadChecksTest {
     void rowOutsideItsPartRangeIsARangeCheck() {
         assertThrows(
                 IncompleteReadException.class,
-                () -> ReadChecks.check(TILE, List.of(row(7, 0, "202610_1_5_1")), Set.of()));
+                () -> CheckedReads.check(TILE, List.of(row(7, 0, "202610_1_5_1")), Set.of()));
     }
 
     @Test
@@ -82,7 +88,7 @@ class ReadChecksTest {
         assertThrows(
                 IdentityConflictException.class,
                 () ->
-                        ReadChecks.check(
+                        CheckedReads.check(
                                 TILE,
                                 List.of(row(3, 4, "202610_1_10_1"), row(3, 4, "202610_1_10_1")),
                                 Set.of()));
@@ -92,13 +98,13 @@ class ReadChecksTest {
     void rowOfABlockTheUnitDoesNotOwnIsAnIdentityConflict() {
         assertThrows(
                 IdentityConflictException.class,
-                () -> ReadChecks.check(TILE, List.of(row(11, 0, "202610_11_11_0")), Set.of()));
+                () -> CheckedReads.check(TILE, List.of(row(11, 0, "202610_11_11_0")), Set.of()));
     }
 
     @Test
     void freshPartWithoutRowsIsMissing() {
         ReadUnit fresh = ReadUnit.freshPart("202611", "202611_42_42_0", 42);
-        ReadResult result = ReadChecks.check(fresh, List.of(), Set.of());
+        ReadResult result = CheckedReads.check(fresh, List.of(), Set.of());
         assertEquals(IntervalSet.of(42), result.missing());
     }
 
@@ -106,7 +112,7 @@ class ReadChecksTest {
     void freshPartRowsProveThePart() {
         ReadUnit fresh = ReadUnit.freshPart("202611", "202611_42_42_0", 42);
         ReadRow row = new ReadRow(RowId.of("202611", 42, 0), "202611_42_42_0", List.of());
-        assertTrue(ReadChecks.check(fresh, List.of(row), Set.of()).isComplete());
+        assertTrue(CheckedReads.check(fresh, List.of(row), Set.of()).isComplete());
     }
 
     @Test
@@ -114,6 +120,6 @@ class ReadChecksTest {
         ReadRow other = new ReadRow(RowId.of("202611", 3, 0), "202611_3_3_0", List.of());
         assertThrows(
                 IdentityConflictException.class,
-                () -> ReadChecks.check(TILE, List.of(other), Set.of()));
+                () -> CheckedReads.check(TILE, List.of(other), Set.of()));
     }
 }

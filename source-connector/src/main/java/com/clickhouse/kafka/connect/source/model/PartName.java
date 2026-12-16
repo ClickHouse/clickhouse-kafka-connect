@@ -1,5 +1,6 @@
 package com.clickhouse.kafka.connect.source.model;
 
+import java.util.Optional;
 import java.util.regex.Pattern;
 
 /**
@@ -21,20 +22,28 @@ public final class PartName {
     }
 
     public static PartName parse(String name) {
+        Optional<String> problem = problem(name);
+        if (problem.isPresent()) {
+            throw new IllegalArgumentException(problem.get());
+        }
+        String[] fields = name.split("_", -1);
+        return new PartName(fields[0], Long.parseLong(fields[1]), Long.parseLong(fields[2]));
+    }
+
+    /** Why {@code name} isn't a part name, or empty if it is. */
+    public static Optional<String> problem(String name) {
         String[] fields = name.split("_", -1);
         boolean shape = (fields.length == 4 || fields.length == 5) && !fields[0].isEmpty();
         for (int i = 1; shape && i < fields.length; i++) {
             shape = NUMBER.matcher(fields[i]).matches();
         }
         if (!shape) {
-            throw new IllegalArgumentException("not a part name: " + name);
+            return Optional.of("not a part name: " + name);
         }
-        long min = Long.parseLong(fields[1]);
-        long max = Long.parseLong(fields[2]);
-        if (max < min) {
-            throw new IllegalArgumentException("part " + name + " has an inverted block range");
+        if (Long.parseLong(fields[2]) < Long.parseLong(fields[1])) {
+            return Optional.of("part " + name + " has an inverted block range");
         }
-        return new PartName(fields[0], min, max);
+        return Optional.empty();
     }
 
     public String partition() {

@@ -5,11 +5,11 @@ import com.clickhouse.kafka.connect.source.Golden;
 import com.clickhouse.kafka.connect.source.model.Column;
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.KeyRange;
-import com.clickhouse.kafka.connect.source.model.ReadChecks;
 import com.clickhouse.kafka.connect.source.model.ReadRow;
 import com.clickhouse.kafka.connect.source.model.ReadShape;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
 import com.clickhouse.kafka.connect.source.model.RowId;
+import com.clickhouse.kafka.connect.source.validation.CheckedReads;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
@@ -17,8 +17,8 @@ import org.junit.jupiter.api.Test;
 /** Every stop's type and message, exactly: moving the checks into rules must not change them. */
 class StopMessagesGoldenTest {
 
-    private static final UnitQuery QUERY =
-            UnitQuery.of(
+    private static final CheckedQuery QUERY =
+            CheckedQuery.of(
                     "shop",
                     "orders",
                     ReadShape.of(
@@ -56,7 +56,7 @@ class StopMessagesGoldenTest {
 
     @Test
     void stopMessagesAreUnchanged() {
-        long[] many = new long[PlanInputRules.MAX_CLOSED_SET_RANGES + 1];
+        long[] many = new long[ReadUnit.MAX_CLOSED_SET_RANGES + 1];
         for (int i = 0; i < many.length; i++) {
             many[i] = 2L * i;
         }
@@ -127,7 +127,7 @@ class StopMessagesGoldenTest {
                 stop(
                         "row of another partition",
                         () ->
-                                ReadChecks.check(
+                                CheckedReads.check(
                                         TILE,
                                         List.of(row("202611", 3, 0, "202611_1_10_1")),
                                         Set.of())));
@@ -135,7 +135,7 @@ class StopMessagesGoldenTest {
                 stop(
                         "row outside its part",
                         () ->
-                                ReadChecks.check(
+                                CheckedReads.check(
                                         TILE,
                                         List.of(row("202610", 11, 0, "202610_1_10_1")),
                                         Set.of())));
@@ -143,7 +143,7 @@ class StopMessagesGoldenTest {
                 stop(
                         "block not required",
                         () ->
-                                ReadChecks.check(
+                                CheckedReads.check(
                                         TILE,
                                         List.of(row("202610", 11, 0, "202610_11_11_0")),
                                         Set.of())));
@@ -151,7 +151,7 @@ class StopMessagesGoldenTest {
                 stop(
                         "duplicate row",
                         () ->
-                                ReadChecks.check(
+                                CheckedReads.check(
                                         TILE,
                                         List.of(
                                                 row("202610", 3, 0, "202610_1_10_1"),
@@ -160,7 +160,7 @@ class StopMessagesGoldenTest {
         out.append(
                 stop(
                         "malformed part name",
-                        () -> ReadChecks.check(TILE, List.of(), Set.of("not-a-part"))));
+                        () -> CheckedReads.check(TILE, List.of(), Set.of("not-a-part"))));
         Golden.assertMatches("stop-messages.txt", out.toString());
     }
 }

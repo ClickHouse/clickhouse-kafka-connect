@@ -1,9 +1,10 @@
 package com.clickhouse.kafka.connect.source.clickhouse;
 
 import com.clickhouse.data.ClickHouseColumn;
-import com.clickhouse.kafka.connect.source.error.IneligibleTableException;
 import com.clickhouse.kafka.connect.source.model.ReadShape;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
+import com.clickhouse.kafka.connect.source.model.ResultHeader;
+import com.clickhouse.kafka.connect.source.model.ResultHeader.ResultColumn;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -20,12 +21,9 @@ final class UnitQuery {
     private final String database;
     private final String table;
     private final List<ParsedColumn> columns;
-    // The sort key as the server prints it. The plan's copy comes from the offsets topic, so it is
-    // only compared with this one, never written into the SQL.
-    private final List<String> sortKey;
+    private final List<ResultColumn> expectedHeader;
     private final SelectList select;
     private final KeyPredicate keyPredicate;
-    private final ResultTypes resultTypes;
 
     private UnitQuery(String database, String table, ReadShape shape, List<String> sortKey) {
         this.database = database;
@@ -34,10 +32,12 @@ final class UnitQuery {
                 shape.columns().stream()
                         .map(ParsedColumn::new)
                         .collect(Collectors.toUnmodifiableList());
-        this.sortKey = List.copyOf(sortKey);
+        this.expectedHeader =
+                columns.stream()
+                        .map(c -> new ResultColumn(c.name(), c.type(), c.comparableForm()))
+                        .collect(Collectors.toUnmodifiableList());
         this.select = new SelectList(columns);
         this.keyPredicate = new KeyPredicate(sortKey);
-        this.resultTypes = new ResultTypes(columns);
     }
 
     /** Reads the columns of {@code shape}, in its order. */
@@ -49,10 +49,7 @@ final class UnitQuery {
         return columns.stream().map(ParsedColumn::name).collect(Collectors.toUnmodifiableList());
     }
 
-    /**
-     * @throws com.clickhouse.kafka.connect.source.error.IdentityConflictException if the unit's
-     *     plan input breaks a {@link PlanInputRules} rule
-     */
+    /** The unit's plan values must have passed the query-input rules. */
     Statement statement(ReadUnit unit) {
         Map<String, Object> params = new HashMap<>(select.typeParameters());
         params.put(ReadSql.DATABASE, database);
@@ -68,7 +65,6 @@ final class UnitQuery {
                         .append(select.markers(ReadSql.MARKER_OF_PART));
                 break;
             case TILE:
-                PlanInputRules.require(unit, sortKey);
                 sql.append(keyPredicate.sql(unit))
                         .append(ReadSql.UNION_ALL)
                         .append(select.markers(""));
@@ -79,12 +75,18 @@ final class UnitQuery {
         return new Statement(sql.toString(), params);
     }
 
-    /**
-     * @throws IneligibleTableException if the result's columns aren't the ones this task started
-     *     with ({@link ResultTypes})
-     */
-    void requireTypesAsAtTaskStart(List<ClickHouseColumn> resultColumns) {
-        resultTypes.require(resultColumns);
+    /** The result's columns next to the ones this task started with. */
+    ResultHeader header(List<ClickHouseColumn> resultColumns) {
+        List<ResultColumn> returned =
+                resultColumns.stream()
+                        .map(
+                                c ->
+                                        new ResultColumn(
+                                                c.getColumnName(),
+                                                c.getOriginalTypeName(),
+                                                ParsedColumn.comparableForm(c)))
+                        .collect(Collectors.toUnmodifiableList());
+        return new ResultHeader(expectedHeader, returned);
     }
 
     /** A query and its server-side parameters. */
