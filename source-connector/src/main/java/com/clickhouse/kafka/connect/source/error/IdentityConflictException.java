@@ -9,10 +9,10 @@ public final class IdentityConflictException extends SourceConnectorException {
     private static final long serialVersionUID = 1L;
 
     public IdentityConflictException(String detail) {
-        super("IDENTITY", detail, null);
+        super(ReasonCode.IDENTITY, detail, null);
     }
 
     public IdentityConflictException(String detail, Throwable cause) {
-        super("IDENTITY", detail, cause);
+        super(ReasonCode.IDENTITY, detail, cause);
     }
 }

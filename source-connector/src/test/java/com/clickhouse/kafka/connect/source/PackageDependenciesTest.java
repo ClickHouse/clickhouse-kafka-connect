@@ -40,6 +40,7 @@ class PackageDependenciesTest {
                     Map.entry("clickhouse", Set.of("config", "model", "error", "util")),
                     Map.entry("connect.offsets", Set.of("model", "error")),
                     Map.entry("connect.record", Set.of("model", "config", "error", "convert")),
+                    Map.entry("validation.rule", Set.of("error")),
                     Map.entry("validation.rules.config", Set.of("config", "error")),
                     Map.entry(
                             "validation.rules.table",

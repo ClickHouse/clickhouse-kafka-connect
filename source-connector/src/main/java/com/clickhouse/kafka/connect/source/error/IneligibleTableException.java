@@ -6,10 +6,10 @@ public final class IneligibleTableException extends SourceConnectorException {
     private static final long serialVersionUID = 1L;
 
     public IneligibleTableException(String detail) {
-        super("SETTINGS", detail, null);
+        super(ReasonCode.SETTINGS, detail, null);
     }
 
     public IneligibleTableException(String detail, Throwable cause) {
-        super("SETTINGS", detail, cause);
+        super(ReasonCode.SETTINGS, detail, cause);
     }
 }

@@ -11,14 +11,18 @@ public abstract class SourceConnectorException extends ConnectException {
 
     private static final long serialVersionUID = 1L;
 
-    private final String reasonCode;
+    private final ReasonCode reason;
 
-    protected SourceConnectorException(String reasonCode, String detail, Throwable cause) {
-        super("[" + reasonCode + "] " + detail, cause);
-        this.reasonCode = reasonCode;
+    protected SourceConnectorException(ReasonCode reason, String detail, Throwable cause) {
+        super("[" + reason + "] " + detail, cause);
+        this.reason = reason;
     }
 
     public final String reasonCode() {
-        return reasonCode;
+        return reason.name();
+    }
+
+    public final ReasonCode reason() {
+        return reason;
     }
 }

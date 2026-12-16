@@ -6,10 +6,10 @@ public final class PartialCommitException extends SourceConnectorException {
     private static final long serialVersionUID = 1L;
 
     public PartialCommitException(String detail) {
-        super("PARTIAL_OFFSET", detail, null);
+        super(ReasonCode.PARTIAL_OFFSET, detail, null);
     }
 
     public PartialCommitException(String detail, Throwable cause) {
-        super("PARTIAL_OFFSET", detail, cause);
+        super(ReasonCode.PARTIAL_OFFSET, detail, cause);
     }
 }

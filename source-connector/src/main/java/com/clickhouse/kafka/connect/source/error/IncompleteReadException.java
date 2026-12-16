@@ -6,10 +6,10 @@ public final class IncompleteReadException extends SourceConnectorException {
     private static final long serialVersionUID = 1L;
 
     public IncompleteReadException(String detail) {
-        super("RANGE_CHECK", detail, null);
+        super(ReasonCode.RANGE_CHECK, detail, null);
     }
 
     public IncompleteReadException(String detail, Throwable cause) {
-        super("RANGE_CHECK", detail, cause);
+        super(ReasonCode.RANGE_CHECK, detail, cause);
     }
 }

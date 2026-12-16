@@ -6,10 +6,10 @@ public final class ReusedBlockNumberException extends SourceConnectorException {
     private static final long serialVersionUID = 1L;
 
     public ReusedBlockNumberException(String detail) {
-        super("REUSE", detail, null);
+        super(ReasonCode.REUSE, detail, null);
     }
 
     public ReusedBlockNumberException(String detail, Throwable cause) {
-        super("REUSE", detail, cause);
+        super(ReasonCode.REUSE, detail, cause);
     }
 }
