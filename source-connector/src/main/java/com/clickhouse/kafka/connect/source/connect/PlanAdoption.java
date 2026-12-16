@@ -95,7 +95,7 @@ final class PlanAdoption {
      *     one plan index
      */
     CommittedSweep read(String partition, int sweep) {
-        return read(partition, sweep, Plan.MAX_PLANS_PER_SWEEP);
+        return read(partition, sweep, Plan.plansToProbe(sweep));
     }
 
     /**
@@ -167,7 +167,7 @@ final class PlanAdoption {
             String partition, int sweep, int probedPlans, Map<String, StoredPlan> inline) {
         List<Map<String, Object>> keys = new ArrayList<>();
         for (int index = 0; index < probedPlans; index++) {
-            for (int unit = 0; unit < Plan.MAX_UNITS; unit++) {
+            for (int unit = 0; unit < Plan.unitsToProbe(sweep); unit++) {
                 keys.add(OffsetKeys.unit(table, partition, sweep, index, unit));
             }
         }

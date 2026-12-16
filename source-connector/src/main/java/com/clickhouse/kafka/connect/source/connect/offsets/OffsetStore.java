@@ -18,7 +18,8 @@ import org.apache.kafka.connect.storage.OffsetStorageReader;
 /**
  * Reads a task's committed progress once, on its first poll, when Connect has fenced the previous
  * tasks and the offsets are final. Every unit key of every plan index of each sweep it touches is
- * probed, so a plan committed by another generation is found wherever it lies.
+ * probed, so a plan committed by another generation is found wherever it lies; a catch-up round has
+ * one plan of fewer than 256 units.
  */
 public final class OffsetStore {
 
@@ -96,7 +97,7 @@ public final class OffsetStore {
             OffsetStorageReader reader, String table, String partition, int sweep) {
         List<Map<String, Object>> keys = new ArrayList<>();
         keys.add(OffsetKeys.sweep(table, partition, sweep));
-        for (int unit = 0; unit < Plan.MAX_UNITS; unit++) {
+        for (int unit = 0; unit < Plan.unitsToProbe(sweep); unit++) {
             keys.add(OffsetKeys.unit(table, partition, sweep, 0, unit));
         }
         return !committed(reader, keys).isEmpty();
@@ -171,7 +172,7 @@ public final class OffsetStore {
                 }
             }
             // every plan index of the sweep: another plan's commits matter as much as our own
-            for (int index = 0; index < Plan.MAX_PLANS_PER_SWEEP; index++) {
+            for (int index = 0; index < Plan.plansToProbe(sweep.sweep()); index++) {
                 if (readPlanIndex(reader, table, sweep, index, held.get(index), done, mismatches)) {
                     startedSweeps.add(OffsetsView.sweepId(sweep.partition(), sweep.sweep()));
                 }
@@ -192,7 +193,7 @@ public final class OffsetStore {
             List<String> mismatches) {
         String hash = index < sweep.hashes().size() ? sweep.hashes().get(index) : null;
         List<Map<String, Object>> keys = new ArrayList<>();
-        for (int unit = 0; unit < Plan.MAX_UNITS; unit++) {
+        for (int unit = 0; unit < Plan.unitsToProbe(sweep.sweep()); unit++) {
             keys.add(OffsetKeys.unit(table, sweep.partition(), sweep.sweep(), index, unit));
         }
         Map<Map<String, Object>, Map<String, Object>> found = committed(reader, keys);

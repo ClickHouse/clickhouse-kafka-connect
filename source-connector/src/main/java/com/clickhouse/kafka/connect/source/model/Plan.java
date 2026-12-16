@@ -25,6 +25,15 @@ public final class Plan {
     /** The sweep number of the snapshot; catch-up rounds number theirs from 1. */
     public static final int SNAPSHOT_SWEEP = 0;
 
+    /**
+     * The last catch-up round of a partition: every task probes each round at start, so a partition
+     * has at most this many over the life of the offsets.
+     */
+    public static final int LAST_ROUND = 63;
+
+    /** A catch-up round is one plan of at most this many units. */
+    public static final int MAX_ROUND_UNITS = 255;
+
     private final String partition;
     private final int sweep;
     private final int index;
@@ -66,8 +75,19 @@ public final class Plan {
             throw new IllegalArgumentException(
                     units.size() + " units in one plan; at most " + MAX_UNITS);
         }
-        if (sweep < 0 || index < 0) {
+        if (sweep < 0 || index < 0 || sweep > LAST_ROUND) {
             throw new IllegalArgumentException("sweep " + sweep + ", plan index " + index);
+        }
+        if (isRound(sweep) && (index > 0 || units.size() > MAX_ROUND_UNITS)) {
+            throw new IllegalArgumentException(
+                    "catch-up round "
+                            + sweep
+                            + " is one plan of at most "
+                            + MAX_ROUND_UNITS
+                            + " units, not plan "
+                            + index
+                            + " of "
+                            + units.size());
         }
         return new Plan(
                 Objects.requireNonNull(partition),
@@ -77,6 +97,21 @@ public final class Plan {
                 keyColumns.stream().map(List::copyOf).collect(Collectors.toUnmodifiableList()),
                 List.copyOf(units),
                 new TreeMap<>(partFingerprints));
+    }
+
+    /** Whether the sweep is a catch-up round rather than the snapshot. */
+    public static boolean isRound(int sweep) {
+        return sweep != SNAPSHOT_SWEEP;
+    }
+
+    /** How many plan indexes of a sweep a reader probes: a round has one. */
+    public static int plansToProbe(int sweep) {
+        return isRound(sweep) ? 1 : MAX_PLANS_PER_SWEEP;
+    }
+
+    /** How many unit keys of each plan index of a sweep a reader probes. */
+    public static int unitsToProbe(int sweep) {
+        return isRound(sweep) ? MAX_ROUND_UNITS + 1 : MAX_UNITS;
     }
 
     public String partition() {

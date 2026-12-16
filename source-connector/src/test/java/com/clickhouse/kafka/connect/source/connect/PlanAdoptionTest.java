@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetCodec;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetKeys;
+import com.clickhouse.kafka.connect.source.connect.offsets.OffsetStore;
 import com.clickhouse.kafka.connect.source.connect.offsets.StoredPlan;
 import com.clickhouse.kafka.connect.source.error.IdentityConflictException;
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
@@ -14,6 +15,8 @@ import com.clickhouse.kafka.connect.source.model.KeyRange;
 import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.PlanUnit;
 import com.clickhouse.kafka.connect.source.model.UnitProgress;
+import com.clickhouse.kafka.connect.source.plan.TaskAssigner;
+import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -249,5 +252,28 @@ class PlanAdoptionTest {
         } finally {
             Thread.interrupted();
         }
+    }
+
+    @Test
+    void aRoundIsProbedAsOnePlanOf256UnitKeys() {
+        adoption.read("202610", 1);
+        assertTrue(offsets.keysAsked <= 1 + Plan.unitsToProbe(1), offsets.keysAsked + " keys");
+    }
+
+    @Test
+    void aTaskProbesEachRoundAsOnePlanOf256UnitKeys() {
+        Plan round =
+                Plan.of(
+                        "202610",
+                        7,
+                        0,
+                        IntervalSet.parse("1-9"),
+                        List.of(List.of("id", "UInt64")),
+                        List.of(PlanUnit.tile(0, KeyRange.all(), 100)),
+                        Map.of());
+        TaskAssignment task =
+                TaskAssigner.assign(List.of(round), 1, false, p -> StoredPlan.of(p).hash()).get(0);
+        OffsetStore.read(offsets, TABLE, task);
+        assertTrue(offsets.keysAsked <= 2 + Plan.unitsToProbe(7), offsets.keysAsked + " keys");
     }
 }

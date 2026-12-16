@@ -14,6 +14,7 @@ final class FakeOffsets implements OffsetStorageReader {
 
     final Map<Map<String, ?>, Map<String, Object>> committed = new HashMap<>();
     int reads;
+    long keysAsked;
 
     void commit(Map<String, ?> key, Map<String, Object> value) {
         committed.put(key, value);
@@ -22,6 +23,7 @@ final class FakeOffsets implements OffsetStorageReader {
     @Override
     public <T> Map<String, Object> offset(Map<String, T> partition) {
         reads++;
+        keysAsked++;
         return committed.get(partition);
     }
 
@@ -29,6 +31,7 @@ final class FakeOffsets implements OffsetStorageReader {
     public <T> Map<Map<String, T>, Map<String, Object>> offsets(
             Collection<Map<String, T>> partitions) {
         reads++;
+        keysAsked += partitions.size();
         Map<Map<String, T>, Map<String, Object>> found = new HashMap<>();
         for (Map<String, T> key : partitions) {
             found.put(key, committed.get(key));
