@@ -7,7 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
-import com.clickhouse.kafka.connect.source.convert.TypeMapping;
+import com.clickhouse.kafka.connect.source.convert.BuiltInConverters;
+import com.clickhouse.kafka.connect.source.convert.ConverterChain;
 import com.clickhouse.kafka.connect.source.model.Column;
 import com.clickhouse.kafka.connect.source.model.ReadRow;
 import com.clickhouse.kafka.connect.source.model.ReadShape;
@@ -25,7 +26,8 @@ import org.junit.jupiter.api.Test;
 class RecordBuilderTest {
 
     private static RecordBuilder builder(SourceConfig config, ReadShape shape) {
-        return new RecordBuilder(config, shape, TypeMapping.of(config));
+        return new RecordBuilder(
+                config, shape, ConverterChain.builtIn(BuiltInConverters.of(config)));
     }
 
     private static final List<Column> COLUMNS =

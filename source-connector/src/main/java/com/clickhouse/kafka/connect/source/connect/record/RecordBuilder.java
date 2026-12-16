@@ -2,7 +2,7 @@ package com.clickhouse.kafka.connect.source.connect.record;
 
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.convert.ColumnType;
-import com.clickhouse.kafka.connect.source.convert.TypeMapping;
+import com.clickhouse.kafka.connect.source.convert.ConverterChain;
 import com.clickhouse.kafka.connect.source.model.Column;
 import com.clickhouse.kafka.connect.source.model.ReadRow;
 import com.clickhouse.kafka.connect.source.model.ReadShape;
@@ -46,10 +46,10 @@ public final class RecordBuilder {
 
     /**
      * @param shape the columns the reader returns, in its order; the same instance the reader uses
-     * @param mapping how each column's values become Connect values
+     * @param converters how each column's values become Connect values
      * @throws ConfigException if a key column isn't one of them
      */
-    public RecordBuilder(SourceConfig config, ReadShape shape, TypeMapping mapping) {
+    public RecordBuilder(SourceConfig config, ReadShape shape, ConverterChain converters) {
         List<Column> columns = shape.columns();
         this.topic = config.topic();
         this.epoch = Long.toString(config.epoch());
@@ -60,7 +60,7 @@ public final class RecordBuilder {
                 (prefix.isEmpty() ? "" : prefix + ".") + config.database() + "." + config.table();
         SchemaBuilder value = SchemaBuilder.struct().name(schemaName + ".Value");
         for (Column column : columns) {
-            ColumnType type = mapping.of(column.name(), column.type());
+            ColumnType type = converters.forColumn(column.name(), column.type());
             types.add(type);
             value.field(column.name(), type.schema());
         }

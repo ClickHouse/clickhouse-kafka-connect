@@ -17,13 +17,11 @@ import java.time.LocalDate;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import org.apache.kafka.connect.data.Date;
@@ -35,11 +33,14 @@ import org.apache.kafka.connect.data.Timestamp;
 import org.apache.kafka.connect.errors.DataException;
 
 /**
- * Maps ClickHouse column types to Connect schemas. Every type is sent exactly or refused: a type
- * that would lose values (sub-millisecond time, JSON, Variant, …) is unsupported and stops the
- * table at start.
+ * The built-in converters: ClickHouse column types to Connect schemas and values. Every type is
+ * sent exactly or refused: a type that would lose values (JSON, Variant, Time, …) is refused and
+ * stops the table at start. One switch decides both, so supported and refused types can't drift
+ * apart.
  */
-public final class TypeMapping {
+public final class BuiltInConverters implements ColumnConverter {
+
+    static final String ID = "builtin";
 
     static final String PRECISION = "connect.decimal.precision";
 
@@ -51,50 +52,6 @@ public final class TypeMapping {
     private static final int MAX_MILLI_PRECISION = 3;
     private static final int MAX_MICRO_PRECISION = 6;
 
-    private static final Set<ClickHouseDataType> SCALARS =
-            EnumSet.of(
-                    ClickHouseDataType.Bool,
-                    ClickHouseDataType.Int8,
-                    ClickHouseDataType.UInt8,
-                    ClickHouseDataType.Int16,
-                    ClickHouseDataType.UInt16,
-                    ClickHouseDataType.Int32,
-                    ClickHouseDataType.UInt32,
-                    ClickHouseDataType.Int64,
-                    ClickHouseDataType.UInt64,
-                    ClickHouseDataType.Int128,
-                    ClickHouseDataType.UInt128,
-                    ClickHouseDataType.Int256,
-                    ClickHouseDataType.UInt256,
-                    ClickHouseDataType.Decimal,
-                    ClickHouseDataType.Decimal32,
-                    ClickHouseDataType.Decimal64,
-                    ClickHouseDataType.Decimal128,
-                    ClickHouseDataType.Decimal256,
-                    ClickHouseDataType.BFloat16,
-                    ClickHouseDataType.Float32,
-                    ClickHouseDataType.Float64,
-                    ClickHouseDataType.String,
-                    ClickHouseDataType.FixedString,
-                    ClickHouseDataType.UUID,
-                    ClickHouseDataType.IPv4,
-                    ClickHouseDataType.IPv6,
-                    ClickHouseDataType.Date,
-                    ClickHouseDataType.Date32,
-                    ClickHouseDataType.DateTime,
-                    ClickHouseDataType.DateTime32,
-                    ClickHouseDataType.DateTime64,
-                    ClickHouseDataType.Enum,
-                    ClickHouseDataType.Enum8,
-                    ClickHouseDataType.Enum16,
-                    ClickHouseDataType.Point,
-                    ClickHouseDataType.Ring,
-                    ClickHouseDataType.LineString,
-                    ClickHouseDataType.MultiPoint,
-                    ClickHouseDataType.Polygon,
-                    ClickHouseDataType.MultiLineString,
-                    ClickHouseDataType.MultiPolygon);
-
     private static final Schema POINT =
             SchemaBuilder.struct()
                     .field("x", Schema.FLOAT64_SCHEMA)
@@ -105,76 +62,66 @@ public final class TypeMapping {
     private final BigIntMode bigInts;
     private final MapMode maps;
 
-    /** The mapping the configured type modes ask for. */
-    public static TypeMapping of(SourceConfig config) {
-        return new TypeMapping(config.typeLabels(), config.bigIntMode(), config.mapMode());
+    // refusals don't depend on the modes
+    private static final BuiltInConverters ANY_MODES =
+            new BuiltInConverters(TypeLabels.CLICKHOUSE, BigIntMode.DECIMAL, MapMode.STRICT);
+
+    /** The converters the configured type modes ask for. */
+    public static BuiltInConverters of(SourceConfig config) {
+        return new BuiltInConverters(config.typeLabels(), config.bigIntMode(), config.mapMode());
     }
 
-    public TypeMapping(TypeLabels labels, BigIntMode bigInts, MapMode maps) {
+    public BuiltInConverters(TypeLabels labels, BigIntMode bigInts, MapMode maps) {
         this.labels = Objects.requireNonNull(labels);
         this.bigInts = Objects.requireNonNull(bigInts);
         this.maps = Objects.requireNonNull(maps);
     }
 
-    /** Why a column of this type can't be sent, or empty if it can. Doesn't depend on the modes. */
-    public static Optional<String> unsupported(String clickHouseType) {
-        ClickHouseColumn parsed;
+    /** Why a column of this type can't be sent, or empty if it can, in any mode. */
+    public static Optional<String> refusalOf(String clickHouseType) {
+        return ANY_MODES.refusal(clickHouseType);
+    }
+
+    @Override
+    public String id() {
+        return ID;
+    }
+
+    @Override
+    public Optional<String> refusal(String clickHouseType) {
         try {
-            parsed = ClickHouseColumn.of("c", clickHouseType);
-        } catch (IllegalArgumentException e) {
-            return Optional.of("the connector doesn't know this type");
+            map("c", parse(clickHouseType), true);
+            return Optional.empty();
+        } catch (Refused e) {
+            return Optional.of(e.getMessage());
         }
-        return Optional.ofNullable(problem(parsed, true));
     }
 
     /**
-     * @throws IllegalArgumentException if the type is {@linkplain #unsupported(String) unsupported}
+     * @throws IllegalArgumentException if the type is {@linkplain #refusal(String) refused}
      */
-    public ColumnType of(String column, String clickHouseType) {
-        Optional<String> problem = unsupported(clickHouseType);
-        if (problem.isPresent()) {
+    @Override
+    public ColumnType forColumn(String column, String clickHouseType) {
+        try {
+            return map(column, parse(clickHouseType), true);
+        } catch (Refused e) {
             throw new IllegalArgumentException(
-                    "column " + column + " has type " + clickHouseType + ": " + problem.get());
+                    "column " + column + " has type " + clickHouseType + ": " + e.getMessage());
         }
-        return map(column, ClickHouseColumn.of(column, clickHouseType));
     }
 
-    private static String problem(ClickHouseColumn type, boolean topLevel) {
+    private static ClickHouseColumn parse(String clickHouseType) {
+        try {
+            return ClickHouseColumn.of("c", clickHouseType);
+        } catch (IllegalArgumentException e) {
+            throw new Refused("the connector doesn't know this type");
+        }
+    }
+
+    // top level: a Map is allowed only there
+    private ColumnType map(String column, ClickHouseColumn type, boolean topLevel) {
         ClickHouseDataType dataType = type.getDataType();
         switch (dataType) {
-            case Map:
-                return topLevel
-                        ? problem(type.getNestedColumns(), false)
-                        : "a Map inside another type is not supported yet";
-            case Array:
-                ClickHouseDataType element = type.getNestedColumns().get(0).getDataType();
-                // client-v2 builds a typed Java array from the first element, which fails for
-                // these: a Point is a double[], and a mapped IPv6 address is an Inet4Address
-                if (element == ClickHouseDataType.Point || element == ClickHouseDataType.IPv6) {
-                    return "Array(" + element + ") is not supported yet";
-                }
-                return problem(type.getNestedColumns(), false);
-            case Tuple:
-            case Nested:
-            case SimpleAggregateFunction:
-                return problem(type.getNestedColumns(), false);
-            default:
-                return SCALARS.contains(dataType) ? null : dataType + " is not supported yet";
-        }
-    }
-
-    private static String problem(List<ClickHouseColumn> types, boolean topLevel) {
-        for (ClickHouseColumn type : types) {
-            String problem = problem(type, topLevel);
-            if (problem != null) {
-                return problem;
-            }
-        }
-        return null;
-    }
-
-    private ColumnType map(String column, ClickHouseColumn type) {
-        switch (type.getDataType()) {
             case Bool:
                 return scalar(column, type, SchemaBuilder.bool(), v -> (Boolean) v);
             case Int8:
@@ -230,7 +177,11 @@ public final class TypeMapping {
                     return scalar(column, type, epochCount("NanoTimestamp"), v -> nanos(column, v));
                 }
                 return type.getScale() > MAX_MILLI_PRECISION
-                        ? scalar(column, type, epochCount("MicroTimestamp"), TypeMapping::micros)
+                        ? scalar(
+                                column,
+                                type,
+                                epochCount("MicroTimestamp"),
+                                BuiltInConverters::micros)
                         : timestamp(column, type);
             case DateTime:
             case DateTime32:
@@ -240,7 +191,7 @@ public final class TypeMapping {
             case Enum16:
                 return scalar(column, type, enumSchema(type), v -> (String) v);
             case Point:
-                return new ColumnType(column, POINT, TypeMapping::point);
+                return new ColumnType(column, POINT, BuiltInConverters::point);
             case Ring:
             case LineString:
             case MultiPoint:
@@ -251,18 +202,42 @@ public final class TypeMapping {
             case MultiPolygon:
                 return geo(column, 3);
             case Array:
-                return array(column, type, map(column, type.getNestedColumns().get(0)));
+                ClickHouseColumn element = type.getNestedColumns().get(0);
+                // client-v2 builds a typed Java array from the first element, which fails for
+                // these: a Point is a double[], and a mapped IPv6 address is an Inet4Address
+                if (element.getDataType() == ClickHouseDataType.Point
+                        || element.getDataType() == ClickHouseDataType.IPv6) {
+                    throw new Refused("Array(" + element.getDataType() + ") is not supported yet");
+                }
+                return array(column, type, map(column, element, false));
             case Nested:
                 return array(column, type, tuple(column, type.getNestedColumns(), false));
             case Tuple:
                 return tuple(column, type.getNestedColumns(), type.isNullable());
             case Map:
+                if (!topLevel) {
+                    throw new Refused("a Map inside another type is not supported yet");
+                }
                 return map(column, type.getNestedColumns());
             case SimpleAggregateFunction:
-                return map(column, type.getNestedColumns().get(0));
+                // holds plain values of its type; every nested type must be sendable
+                List<ClickHouseColumn> nested = type.getNestedColumns();
+                ColumnType value = map(column, nested.get(0), false);
+                for (int i = 1; i < nested.size(); i++) {
+                    map(column, nested.get(i), false);
+                }
+                return value;
             default:
-                throw new IllegalArgumentException(
-                        "unsupported type " + type.getOriginalTypeName());
+                throw new Refused(dataType + " is not supported yet");
+        }
+    }
+
+    /** A type the built-ins can't send exactly; caught where the refusal is reported. */
+    private static final class Refused extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        Refused(String reason) {
+            super(reason, null, false, false);
         }
     }
 
@@ -367,7 +342,7 @@ public final class TypeMapping {
     }
 
     private static ColumnType geo(String column, int depth) {
-        ColumnType point = new ColumnType(column, POINT, TypeMapping::point);
+        ColumnType point = new ColumnType(column, POINT, BuiltInConverters::point);
         ColumnType type = point;
         for (int i = 0; i < depth; i++) {
             type = array(column, false, type);
@@ -401,7 +376,7 @@ public final class TypeMapping {
             ClickHouseColumn element = elements.get(i);
             String name =
                     element.getColumnName().isEmpty() ? "_" + (i + 1) : element.getColumnName();
-            ColumnType type = map(column, element);
+            ColumnType type = map(column, element, false);
             builder.field(name, type.schema());
             names.add(name);
             types.add(type);
@@ -432,8 +407,8 @@ public final class TypeMapping {
     // Maps arrive as their entries (the reader selects arrayZip(mapKeys(c), mapValues(c))):
     // client-v2 would collapse duplicate keys into one entry otherwise.
     private ColumnType map(String column, List<ClickHouseColumn> keyAndValue) {
-        ColumnType key = map(column, keyAndValue.get(0));
-        ColumnType value = map(column, keyAndValue.get(1));
+        ColumnType key = map(column, keyAndValue.get(0), false);
+        ColumnType value = map(column, keyAndValue.get(1), false);
         if (maps == MapMode.ENTRIES) {
             Schema entry =
                     SchemaBuilder.struct()

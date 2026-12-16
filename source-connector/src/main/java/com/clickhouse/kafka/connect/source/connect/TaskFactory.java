@@ -5,7 +5,8 @@ import com.clickhouse.kafka.connect.source.clickhouse.ClickHouseMetadata;
 import com.clickhouse.kafka.connect.source.clickhouse.ClickHouseUnitSource;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.connect.record.RecordBuilder;
-import com.clickhouse.kafka.connect.source.convert.TypeMapping;
+import com.clickhouse.kafka.connect.source.convert.BuiltInConverters;
+import com.clickhouse.kafka.connect.source.convert.ConverterChain;
 import com.clickhouse.kafka.connect.source.model.ReadShape;
 import com.clickhouse.kafka.connect.source.model.TableInfo;
 import com.clickhouse.kafka.connect.source.model.TableSnapshot;
@@ -42,7 +43,9 @@ public final class TaskFactory {
                                     connection, config, shape, info, Validated.reads(validators)),
                             validators,
                             info.sortingKeyExpressions());
-            RecordBuilder records = new RecordBuilder(config, shape, TypeMapping.of(config));
+            RecordBuilder records =
+                    new RecordBuilder(
+                            config, shape, ConverterChain.builtIn(BuiltInConverters.of(config)));
             return new TaskParts(connection, reads, records);
         } catch (RuntimeException e) {
             connection.close();

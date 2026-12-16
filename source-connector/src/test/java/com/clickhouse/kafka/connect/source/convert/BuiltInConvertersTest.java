@@ -26,13 +26,13 @@ import org.apache.kafka.connect.data.Timestamp;
 import org.apache.kafka.connect.errors.DataException;
 import org.junit.jupiter.api.Test;
 
-class TypeMappingTest {
+class BuiltInConvertersTest {
 
-    private static final TypeMapping DEFAULTS =
-            new TypeMapping(TypeLabels.DEBEZIUM, BigIntMode.DECIMAL, MapMode.STRICT);
+    private static final BuiltInConverters DEFAULTS =
+            new BuiltInConverters(TypeLabels.DEBEZIUM, BigIntMode.DECIMAL, MapMode.STRICT);
 
     private static ColumnType type(String clickHouseType) {
-        return DEFAULTS.of("c", clickHouseType);
+        return DEFAULTS.forColumn("c", clickHouseType);
     }
 
     @Test
@@ -57,12 +57,12 @@ class TypeMappingTest {
         assertEquals(new BigDecimal(int256Min), type("Int256").toConnect(int256Min));
         assertEquals(Decimal.LOGICAL_NAME, type("UInt64").schema().name());
 
-        TypeMapping strings =
-                new TypeMapping(TypeLabels.DEBEZIUM, BigIntMode.STRING, MapMode.STRICT);
-        ColumnType uint64 = strings.of("c", "UInt64");
+        BuiltInConverters strings =
+                new BuiltInConverters(TypeLabels.DEBEZIUM, BigIntMode.STRING, MapMode.STRICT);
+        ColumnType uint64 = strings.forColumn("c", "UInt64");
         assertEquals(Schema.Type.STRING, uint64.schema().type());
         assertEquals("18446744073709551615", uint64.toConnect(uint64Max));
-        assertEquals(int256Min.toString(), strings.of("c", "Int256").toConnect(int256Min));
+        assertEquals(int256Min.toString(), strings.forColumn("c", "Int256").toConnect(int256Min));
     }
 
     @Test
@@ -127,10 +127,11 @@ class TypeMappingTest {
                 late.toEpochSecond() * 1_000_000L + 999_999L,
                 type("DateTime64(6)").toConnect(late));
         assertEquals(Schema.Type.INT64, type("DateTime64(4)").schema().type());
-        TypeMapping clickhouse =
-                new TypeMapping(TypeLabels.CLICKHOUSE, BigIntMode.DECIMAL, MapMode.STRICT);
+        BuiltInConverters clickhouse =
+                new BuiltInConverters(TypeLabels.CLICKHOUSE, BigIntMode.DECIMAL, MapMode.STRICT);
         assertEquals(
-                "clickhouse.MicroTimestamp", clickhouse.of("c", "DateTime64(5)").schema().name());
+                "clickhouse.MicroTimestamp",
+                clickhouse.forColumn("c", "DateTime64(5)").schema().name());
         assertEquals(Timestamp.LOGICAL_NAME, type("DateTime64(3)").schema().name());
     }
 
@@ -149,10 +150,11 @@ class TypeMappingTest {
                         ZoneId.of("UTC"));
         assertEquals(Long.MAX_VALUE / 1_000_000_000L * 1_000_000_000L, nanos.toConnect(last));
         assertEquals(Schema.Type.INT64, type("DateTime64(7)").schema().type());
-        TypeMapping clickhouse =
-                new TypeMapping(TypeLabels.CLICKHOUSE, BigIntMode.DECIMAL, MapMode.STRICT);
+        BuiltInConverters clickhouse =
+                new BuiltInConverters(TypeLabels.CLICKHOUSE, BigIntMode.DECIMAL, MapMode.STRICT);
         assertEquals(
-                "clickhouse.NanoTimestamp", clickhouse.of("c", "DateTime64(8)").schema().name());
+                "clickhouse.NanoTimestamp",
+                clickhouse.forColumn("c", "DateTime64(8)").schema().name());
     }
 
     @Test
@@ -175,10 +177,10 @@ class TypeMappingTest {
         assertEquals("a,b'c", kind.schema().parameters().get("allowed"));
         assertEquals("b'c", kind.toConnect("b'c"));
 
-        TypeMapping clickhouse =
-                new TypeMapping(TypeLabels.CLICKHOUSE, BigIntMode.DECIMAL, MapMode.STRICT);
-        assertEquals("clickhouse.UUID", clickhouse.of("c", "UUID").schema().name());
-        Schema enumSchema = clickhouse.of("c", "Enum16('x' = 1)").schema();
+        BuiltInConverters clickhouse =
+                new BuiltInConverters(TypeLabels.CLICKHOUSE, BigIntMode.DECIMAL, MapMode.STRICT);
+        assertEquals("clickhouse.UUID", clickhouse.forColumn("c", "UUID").schema().name());
+        Schema enumSchema = clickhouse.forColumn("c", "Enum16('x' = 1)").schema();
         assertEquals("clickhouse.Enum", enumSchema.name());
         assertNull(enumSchema.parameters());
         assertEquals(Schema.Type.STRING, type("FixedString(3)").schema().type());
@@ -263,9 +265,9 @@ class TypeMappingTest {
 
     @Test
     void mapEntriesKeepDuplicatesInOrder() {
-        TypeMapping entriesMode =
-                new TypeMapping(TypeLabels.DEBEZIUM, BigIntMode.DECIMAL, MapMode.ENTRIES);
-        ColumnType map = entriesMode.of("c", "Map(String, UInt8)");
+        BuiltInConverters entriesMode =
+                new BuiltInConverters(TypeLabels.DEBEZIUM, BigIntMode.DECIMAL, MapMode.ENTRIES);
+        ColumnType map = entriesMode.forColumn("c", "Map(String, UInt8)");
         assertEquals(Schema.Type.ARRAY, map.schema().type());
         List<?> value =
                 (List<?>)
@@ -296,16 +298,16 @@ class TypeMappingTest {
                         "Array(IPv6)",
                         "Array(Nullable(IPv6))",
                         "Foo")) {
-            assertTrue(TypeMapping.unsupported(type).isPresent(), type);
+            assertTrue(BuiltInConverters.refusalOf(type).isPresent(), type);
             assertThrows(IllegalArgumentException.class, () -> type(type), type);
         }
-        assertTrue(TypeMapping.unsupported("JSON").get().contains("JSON is not supported yet"));
-        assertTrue(TypeMapping.unsupported("DateTime64(9, 'UTC')").isEmpty());
-        assertTrue(TypeMapping.unsupported("DateTime64(3)").isEmpty());
-        assertTrue(TypeMapping.unsupported("DateTime64(6)").isEmpty());
-        assertTrue(TypeMapping.unsupported("Map(String, Array(UInt8))").isEmpty());
-        assertTrue(TypeMapping.unsupported("Array(Ring)").isEmpty());
-        assertTrue(TypeMapping.unsupported("Tuple(p Point, ip IPv6)").isEmpty());
+        assertTrue(BuiltInConverters.refusalOf("JSON").get().contains("JSON is not supported yet"));
+        assertTrue(BuiltInConverters.refusalOf("DateTime64(9, 'UTC')").isEmpty());
+        assertTrue(BuiltInConverters.refusalOf("DateTime64(3)").isEmpty());
+        assertTrue(BuiltInConverters.refusalOf("DateTime64(6)").isEmpty());
+        assertTrue(BuiltInConverters.refusalOf("Map(String, Array(UInt8))").isEmpty());
+        assertTrue(BuiltInConverters.refusalOf("Array(Ring)").isEmpty());
+        assertTrue(BuiltInConverters.refusalOf("Tuple(p Point, ip IPv6)").isEmpty());
     }
 
     @Test

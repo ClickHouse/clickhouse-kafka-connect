@@ -12,6 +12,11 @@ public final class ColumnType {
     private final Schema schema;
     private final Function<Object, Object> converter;
 
+    /** For a converter: values of {@code column} are sent with {@code schema}, as converted. */
+    public static ColumnType of(String column, Schema schema, Function<Object, Object> converter) {
+        return new ColumnType(column, schema, converter);
+    }
+
     ColumnType(String column, Schema schema, Function<Object, Object> converter) {
         this.column = Objects.requireNonNull(column);
         this.schema = Objects.requireNonNull(schema);
