@@ -13,6 +13,11 @@ public final class OffsetKeys {
 
     private OffsetKeys() {}
 
+    /** The table as every key names it: {@code database.table}. */
+    public static String table(String database, String table) {
+        return database + "." + table;
+    }
+
     /** The frozen plan of a sweep, stored once and named by its hash. */
     public static Map<String, Object> plan(
             String table, String partition, int sweep, int planIndex, String planHash) {

@@ -15,18 +15,24 @@ import java.util.Map;
 import java.util.Set;
 
 /** A table that passes every rule; tests change one field to break one rule. */
-final class FakeMetadata implements MetadataSource {
+public final class FakeMetadata implements MetadataSource {
 
-    static final String NAME = "shop.orders";
+    public static final String NAME = "shop.orders";
+
+    public final List<Part> parts = new ArrayList<>();
+    public final List<List<String>> sortKey = new ArrayList<>(List.of(List.of("id", "UInt64")));
+    public final List<Mark> marks = new ArrayList<>();
 
     TableInfo table = new TableInfo("MergeTree", "MergeTree ORDER BY id", "id", "u1");
     String databaseEngine = "Atomic";
     final List<Column> columns = new ArrayList<>(List.of(new Column("id", "UInt64", "", "", true)));
-    final Map<String, String> settings =
+    public final Map<String, String> settings =
             new HashMap<>(
                     Map.of("enable_block_number_column", "1", "enable_block_offset_column", "1"));
     final Set<String> legacyParts = new HashSet<>();
     final Set<String> columnsMissingFromSomeParts = new HashSet<>();
+
+    public FakeMetadata() {}
 
     @Override
     public TableSnapshot snapshot() {
@@ -45,16 +51,29 @@ final class FakeMetadata implements MetadataSource {
 
     @Override
     public List<Part> activeParts() {
-        return List.of();
+        return List.copyOf(parts);
     }
 
     @Override
     public List<List<String>> sortKey() {
-        return List.of();
+        return List.copyOf(sortKey);
     }
 
+    // the marks of the parts asked for, cut over the first keyColumns columns
     @Override
-    public List<Mark> marks(Collection<Part> parts, int keyColumns) {
-        return List.of();
+    public List<Mark> marks(Collection<Part> asked, int keyColumns) {
+        Set<String> names = new HashSet<>();
+        asked.forEach(p -> names.add(p.name()));
+        List<Mark> found = new ArrayList<>();
+        for (Mark mark : marks) {
+            if (names.contains(mark.part())) {
+                found.add(
+                        new Mark(
+                                mark.part(),
+                                mark.rows(),
+                                mark.cut().map(c -> c.subList(0, keyColumns))));
+            }
+        }
+        return found;
     }
 }

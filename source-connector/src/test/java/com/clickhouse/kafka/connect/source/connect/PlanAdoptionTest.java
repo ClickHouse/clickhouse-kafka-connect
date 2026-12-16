@@ -1,0 +1,97 @@
+package com.clickhouse.kafka.connect.source.connect;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import com.clickhouse.kafka.connect.source.connect.offsets.OffsetCodec;
+import com.clickhouse.kafka.connect.source.connect.offsets.OffsetKeys;
+import com.clickhouse.kafka.connect.source.connect.offsets.StoredPlan;
+import com.clickhouse.kafka.connect.source.error.IdentityConflictException;
+import com.clickhouse.kafka.connect.source.model.IntervalSet;
+import com.clickhouse.kafka.connect.source.model.KeyRange;
+import com.clickhouse.kafka.connect.source.model.Plan;
+import com.clickhouse.kafka.connect.source.model.PlanUnit;
+import com.clickhouse.kafka.connect.source.model.UnitProgress;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.junit.jupiter.api.Test;
+
+class PlanAdoptionTest {
+
+    private static final String TABLE = "shop.orders";
+
+    private static Plan plan(int index, KeyRange... ranges) {
+        List<PlanUnit> units = new java.util.ArrayList<>();
+        for (KeyRange range : ranges) {
+            units.add(PlanUnit.tile(units.size(), range, 100));
+        }
+        return Plan.of(
+                "202610",
+                0,
+                index,
+                IntervalSet.parse("1-9"),
+                List.of(List.of("id", "UInt64")),
+                units,
+                Map.of());
+    }
+
+    private static KeyRange range(String lo, String hi) {
+        return KeyRange.between(
+                lo == null ? List.of() : List.of(lo), false, hi == null ? List.of() : List.of(hi));
+    }
+
+    private final FakeOffsets offsets = new FakeOffsets();
+    private final PlanAdoption adoption = new PlanAdoption(TABLE, offsets);
+
+    private void commitUnit(Plan plan, int unit) {
+        StoredPlan stored = StoredPlan.of(plan);
+        offsets.commit(
+                OffsetKeys.plan(TABLE, plan.partition(), plan.sweep(), plan.index(), stored.hash()),
+                OffsetCodec.encode(stored));
+        offsets.commit(
+                OffsetKeys.unit(TABLE, plan.partition(), plan.sweep(), plan.index(), unit),
+                OffsetCodec.encode(UnitProgress.done(stored.hash(), 100)));
+    }
+
+    @Test
+    void nothingCommittedMeansNothingToAdopt() {
+        assertEquals(Optional.empty(), adoption.committed("202610", 0));
+    }
+
+    @Test
+    void committedPlanIsAdoptedNotReplanned() {
+        Plan committed = plan(0, range(null, "5"), range("5", null));
+        commitUnit(committed, 1);
+        assertEquals(Optional.of(List.of(committed)), adoption.committed("202610", 0));
+    }
+
+    @Test
+    void aPlanCarriedInlineIsAdoptedToo() {
+        Plan committed = plan(0, range(null, null));
+        StoredPlan stored = StoredPlan.of(committed);
+        offsets.commit(
+                OffsetKeys.unit(TABLE, "202610", 0, 0, 0),
+                OffsetCodec.encode(UnitProgress.done(stored.hash(), 1), stored));
+        assertEquals(Optional.of(List.of(committed)), adoption.committed("202610", 0));
+    }
+
+    @Test
+    void severalCommittedPlansAreAdoptedWhenTheyCoverTheWholeKey() {
+        Plan first = plan(0, range(null, "5"), range("5", "9"));
+        Plan second = plan(1, range("9", null));
+        commitUnit(first, 0);
+        commitUnit(second, 0);
+        assertEquals(Optional.of(List.of(first, second)), adoption.committed("202610", 0));
+    }
+
+    @Test
+    void aSweepWithAPlanMissingStops() {
+        // plan 1 was never committed, so its key range [9, 20) can't be read again identically
+        Plan first = plan(0, range(null, "9"));
+        Plan third = plan(2, range("20", null));
+        commitUnit(first, 0);
+        commitUnit(third, 0);
+        assertThrows(IdentityConflictException.class, () -> adoption.committed("202610", 0));
+    }
+}

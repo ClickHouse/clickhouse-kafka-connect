@@ -6,24 +6,65 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.clickhouse.kafka.connect.source.connect.ConnectorParts;
+import com.clickhouse.kafka.connect.source.connect.TaskConfigs;
+import com.clickhouse.kafka.connect.source.connect.offsets.OffsetKeys;
+import com.clickhouse.kafka.connect.source.error.IneligibleTableException;
+import com.clickhouse.kafka.connect.source.model.Mark;
+import com.clickhouse.kafka.connect.source.model.Part;
+import com.clickhouse.kafka.connect.source.validation.rules.table.FakeMetadata;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.apache.kafka.common.config.Config;
 import org.apache.kafka.common.config.ConfigValue;
 import org.apache.kafka.connect.errors.ConnectException;
 import org.apache.kafka.connect.source.ConnectorTransactionBoundaries;
 import org.apache.kafka.connect.source.ExactlyOnceSupport;
 import org.apache.kafka.connect.source.SourceConnector;
+import org.apache.kafka.connect.source.SourceConnectorContext;
+import org.apache.kafka.connect.storage.OffsetStorageReader;
 import org.junit.jupiter.api.Test;
 
 class ClickHouseSourceConnectorTest {
 
-    private final ClickHouseSourceConnector connector = new ClickHouseSourceConnector();
+    private final FakeMetadata metadata = new FakeMetadata();
+    private final ClickHouseSourceConnector connector =
+            new ClickHouseSourceConnector(
+                    (config, offsets) -> ConnectorParts.of(config, metadata, offsets, () -> {}));
+
+    ClickHouseSourceConnectorTest() {
+        connector.initialize(
+                new SourceConnectorContext() {
+                    @Override
+                    public OffsetStorageReader offsetStorageReader() {
+                        return new OffsetStorageReader() {
+                            @Override
+                            public <T> Map<String, Object> offset(Map<String, T> partition) {
+                                return null;
+                            }
+
+                            @Override
+                            public <T> Map<Map<String, T>, Map<String, Object>> offsets(
+                                    Collection<Map<String, T>> partitions) {
+                                return Map.of();
+                            }
+                        };
+                    }
+
+                    @Override
+                    public void requestTaskReconfiguration() {}
+
+                    @Override
+                    public void raiseError(Exception e) {}
+                });
+    }
 
     @Test
     void versionComesFromTheVersionFile() throws IOException {
@@ -41,9 +82,58 @@ class ClickHouseSourceConnectorTest {
     }
 
     @Test
-    void startsNoTasksYet() {
+    void eachTaskGetsItsTilesAndTheSettings() {
+        metadata.parts.add(new Part("all_1_2_1", "all", 1, 2, 1, 3_000, "h"));
+        for (long k = 0; k < 30; k++) {
+            metadata.marks.add(new Mark("all_1_2_1", 100, Optional.of(List.of(Long.toString(k)))));
+        }
         connector.start(safeProps());
-        assertTrue(connector.taskConfigs(4).isEmpty());
+        List<Map<String, String>> configs = connector.taskConfigs(2);
+        assertEquals(2, configs.size());
+        int units = 0;
+        for (Map<String, String> config : configs) {
+            assertEquals("orders", config.get("clickhouse.table"));
+            units += TaskConfigs.decode(config).units().size();
+        }
+        // 3,000 rows at W = 1,000: tiles of at most 900 rows
+        assertEquals(4, units);
+    }
+
+    @Test
+    void anEmptyTableStartsOneIdleTask() {
+        connector.start(safeProps());
+        List<Map<String, String>> configs = connector.taskConfigs(4);
+        assertEquals(1, configs.size());
+        assertEquals(List.of(), TaskConfigs.decode(configs.get(0)).units());
+    }
+
+    @Test
+    void startRefusesAnIneligibleTable() {
+        metadata.settings.clear();
+        assertThrows(IneligibleTableException.class, () -> connector.start(safeProps()));
+    }
+
+    @Test
+    void alterOffsetsRefusesAnUnreadableValue() {
+        Map<String, Object> key = OffsetKeys.unit("shop.orders", "all", 0, 0, 0);
+        Map<String, Object> value = Map.of("v", 1L, "s", "done");
+        assertThrows(
+                ConnectException.class,
+                () -> connector.alterOffsets(safeProps(), Map.of(key, value)));
+    }
+
+    @Test
+    void alterOffsetsAcceptsAReset() {
+        Map<Map<String, ?>, Map<String, ?>> reset = new HashMap<>();
+        reset.put(OffsetKeys.unit("shop.orders", "all", 0, 0, 0), null);
+        assertTrue(connector.alterOffsets(safeProps(), reset));
+    }
+
+    @Test
+    void alterOffsetsRefusesAnotherTablesOffsets() {
+        Map<Map<String, ?>, Map<String, ?>> reset = new HashMap<>();
+        reset.put(OffsetKeys.unit("shop.other", "all", 0, 0, 0), null);
+        assertThrows(ConnectException.class, () -> connector.alterOffsets(safeProps(), reset));
     }
 
     @Test
@@ -88,6 +178,7 @@ class ClickHouseSourceConnectorTest {
         props.put("exactly.once.support", "required");
         props.put("transaction.boundary", "connector");
         props.put("errors.retry.timeout", "-1");
+        props.put("max.rows.per.transaction", "1000");
         return props;
     }
 

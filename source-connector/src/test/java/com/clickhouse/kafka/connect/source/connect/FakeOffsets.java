@@ -1,0 +1,33 @@
+package com.clickhouse.kafka.connect.source.connect;
+
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.Map;
+import org.apache.kafka.connect.storage.OffsetStorageReader;
+
+/** The committed offsets, as Connect's reader hands them out. */
+final class FakeOffsets implements OffsetStorageReader {
+
+    final Map<Map<String, ?>, Map<String, Object>> committed = new HashMap<>();
+
+    void commit(Map<String, ?> key, Map<String, Object> value) {
+        committed.put(key, value);
+    }
+
+    @Override
+    public <T> Map<String, Object> offset(Map<String, T> partition) {
+        return committed.get(partition);
+    }
+
+    @Override
+    public <T> Map<Map<String, T>, Map<String, Object>> offsets(
+            Collection<Map<String, T>> partitions) {
+        Map<Map<String, T>, Map<String, Object>> found = new HashMap<>();
+        for (Map<String, T> key : partitions) {
+            if (committed.containsKey(key)) {
+                found.put(key, committed.get(key));
+            }
+        }
+        return found;
+    }
+}

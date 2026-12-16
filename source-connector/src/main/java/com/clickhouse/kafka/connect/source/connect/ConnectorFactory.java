@@ -1,7 +1,11 @@
 package com.clickhouse.kafka.connect.source.connect;
 
+import com.clickhouse.kafka.connect.source.clickhouse.ClickHouseConnection;
+import com.clickhouse.kafka.connect.source.clickhouse.ClickHouseMetadata;
+import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.validation.Checkpoints;
 import com.clickhouse.kafka.connect.source.validation.Validators;
+import org.apache.kafka.connect.storage.OffsetStorageReader;
 
 /** Builds the connector's objects: the checks Connect's callbacks run. */
 public final class ConnectorFactory {
@@ -11,6 +15,18 @@ public final class ConnectorFactory {
     /** The validators the connector and its tasks run; user rules are added here. */
     public static Validators validators() {
         return Validators.builtIn();
+    }
+
+    /** Opens the connection and checks the table at {@code start()}. */
+    public static ConnectorParts create(SourceConfig config, OffsetStorageReader offsets) {
+        ClickHouseConnection connection = ClickHouseConnection.open(config);
+        try {
+            return ConnectorParts.of(
+                    config, new ClickHouseMetadata(connection, config), offsets, connection::close);
+        } catch (RuntimeException e) {
+            connection.close();
+            throw e;
+        }
     }
 
     /** For {@code validate()} and {@code start()}, which Connect may call on a fresh instance. */
