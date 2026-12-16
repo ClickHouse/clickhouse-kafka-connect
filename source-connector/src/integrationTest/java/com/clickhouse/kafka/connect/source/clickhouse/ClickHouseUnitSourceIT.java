@@ -99,6 +99,48 @@ class ClickHouseUnitSourceIT {
         settle();
     }
 
+    // no row matches the key range, so only the marker rows can prove the block covered
+    private ReadUnit beyondEveryKey(String table) {
+        return ReadUnit.tile(
+                "all",
+                closedSet(table),
+                List.of("id"),
+                KeyRange.between(List.of("100000000"), false, List.of()),
+                null);
+    }
+
+    @Test
+    void partsYoungerThanTheMarginAreNotCounted() throws InterruptedException {
+        sql("CREATE TABLE {db}.y (id UInt64) ENGINE = MergeTree ORDER BY id" + BLOCK_SETTINGS);
+        sql("SYSTEM STOP MERGES {db}.y");
+        sql("INSERT INTO {db}.y SELECT number FROM numbers(10)");
+        assertFalse(source("y").read(beyondEveryKey("y")).isComplete(), "read at once");
+        settle();
+        assertTrue(source("y").read(beyondEveryKey("y")).isComplete(), "read after the margin");
+    }
+
+    @Test
+    void coverageQueryReadsNoTableRows() throws InterruptedException {
+        sql("CREATE TABLE {db}.r (id UInt64) ENGINE = MergeTree ORDER BY id" + BLOCK_SETTINGS);
+        sql("SYSTEM STOP MERGES {db}.r");
+        sql("INSERT INTO {db}.r SELECT number FROM numbers(100000)");
+        sql("INSERT INTO {db}.r SELECT number FROM numbers(100000, 100000)");
+        settle();
+        assertTrue(source("r").read(beyondEveryKey("r")).isComplete());
+        sql("SYSTEM FLUSH LOGS");
+        long readRows =
+                connection
+                        .query(
+                                "SELECT read_rows FROM system.query_log WHERE type = 'QueryFinish'"
+                                        + " AND query LIKE {db:String} AND query LIKE '%system.parts%'"
+                                        + " ORDER BY event_time_microseconds DESC LIMIT 1",
+                                Map.of("db", "%" + database + ".r%"))
+                        .get(0)
+                        .getLong("read_rows");
+        // the key range prunes every granule; the markers come from system.parts, not the table
+        assertTrue(readRows < 8_192, readRows + " rows read");
+    }
+
     @Test
     void aForgedPlanValueStopsInsideTheAdapter() throws InterruptedException {
         orders();
