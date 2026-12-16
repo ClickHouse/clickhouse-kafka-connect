@@ -36,7 +36,12 @@ public final class TilePlanner {
      *     with more rows
      */
     public TilePlanner(long maxRowsPerTransaction) {
-        this.tileRows = Math.max(1, (long) (maxRowsPerTransaction * FILL));
+        this.tileRows = tileRows(maxRowsPerTransaction);
+    }
+
+    /** The most rows a tile is planned to: 90% of W. */
+    static long tileRows(long maxRowsPerTransaction) {
+        return Math.max(1, (long) (maxRowsPerTransaction * FILL));
     }
 
     /**
