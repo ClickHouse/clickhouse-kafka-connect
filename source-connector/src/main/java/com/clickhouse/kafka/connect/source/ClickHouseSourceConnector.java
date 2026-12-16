@@ -61,8 +61,7 @@ public final class ClickHouseSourceConnector extends SourceConnector {
         this.watch =
                 PlanWatch.every(
                         config.catchUpCheckIntervalMs(),
-                        started::reconfigurationReason,
-                        started::generation,
+                        started::planStatus,
                         context()::requestTaskReconfiguration,
                         context()::raiseError);
     }

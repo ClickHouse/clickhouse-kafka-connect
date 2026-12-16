@@ -6,7 +6,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
-import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -24,8 +23,7 @@ public final class PlanWatch implements AutoCloseable {
     private static final Logger LOG = LoggerFactory.getLogger(PlanWatch.class);
     private static final long STOP_WAIT_MS = 5_000;
 
-    private final Supplier<Optional<String>> reason;
-    private final IntSupplier generation;
+    private final Supplier<PlanStatus> status;
     private final Runnable requestReconfiguration;
     private final Consumer<Exception> raiseError;
     private final ScheduledExecutorService scheduler;
@@ -33,12 +31,10 @@ public final class PlanWatch implements AutoCloseable {
     private int checksSinceRequest;
 
     private PlanWatch(
-            Supplier<Optional<String>> reason,
-            IntSupplier generation,
+            Supplier<PlanStatus> status,
             Runnable requestReconfiguration,
             Consumer<Exception> raiseError) {
-        this.reason = reason;
-        this.generation = generation;
+        this.status = status;
         this.requestReconfiguration = requestReconfiguration;
         this.raiseError = raiseError;
         this.scheduler =
@@ -53,18 +49,17 @@ public final class PlanWatch implements AutoCloseable {
     /**
      * Starts the check.
      *
-     * @param reason why the tasks need new configs, if they do
-     * @param generation counts the task configs handed out so far
+     * @param status why the tasks need new configs, if they do, with the generation of task configs
+     *     it checked
      * @param raiseError fails the connector with a stop the check found, which no new plan can
      *     resolve; the check ends then
      */
     public static PlanWatch every(
             long intervalMs,
-            Supplier<Optional<String>> reason,
-            IntSupplier generation,
+            Supplier<PlanStatus> status,
             Runnable requestReconfiguration,
             Consumer<Exception> raiseError) {
-        PlanWatch watch = new PlanWatch(reason, generation, requestReconfiguration, raiseError);
+        PlanWatch watch = new PlanWatch(status, requestReconfiguration, raiseError);
         watch.scheduler.scheduleWithFixedDelay(
                 watch::check, intervalMs, intervalMs, TimeUnit.MILLISECONDS);
         return watch;
@@ -73,8 +68,9 @@ public final class PlanWatch implements AutoCloseable {
     // only the scheduler's thread runs it
     private void check() {
         try {
-            Optional<String> stale = reason.get();
-            int current = generation.getAsInt();
+            PlanStatus checked = status.get();
+            Optional<String> stale = checked.reason();
+            int current = checked.generation();
             if (stale.isEmpty()) {
                 return;
             }
@@ -93,7 +89,7 @@ public final class PlanWatch implements AutoCloseable {
             raiseError.accept(e);
         } catch (RuntimeException e) {
             if (scheduler.isShutdown()) {
-                // the connector stops: the read was interrupted
+                // the connector stops and interrupted the read; Connect's reader logs that itself
                 return;
             }
             // the tasks check their plans themselves; the next check tries again

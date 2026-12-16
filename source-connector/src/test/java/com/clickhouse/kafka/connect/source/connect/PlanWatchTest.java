@@ -42,9 +42,8 @@ class PlanWatchTest {
                         5,
                         () -> {
                             checks.incrementAndGet();
-                            return reason.get();
+                            return new PlanStatus(generation.get(), reason.get());
                         },
-                        generation::get,
                         requests::incrementAndGet,
                         raised::add);
     }

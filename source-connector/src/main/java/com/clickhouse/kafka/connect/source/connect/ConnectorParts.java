@@ -19,7 +19,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import org.apache.kafka.connect.storage.OffsetStorageReader;
 
@@ -32,8 +31,8 @@ public final class ConnectorParts implements AutoCloseable {
     private final Validators validators;
     private final Runnable closeConnection;
     private final PlanAdoption adoption;
-    private volatile PlanCheck check;
-    private final AtomicInteger generation = new AtomicInteger();
+    // the check and the generation it checks, published together
+    private volatile Handout handout;
 
     private ConnectorParts(
             SourceConfig config,
@@ -47,7 +46,7 @@ public final class ConnectorParts implements AutoCloseable {
         this.validators = validators;
         this.closeConnection = closeConnection;
         this.adoption = new PlanAdoption(table(), offsets, Thread::sleep);
-        this.check = newCheck(List.of());
+        this.handout = new Handout(newCheck(List.of()), 0);
     }
 
     /** Checks the table, which may have changed since {@code validate()}. */
@@ -68,7 +67,7 @@ public final class ConnectorParts implements AutoCloseable {
      */
     public List<Map<String, String>> taskConfigs(Map<String, String> props, int maxTasks) {
         boolean slots = config.mode() != Mode.SNAPSHOT;
-        PlanCheck last = check;
+        Handout last = handout;
         List<Plan> plans =
                 config.mode() == Mode.INCREMENTAL
                         ? List.of()
@@ -78,20 +77,16 @@ public final class ConnectorParts implements AutoCloseable {
                                         validators,
                                         config.maxRowsPerTransaction(),
                                         this::delivered,
-                                        partition -> last.handedOut(partition, Plan.SNAPSHOT_SWEEP))
+                                        partition ->
+                                                last.check.handedOut(
+                                                        partition, Plan.SNAPSHOT_SWEEP))
                                 .plans();
         List<Map<String, String>> configs = new ArrayList<>();
         for (TaskAssignment task : TaskAssigner.assign(plans, maxTasks, slots)) {
             configs.add(TaskConfigs.encode(props, task));
         }
-        check = newCheck(plans);
-        generation.incrementAndGet();
+        handout = new Handout(newCheck(plans), last.generation + 1);
         return configs;
-    }
-
-    /** How many times task configs were handed out. */
-    public int generation() {
-        return generation.get();
     }
 
     /**
@@ -104,7 +99,18 @@ public final class ConnectorParts implements AutoCloseable {
      *     unreadable
      */
     public Optional<String> reconfigurationReason() {
-        return check.reconfigurationReason();
+        return planStatus().reason();
+    }
+
+    /**
+     * The check of the last handed-out plans, with the generation it checked.
+     *
+     * @throws com.clickhouse.kafka.connect.source.error.SourceConnectorException as {@link
+     *     #reconfigurationReason}
+     */
+    public PlanStatus planStatus() {
+        Handout checked = handout;
+        return new PlanStatus(checked.generation, checked.check.reconfigurationReason());
     }
 
     // a slot task checks the active partitions for a snapshot its config lacks only when tiles and
@@ -138,5 +144,15 @@ public final class ConnectorParts implements AutoCloseable {
     @Override
     public void close() {
         closeConnection.run();
+    }
+
+    private static final class Handout {
+        final PlanCheck check;
+        final int generation;
+
+        Handout(PlanCheck check, int generation) {
+            this.check = check;
+            this.generation = generation;
+        }
     }
 }

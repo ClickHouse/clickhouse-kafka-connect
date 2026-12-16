@@ -189,4 +189,13 @@ class ConnectorPartsTest {
         assertEquals(Optional.empty(), parts.reconfigurationReason());
         assertEquals(before, metadata.activePartsReads);
     }
+
+    @Test
+    void theStatusNamesTheGenerationItChecked() {
+        part(1);
+        assertEquals(0, parts.planStatus().generation());
+        handedOut(1);
+        handedOut(2);
+        assertEquals(2, parts.planStatus().generation());
+    }
 }
