@@ -20,7 +20,9 @@ import org.apache.kafka.connect.data.Timestamp;
  * <p>With a schema: the same types, logical names, parameters and Java values, including their
  * classes ({@code Byte} isn't {@code Integer}). A required field may come back optional (Protobuf
  * reads every field so): the values are still the same. A name or parameter the converter adds
- * where the sent schema has none isn't a loss: Avro and Protobuf must name every record.
+ * where the sent schema has none isn't a loss: Avro and Protobuf must name every record. A name or
+ * parameter that doesn't come back is a lost label, kept apart: the values are compared all the
+ * same.
  *
  * <p>Without a schema (JSON without schemas): the value must be what the sent one looks like as
  * plain JSON, so a reader who knows the schema gets it back: integers as {@code Long}, floats as
@@ -31,16 +33,49 @@ final class ConnectValues {
 
     private ConnectValues() {}
 
-    /** Empty if {@code actual} is {@code expected}; else the first difference. */
-    static Optional<String> difference(
+    /** How a value came back: its first difference in value or shape, and its first lost label. */
+    static final class Comparison {
+
+        private final Optional<String> value;
+        private final Optional<String> label;
+
+        private Comparison(Optional<String> value, Optional<String> label) {
+            this.value = value;
+            this.label = label;
+        }
+
+        /** A value that didn't come back at all, or not as a value of its column. */
+        static Comparison lost(String why) {
+            return new Comparison(Optional.of(why), Optional.empty());
+        }
+
+        /** The first difference in value or shape, if any. */
+        Optional<String> value() {
+            return value;
+        }
+
+        /** The first logical name or parameter that didn't come back, if any. */
+        Optional<String> label() {
+            return label;
+        }
+    }
+
+    /** How {@code actual} differs from {@code expected}. */
+    static Comparison compare(
             Schema expectedSchema, Object expected, Schema actualSchema, Object actual) {
         if (actualSchema == null) {
             Object plain = plain(expectedSchema, expected);
-            return Objects.equals(plain, actual)
-                    ? Optional.empty()
-                    : Optional.of("expected " + describe(plain) + ", got " + describe(actual));
+            return new Comparison(
+                    Objects.equals(plain, actual)
+                            ? Optional.empty()
+                            : Optional.of(
+                                    "expected " + describe(plain) + ", got " + describe(actual)),
+                    Optional.empty());
         }
-        return difference("", expectedSchema, expected, actualSchema, actual);
+        List<String> labels = new ArrayList<>();
+        Optional<String> value =
+                difference("", expectedSchema, expected, actualSchema, actual, labels);
+        return new Comparison(value, labels.stream().findFirst());
     }
 
     private static Optional<String> difference(
@@ -48,11 +83,13 @@ final class ConnectValues {
             Schema expectedSchema,
             Object expected,
             Schema actualSchema,
-            Object actual) {
-        Optional<String> schema = schemaDifference(path, expectedSchema, actualSchema);
-        if (schema.isPresent()) {
-            return schema;
+            Object actual,
+            List<String> labels) {
+        Optional<String> shape = shapeDifference(path, expectedSchema, actualSchema);
+        if (shape.isPresent()) {
+            return shape;
         }
+        labelDifference(path, expectedSchema, actualSchema).ifPresent(labels::add);
         if (expected == null || actual == null) {
             return expected == actual ? Optional.empty() : valueDifference(path, expected, actual);
         }
@@ -65,7 +102,8 @@ final class ConnectValues {
                                     field.schema(),
                                     ((Struct) expected).get(field),
                                     actualSchema.field(field.name()).schema(),
-                                    ((Struct) actual).get(field.name()));
+                                    ((Struct) actual).get(field.name()),
+                                    labels);
                     if (d.isPresent()) {
                         return d;
                     }
@@ -84,7 +122,8 @@ final class ConnectValues {
                                     expectedSchema.valueSchema(),
                                     expectedList.get(i),
                                     actualSchema.valueSchema(),
-                                    actualList.get(i));
+                                    actualList.get(i),
+                                    labels);
                     if (d.isPresent()) {
                         return d;
                     }
@@ -105,7 +144,8 @@ final class ConnectValues {
                                     expectedSchema.valueSchema(),
                                     entry.getValue(),
                                     actualSchema.valueSchema(),
-                                    actualMap.get(entry.getKey()));
+                                    actualMap.get(entry.getKey()),
+                                    labels);
                     if (d.isPresent()) {
                         return d;
                     }
@@ -118,7 +158,8 @@ final class ConnectValues {
         }
     }
 
-    private static Optional<String> schemaDifference(String path, Schema expected, Schema actual) {
+    // a type, optionality or field list that differs: the values can't be compared
+    private static Optional<String> shapeDifference(String path, Schema expected, Schema actual) {
         if (expected.type() != actual.type()) {
             return Optional.of(
                     path + ": schema " + expected.type() + " came back " + actual.type());
@@ -131,6 +172,18 @@ final class ConnectValues {
                             + " came back "
                             + actual.isOptional());
         }
+        if (expected.type() == Schema.Type.STRUCT) {
+            List<String> expectedFields = names(expected);
+            List<String> actualFields = names(actual);
+            if (!expectedFields.equals(actualFields)) {
+                return Optional.of(
+                        path + ": fields " + expectedFields + " came back " + actualFields);
+            }
+        }
+        return Optional.empty();
+    }
+
+    private static Optional<String> labelDifference(String path, Schema expected, Schema actual) {
         if (expected.name() != null && !expected.name().equals(actual.name())) {
             return Optional.of(path + ": name " + expected.name() + " came back " + actual.name());
         }
@@ -146,14 +199,6 @@ final class ConnectValues {
                                 + p
                                 + " came back "
                                 + actualParameters.get(p.getKey()));
-            }
-        }
-        if (expected.type() == Schema.Type.STRUCT) {
-            List<String> expectedFields = names(expected);
-            List<String> actualFields = names(actual);
-            if (!expectedFields.equals(actualFields)) {
-                return Optional.of(
-                        path + ": fields " + expectedFields + " came back " + actualFields);
             }
         }
         return Optional.empty();

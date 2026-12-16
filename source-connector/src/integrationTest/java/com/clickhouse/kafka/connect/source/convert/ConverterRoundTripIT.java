@@ -19,7 +19,6 @@ import com.clickhouse.kafka.connect.source.validation.Validators;
 import com.clickhouse.kafka.connect.source.validation.rules.table.RecordFormat;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -119,7 +118,6 @@ class ConverterRoundTripIT {
     // a flattened Nested column is named nst.a; Avro and Protobuf names are identifiers
     private static final Set<String> NOT_IDENTIFIERS =
             Set.of("my col", "t_sp", "nst.a", "nst.b", "1c");
-    private static final String LABEL_LOSS = ": name ";
     private static final String CONVERTER_CAPABILITY = "column.converter-capability";
 
     private ClickHouseConnection connection;
@@ -164,17 +162,16 @@ class ConverterRoundTripIT {
 
     private void assertKnownLosses(
             ValueConverter converter, boolean textModes, Map<String, String> modes) {
-        Map<String, String> losses = losses(converter, modes);
-        Set<String> labelsLost =
-                losses.entrySet().stream()
-                        .filter(e -> e.getValue().contains(LABEL_LOSS))
-                        .map(Map.Entry::getKey)
-                        .collect(Collectors.toCollection(TreeSet::new));
-        Set<String> valuesLost = new TreeSet<>(losses.keySet());
-        valuesLost.removeAll(labelsLost);
-        assertEquals(valueLosses(converter, textModes), valuesLost, losses.toString());
-        assertEquals(labelLosses(converter, textModes), labelsLost, losses.toString());
-        assertEquals(valuesLost, refusedAtStart(converter, modes), losses.toString());
+        Map<String, String> valueLosses = new TreeMap<>();
+        Map<String, String> labelLosses = new TreeMap<>();
+        roundTrips(converter, modes, valueLosses, labelLosses);
+        // a column whose value is lost doesn't also count for its label
+        labelLosses.keySet().removeAll(valueLosses.keySet());
+        String losses = "values: " + valueLosses + ", labels: " + labelLosses;
+        Set<String> valuesLost = valueLosses.keySet();
+        assertEquals(valueLosses(converter, textModes), valuesLost, losses);
+        assertEquals(labelLosses(converter, textModes), labelLosses.keySet(), losses);
+        assertEquals(valuesLost, refusedAtStart(converter, modes), losses);
     }
 
     // the columns the connector refuses to start with, set up to send through this converter
@@ -261,28 +258,30 @@ class ConverterRoundTripIT {
         return all;
     }
 
-    // column -> how it came back wrong, for every column that didn't come back exactly
-    private Map<String, String> losses(ValueConverter valueConverter, Map<String, String> modes) {
+    // column -> how its values came back wrong, and how its labels did, for every column
+    private void roundTrips(
+            ValueConverter valueConverter,
+            Map<String, String> modes,
+            Map<String, String> valueLosses,
+            Map<String, String> labelLosses) {
         // without a value converter in the settings, the task's checks let every column through
         Map<String, String> props = ClickHouseServer.props(database, "t");
         props.remove(ClickHouseServer.VALUE_CONVERTER);
         props.putAll(modes);
         Converter converter = valueConverter.create();
-        Map<String, String> losses = new TreeMap<>();
         for (SourceRecord record : records(props)) {
             Struct value = (Struct) record.value();
+            String row = "row " + value.get("id") + " ";
             for (Field field : value.schema().fields()) {
-                if (losses.containsKey(field.name())) {
-                    continue;
-                }
-                roundTrip(converter, value, field)
-                        .ifPresent(loss -> losses.put(field.name(), loss));
+                ConnectValues.Comparison back = roundTrip(converter, value, field);
+                back.value().ifPresent(d -> valueLosses.putIfAbsent(field.name(), row + d));
+                back.label().ifPresent(d -> labelLosses.putIfAbsent(field.name(), row + d));
             }
         }
-        return losses;
     }
 
-    private static Optional<String> roundTrip(Converter converter, Struct value, Field field) {
+    private static ConnectValues.Comparison roundTrip(
+            Converter converter, Struct value, Field field) {
         Schema schema =
                 SchemaBuilder.struct()
                         .name(value.schema().name())
@@ -295,28 +294,25 @@ class ConverterRoundTripIT {
             byte[] bytes = converter.fromConnectData(topic, schema, sent);
             back = converter.toConnectData(topic, bytes);
         } catch (RuntimeException e) {
-            return Optional.of(e.getClass().getSimpleName() + ": " + e.getMessage());
+            return ConnectValues.Comparison.lost(
+                    e.getClass().getSimpleName() + ": " + e.getMessage());
         }
         // the column's own schema and value; the record's name isn't the column's
-        Optional<String> difference;
         if (back.schema() == null) {
-            difference =
-                    ConnectValues.difference(
-                            field.schema(),
-                            value.get(field),
-                            null,
-                            ((Map<?, ?>) back.value()).get(field.name()));
-        } else if (back.schema().field(field.name()) == null) {
-            difference = Optional.of(": the field didn't come back");
-        } else {
-            difference =
-                    ConnectValues.difference(
-                            field.schema(),
-                            value.get(field),
-                            back.schema().field(field.name()).schema(),
-                            ((Struct) back.value()).get(field.name()));
+            return ConnectValues.compare(
+                    field.schema(),
+                    value.get(field),
+                    null,
+                    ((Map<?, ?>) back.value()).get(field.name()));
         }
-        return difference.map(d -> "row " + value.get("id") + " " + d);
+        if (back.schema().field(field.name()) == null) {
+            return ConnectValues.Comparison.lost(": the field didn't come back");
+        }
+        return ConnectValues.compare(
+                field.schema(),
+                value.get(field),
+                back.schema().field(field.name()).schema(),
+                ((Struct) back.value()).get(field.name()));
     }
 
     private static List<SourceRecord> records(Map<String, String> props) {
