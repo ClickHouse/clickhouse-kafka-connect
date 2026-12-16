@@ -94,4 +94,11 @@ class PlanAdoptionTest {
         commitUnit(third, 0);
         assertThrows(IdentityConflictException.class, () -> adoption.committed("202610", 0));
     }
+
+    @Test
+    void aLaterPlanCommittedWithoutTheFirstStops() {
+        // the largest unit came first and belonged to plan 1; plan 0 has nothing committed
+        commitUnit(plan(1, range("9", null)), 0);
+        assertThrows(IdentityConflictException.class, () -> adoption.committed("202610", 0));
+    }
 }

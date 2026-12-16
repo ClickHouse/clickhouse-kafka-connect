@@ -74,17 +74,18 @@ final class SnapshotPlanning {
         return plans;
     }
 
-    // the table's own spelling of each key expression, with the index's type for it
+    // the table's own spelling of each key expression, with the index's type for it; the index
+    // holds the primary key, which may be a prefix of the sort key
     private List<List<String>> keyColumns() {
         List<String> expressions =
                 metadata.snapshot().table().orElseThrow().sortingKeyExpressions();
         List<List<String>> types = metadata.sortKey();
-        if (expressions.size() != types.size()) {
+        if (types.size() > expressions.size()) {
             throw new IllegalStateException(
                     "sort key " + expressions + " doesn't match the index columns " + types);
         }
         List<List<String>> columns = new ArrayList<>();
-        for (int i = 0; i < expressions.size(); i++) {
+        for (int i = 0; i < types.size(); i++) {
             columns.add(List.of(expressions.get(i), types.get(i).get(1)));
         }
         return columns.subList(0, TilePlanner.keyPrefix(columns));

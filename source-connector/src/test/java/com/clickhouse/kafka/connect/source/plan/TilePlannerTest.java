@@ -221,4 +221,26 @@ class TilePlannerTest {
                     "plan " + p.index());
         }
     }
+
+    @Test
+    void edgeUnitsCarryTheRowsOfGranulesWithoutACut() {
+        List<List<String>> key = List.of(List.of("n", "Nullable(Int32)"));
+        List<PlanUnit> units =
+                units(plan(key, List.of(mark(800, 1L), mark(800, 2L), noCut(5_000), noCut(5_000))));
+        PlanUnit edge = units.get(units.size() - 1);
+        assertEquals(Optional.of("isNull(n)"), edge.extraPredicate());
+        assertEquals(10_000, edge.estimatedRows());
+    }
+
+    @Test
+    void noPlanIsEverEmpty() {
+        List<Mark> marks = new ArrayList<>();
+        // the long value is a cut, so a unit bounded by it alone is over the size budget
+        marks.add(mark(900, 1L));
+        marks.add(
+                new Mark("all_1_10_1", 900, Optional.of(List.of("'" + "x".repeat(150_000) + "'"))));
+        for (Plan p : plan(List.of(List.of("s", "String")), marks)) {
+            assertTrue(!p.units().isEmpty(), "plan " + p.index());
+        }
+    }
 }

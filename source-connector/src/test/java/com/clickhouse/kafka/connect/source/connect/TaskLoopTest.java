@@ -27,6 +27,7 @@ import com.clickhouse.kafka.connect.source.model.RowId;
 import com.clickhouse.kafka.connect.source.model.UnitProgress;
 import com.clickhouse.kafka.connect.source.model.UnitSource;
 import com.clickhouse.kafka.connect.source.plan.TaskAssigner;
+import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
 import dev.failsafe.Failsafe;
 import java.time.Clock;
 import java.time.Instant;
@@ -131,6 +132,10 @@ class TaskLoopTest {
     }
 
     private TaskLoop loop(Plan plan, Function<ReadUnit, ReadResult> source) {
+        return loop(TaskAssigner.assign(List.of(plan), 1).get(0), source);
+    }
+
+    private TaskLoop loop(TaskAssignment assignment, Function<ReadUnit, ReadResult> source) {
         UnitSource reader =
                 unit -> {
                     reads.add(unit);
@@ -141,7 +146,7 @@ class TaskLoopTest {
                         CONFIG, SHAPE, ConverterChain.builtIn(BuiltInConverters.of(CONFIG)));
         return new TaskLoop(
                 CONFIG,
-                TaskAssigner.assign(List.of(plan), 1).get(0),
+                assignment,
                 reader,
                 records,
                 offsets,
@@ -281,5 +286,31 @@ class TaskLoopTest {
         assertTrue(
                 bytes <= OffsetCodec.planEntryBytes(plan) + 800 * 200,
                 bytes + " bytes for 800 units");
+    }
+
+    private static Plan indexed(int index, long rows, String lower) {
+        return Plan.of(
+                "all",
+                0,
+                index,
+                IntervalSet.parse("1-9"),
+                List.of(List.of("id", "UInt64")),
+                List.of(PlanUnit.tile(0, KeyRange.between(List.of(lower), false, List.of()), rows)),
+                Map.of());
+    }
+
+    @Test
+    void aCommittedPlanIndexThisTaskDoesntHoldStillMakesItStale() throws InterruptedException {
+        Plan first = indexed(0, 10, "1");
+        Plan second = indexed(1, 5, "2");
+        TaskAssignment holdsOnlyTheFirst = TaskAssigner.assign(List.of(first, second), 2).get(0);
+        assertEquals(List.of(first), holdsOnlyTheFirst.plans());
+        // another generation committed plan 1 under a different plan
+        offsets.commit(
+                OffsetKeys.unit(TABLE, "all", 0, 1, 0),
+                OffsetCodec.encode(UnitProgress.done(StoredPlan.of(indexed(1, 5, "3")).hash(), 2)));
+        TaskLoop loop = loop(holdsOnlyTheFirst, u -> rows(u, 2));
+        assertNull(loop.poll());
+        assertTrue(reads.isEmpty());
     }
 }

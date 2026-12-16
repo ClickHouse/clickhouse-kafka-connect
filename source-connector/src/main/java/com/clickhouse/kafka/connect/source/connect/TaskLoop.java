@@ -92,7 +92,10 @@ public final class TaskLoop {
     public List<SourceRecord> poll() throws InterruptedException {
         if (dropped != null) {
             throw new DroppedRecordException(
-                    "a transform or converter dropped " + dropped + "; its row would be lost");
+                    "a transform or converter dropped "
+                            + dropped
+                            + " after its transaction committed; that row"
+                            + " is missing from the topic, so send the table again");
         }
         if (policies == null) {
             start();

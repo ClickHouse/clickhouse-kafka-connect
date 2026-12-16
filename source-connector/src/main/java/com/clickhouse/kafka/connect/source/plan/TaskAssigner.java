@@ -41,8 +41,24 @@ public final class TaskAssigner {
         }
         List<TaskAssignment> result = new ArrayList<>();
         for (int t = 0; t < tasks; t++) {
-            result.add(new TaskAssignment(t, assigned.get(t)));
+            result.add(new TaskAssignment(t, assigned.get(t), sweepPlans(plans, assigned.get(t))));
         }
         return result;
+    }
+
+    private static List<Plan> sweepPlans(List<Plan> plans, List<UnitRef> units) {
+        List<Plan> sweeps = new ArrayList<>();
+        for (Plan plan : plans) {
+            boolean touched =
+                    units.stream()
+                            .anyMatch(
+                                    u ->
+                                            u.plan().partition().equals(plan.partition())
+                                                    && u.plan().sweep() == plan.sweep());
+            if (touched) {
+                sweeps.add(plan);
+            }
+        }
+        return sweeps;
     }
 }

@@ -100,4 +100,17 @@ public final class KeyColumnType {
     public boolean numeric() {
         return NUMBERS.contains(base);
     }
+
+    /**
+     * A DateTime: cut on its epoch seconds, never its printed wall time, which repeats in a
+     * daylight-saving fold (verified on 25.8: a DateTime compares with an integer epoch).
+     */
+    public boolean epochSeconds() {
+        return base.equals("DateTime");
+    }
+
+    /** A DateTime64: cut on its epoch, read as nanoseconds and written as decimal seconds. */
+    public boolean epochNanos() {
+        return base.equals("DateTime64");
+    }
 }

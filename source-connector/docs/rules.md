@@ -49,6 +49,7 @@ Checked when the connector freezes each plan in the task configs: every problem 
 | `planning.closed-set-cap` | a partition's closed set has at most 1,000 block ranges | ON_TASK_CONFIGS | REFUSE | `SETTINGS` (`IneligibleTableException`) |
 | `planning.unit-row-limit` | every unit is planned to at most W rows | ON_TASK_CONFIGS | WARN | `WARNING` |
 | `planning.entry-size` | a plan's offset entry fits the 256 KiB offset value cap | ON_TASK_CONFIGS | REFUSE | `SETTINGS` (`IneligibleTableException`) |
+| `planning.plans-per-sweep` | a partition's snapshot fits 16 plans | ON_TASK_CONFIGS | REFUSE | `SETTINGS` (`IneligibleTableException`) |
 
 ## Plan input
 

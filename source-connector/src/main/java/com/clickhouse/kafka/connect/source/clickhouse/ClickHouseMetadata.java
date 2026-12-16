@@ -86,9 +86,10 @@ public final class ClickHouseMetadata implements MetadataSource {
         List<KeyColumnType> types = new ArrayList<>();
         for (int i = 0; i < keyColumns.size(); i++) {
             String column = ParsedColumn.quote(keyColumns.get(i).get(0));
-            sql.append(MetadataSql.markKey(i, column));
+            KeyColumnType type = KeyColumnType.of(keyColumns.get(i).get(1));
+            sql.append(MetadataSql.markKey(i, column, type));
             order.append(column).append(", ");
-            types.add(KeyColumnType.of(keyColumns.get(i).get(1)));
+            types.add(type);
         }
         sql.append(MetadataSql.MARKS_FROM).append(order).append(MetadataSql.MARKS_ORDER_END);
         Map<String, Object> params = new HashMap<>(table);

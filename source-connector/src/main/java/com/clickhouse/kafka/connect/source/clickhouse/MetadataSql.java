@@ -1,5 +1,6 @@
 package com.clickhouse.kafka.connect.source.clickhouse;
 
+import com.clickhouse.kafka.connect.source.model.KeyColumnType;
 import java.util.Set;
 
 /**
@@ -61,15 +62,28 @@ final class MetadataSql {
                     + " WHERE rows_in_granule > 0 AND part_name IN {parts:Array(String)} ORDER BY ";
     static final String MARKS_ORDER_END = "part_name, mark_number";
 
-    // NULL is flagged apart: an empty string is a key value too
-    static String markKey(int i, String quotedColumn) {
+    // NULL is flagged apart (an empty string is a key value too), and so is text that isn't valid
+    // UTF-8 or holds a NUL byte: the client would decode it into other bytes than the key's.
+    // Date-times are read as their epoch.
+    static String markKey(int i, String quotedColumn, KeyColumnType type) {
+        String value = quotedColumn;
+        if (type.epochSeconds()) {
+            value = "toUnixTimestamp(" + quotedColumn + ")";
+        } else if (type.epochNanos()) {
+            value = "toUnixTimestamp64Nano(" + quotedColumn + ")";
+        }
+        String text = "ifNull(toString(" + quotedColumn + "), '')";
         return ", ifNull(toString("
-                + quotedColumn
+                + value
                 + "), '') AS "
                 + keyValue(i)
                 + ", isNull("
                 + quotedColumn
-                + ") AS "
+                + ") OR NOT isValidUTF8("
+                + text
+                + ") OR position("
+                + text
+                + ", char(0)) > 0 AS "
                 + noValue(i);
     }
 

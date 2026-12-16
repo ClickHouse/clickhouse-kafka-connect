@@ -16,6 +16,12 @@ public final class Plan {
     /** Keeps one plan entry well under the offset size cap. */
     public static final int MAX_UNITS = 2048;
 
+    /**
+     * Plans of one partition's sweep: every task probes each of them at start, so they are bounded
+     * (about 2.9 billion rows at W = 100,000).
+     */
+    public static final int MAX_PLANS_PER_SWEEP = 16;
+
     private final String partition;
     private final int sweep;
     private final int index;

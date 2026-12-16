@@ -87,11 +87,15 @@ public final class TilePlanner {
         }
         String first = keyColumns.get(0).get(0);
         KeyColumnType firstType = KeyColumnType.of(keyColumns.get(0).get(1));
+        // granules starting with NULL or NaN hold the edge rows (both sort last)
+        long edgeRows = marks.stream().filter(m -> m.cut().isEmpty()).mapToLong(Mark::rows).sum();
         if (firstType.nullable()) {
-            units.add(PlanUnit.tile(units.size(), KeyRange.all(), "isNull(" + first + ")", 0));
+            units.add(
+                    PlanUnit.tile(units.size(), KeyRange.all(), "isNull(" + first + ")", edgeRows));
         }
         if (firstType.floating()) {
-            units.add(PlanUnit.tile(units.size(), KeyRange.all(), "isNaN(" + first + ")", 0));
+            units.add(
+                    PlanUnit.tile(units.size(), KeyRange.all(), "isNaN(" + first + ")", edgeRows));
         }
         return split(partition, sweep, closedSet, keyColumns, units, fingerprints);
     }
@@ -154,7 +158,8 @@ public final class TilePlanner {
         int bytes = fixed;
         for (PlanUnit unit : units) {
             int unitBytes = unitBytes(unit);
-            if (current.size() == Plan.MAX_UNITS || bytes + unitBytes > MAX_PLAN_BYTES) {
+            boolean full = current.size() == Plan.MAX_UNITS || bytes + unitBytes > MAX_PLAN_BYTES;
+            if (full && !current.isEmpty()) {
                 plans.add(
                         plan(
                                 partition,

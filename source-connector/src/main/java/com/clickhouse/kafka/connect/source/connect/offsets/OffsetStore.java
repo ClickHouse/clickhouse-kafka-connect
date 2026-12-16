@@ -4,7 +4,9 @@ import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
 import com.clickhouse.kafka.connect.source.plan.UnitRef;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -12,8 +14,8 @@ import org.apache.kafka.connect.storage.OffsetStorageReader;
 
 /**
  * Reads a task's committed progress once, on its first poll, when Connect has fenced the previous
- * tasks and the offsets are final. Every unit key of each of its plans is probed, so a plan
- * committed by another generation is found even where this task's plan has no unit.
+ * tasks and the offsets are final. Every unit key of every plan index of each sweep it touches is
+ * probed, so a plan committed by another generation is found wherever it lies.
  */
 public final class OffsetStore {
 
@@ -25,34 +27,48 @@ public final class OffsetStore {
      */
     public static OffsetsView read(
             OffsetStorageReader reader, String table, TaskAssignment assignment) {
+        Map<String, Map<Integer, Plan>> sweeps = new LinkedHashMap<>();
+        for (Plan plan : assignment.sweepPlans()) {
+            sweeps.computeIfAbsent(plan.partition() + "/" + plan.sweep(), k -> new HashMap<>())
+                    .put(plan.index(), plan);
+        }
         Set<UnitRef> done = new HashSet<>();
         List<String> mismatches = new ArrayList<>();
-        for (Plan plan : assignment.plans()) {
-            String hash = StoredPlan.of(plan).hash();
-            List<Map<String, Object>> keys = new ArrayList<>();
-            for (int unit = 0; unit < Plan.MAX_UNITS; unit++) {
-                keys.add(
-                        OffsetKeys.unit(table, plan.partition(), plan.sweep(), plan.index(), unit));
-            }
-            Map<Map<String, Object>, Map<String, Object>> found = reader.offsets(keys);
-            for (int unit = 0; unit < keys.size(); unit++) {
-                Map<String, Object> value = found.get(keys.get(unit));
-                if (value == null) {
-                    continue;
+        for (Map<Integer, Plan> sweep : sweeps.values()) {
+            Plan any = sweep.values().iterator().next();
+            // every plan index of the sweep: another plan's commits matter as much as our own
+            for (int index = 0; index < Plan.MAX_PLANS_PER_SWEEP; index++) {
+                Plan plan = sweep.get(index);
+                String hash = plan == null ? null : StoredPlan.of(plan).hash();
+                List<Map<String, Object>> keys = new ArrayList<>();
+                for (int unit = 0; unit < Plan.MAX_UNITS; unit++) {
+                    keys.add(OffsetKeys.unit(table, any.partition(), any.sweep(), index, unit));
                 }
-                String committed = OffsetCodec.decodeUnit(keys.get(unit), value).unit().planHash();
-                if (!committed.equals(hash)) {
-                    mismatches.add(
-                            "unit "
-                                    + unit
-                                    + " of "
-                                    + plan
-                                    + " was committed under plan "
-                                    + committed
-                                    + ", this task's is "
-                                    + hash);
-                } else if (unit < plan.units().size()) {
-                    done.add(new UnitRef(plan, unit));
+                Map<Map<String, Object>, Map<String, Object>> found = reader.offsets(keys);
+                for (int unit = 0; unit < keys.size(); unit++) {
+                    Map<String, Object> value = found.get(keys.get(unit));
+                    if (value == null) {
+                        continue;
+                    }
+                    String committed =
+                            OffsetCodec.decodeUnit(keys.get(unit), value).unit().planHash();
+                    if (!committed.equals(hash) || unit >= plan.units().size()) {
+                        mismatches.add(
+                                "unit "
+                                        + unit
+                                        + " of plan "
+                                        + index
+                                        + " of partition "
+                                        + any.partition()
+                                        + " sweep "
+                                        + any.sweep()
+                                        + " was committed under plan "
+                                        + committed
+                                        + ", this task's is "
+                                        + hash);
+                    } else {
+                        done.add(new UnitRef(plan, unit));
+                    }
                 }
             }
         }

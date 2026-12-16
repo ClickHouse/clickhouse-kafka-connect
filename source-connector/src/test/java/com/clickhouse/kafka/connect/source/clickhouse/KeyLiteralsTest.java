@@ -29,8 +29,9 @@ class KeyLiteralsTest {
     @Test
     void everythingElseIsQuotedWithItsQuotesAndBackslashesEscaped() {
         assertEquals(Optional.of("'it\\'s a \\\\ path'"), literal("String", "it's a \\ path"));
-        assertEquals(
-                Optional.of("'2026-10-01 08:26:54'"), literal("DateTime", "2026-10-01 08:26:54"));
+        assertEquals(Optional.of("'2026-10-01'"), literal("Date32", "2026-10-01"));
+        // a date-time is cut on its epoch, never its printed time
+        assertEquals(Optional.empty(), literal("DateTime", "2026-10-01 08:26:54"));
         assertEquals(Optional.of("''"), literal("LowCardinality(String)", ""));
     }
 
@@ -39,5 +40,15 @@ class KeyLiteralsTest {
         assertEquals(Optional.empty(), literal("Array(UInt8)", "[1]"));
         assertEquals(Optional.empty(), literal("FixedString(3)", "ab"));
         assertEquals(Optional.empty(), literal("String", null));
+    }
+
+    @Test
+    void dateTimesAreCutOnTheirEpochSoADaylightSavingFoldStaysInOrder() {
+        assertEquals(Optional.of("1792888200"), literal("DateTime('Europe/Berlin')", "1792888200"));
+        assertEquals(
+                Optional.of("1792888200.500000000"),
+                literal("DateTime64(3, 'Europe/Berlin')", "1792888200500000000"));
+        assertEquals(Optional.of("-1.250000000"), literal("DateTime64(3)", "-1250000000"));
+        assertEquals(Optional.of("'2026-10-25'"), literal("Date", "2026-10-25"));
     }
 }

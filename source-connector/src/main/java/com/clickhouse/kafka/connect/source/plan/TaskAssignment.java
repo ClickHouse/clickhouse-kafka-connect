@@ -4,16 +4,24 @@ import com.clickhouse.kafka.connect.source.model.Plan;
 import java.util.ArrayList;
 import java.util.List;
 
-/** One task's work: its units, largest first, and the plans they belong to. */
+/**
+ * One task's work: its units, largest first, the plans they belong to, and every plan of those
+ * plans' sweeps, which the task checks against the committed offsets as a whole.
+ */
 public final class TaskAssignment {
 
     private final int taskId;
     private final List<UnitRef> units;
     private final List<Plan> plans;
+    private final List<Plan> sweepPlans;
 
-    public TaskAssignment(int taskId, List<UnitRef> units) {
+    /**
+     * @param sweepPlans every plan of each partition's sweep this task touches, with its own
+     */
+    public TaskAssignment(int taskId, List<UnitRef> units, List<Plan> sweepPlans) {
         this.taskId = taskId;
         this.units = List.copyOf(units);
+        this.sweepPlans = List.copyOf(sweepPlans);
         List<Plan> plans = new ArrayList<>();
         for (UnitRef unit : units) {
             if (!plans.contains(unit.plan())) {
@@ -29,6 +37,11 @@ public final class TaskAssignment {
 
     public List<UnitRef> units() {
         return units;
+    }
+
+    /** Every plan of the sweeps of its units, its own included. */
+    public List<Plan> sweepPlans() {
+        return sweepPlans;
     }
 
     /** The plans of its units, in the order the units first name them. */

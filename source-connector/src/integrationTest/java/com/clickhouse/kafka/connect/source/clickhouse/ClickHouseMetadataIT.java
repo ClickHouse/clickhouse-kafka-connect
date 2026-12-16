@@ -268,4 +268,34 @@ class ClickHouseMetadataIT {
             assertTrue(rows > 0, literal);
         }
     }
+
+    @Test
+    void dateTimeCutsStayInOrderAcrossADaylightSavingFold() {
+        sql(
+                "CREATE TABLE {db}.f (t DateTime('Europe/Berlin'), id UInt64) ENGINE = MergeTree"
+                        + " ORDER BY (t, id) SETTINGS index_granularity = 1,"
+                        + " enable_block_number_column = 1, enable_block_offset_column = 1");
+        // 02:30 CEST, then 02:10 CET: later instants, earlier wall time
+        sql(
+                "INSERT INTO {db}.f VALUES (toDateTime('2026-10-25 00:30:00', 'UTC'), 1),"
+                        + " (toDateTime('2026-10-25 01:10:00', 'UTC'), 2)");
+        ClickHouseMetadata metadata = metadata("f");
+        List<Mark> marks = metadata.marks(metadata.activeParts(), 1);
+        assertEquals(
+                List.of(List.of("1792888200"), List.of("1792890600")),
+                marks.stream().map(m -> m.cut().orElseThrow()).collect(Collectors.toList()));
+    }
+
+    @Test
+    void textThatIsntValidUtf8GivesNoCut() {
+        sql(
+                "CREATE TABLE {db}.b (s String) ENGINE = MergeTree ORDER BY s"
+                        + " SETTINGS index_granularity = 1, enable_block_number_column = 1,"
+                        + " enable_block_offset_column = 1");
+        sql("INSERT INTO {db}.b SELECT unhex('C328') UNION ALL SELECT 'ok'");
+        ClickHouseMetadata metadata = metadata("b");
+        List<Mark> marks = metadata.marks(metadata.activeParts(), 1);
+        assertEquals(2, marks.size());
+        assertEquals(1, marks.stream().filter(m -> m.cut().isEmpty()).count(), marks.toString());
+    }
 }

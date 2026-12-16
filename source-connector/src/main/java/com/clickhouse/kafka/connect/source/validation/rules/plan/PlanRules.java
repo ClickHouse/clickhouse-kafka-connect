@@ -1,6 +1,7 @@
 package com.clickhouse.kafka.connect.source.validation.rules.plan;
 
 import com.clickhouse.kafka.connect.source.error.ReasonCode;
+import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.PlanUnit;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
 import com.clickhouse.kafka.connect.source.validation.rule.Checkpoint;
@@ -61,10 +62,24 @@ public final class PlanRules {
                                             + " bytes, more than "
                                             + p.maxEntryBytes());
 
+    static final Rule<PlannedPlan> PLANS_PER_SWEEP =
+            Rule.<PlannedPlan>id("planning.plans-per-sweep")
+                    .at(Checkpoint.ON_TASK_CONFIGS)
+                    .refuse(ReasonCode.SETTINGS)
+                    .describe("a partition's snapshot fits 16 plans")
+                    .when(p -> p.plan().index() >= Plan.MAX_PLANS_PER_SWEEP)
+                    .message(
+                            p ->
+                                    "partition "
+                                            + p.plan().partition()
+                                            + " needs more than "
+                                            + Plan.MAX_PLANS_PER_SWEEP
+                                            + " plans; raise max.rows.per.transaction");
+
     private PlanRules() {}
 
     public static Validator<PlannedPlan> plan() {
-        return Validator.all(CLOSED_SET_CAP, UNIT_ROW_LIMIT, ENTRY_SIZE);
+        return Validator.all(CLOSED_SET_CAP, UNIT_ROW_LIMIT, ENTRY_SIZE, PLANS_PER_SWEEP);
     }
 
     private static long largest(PlannedPlan p) {

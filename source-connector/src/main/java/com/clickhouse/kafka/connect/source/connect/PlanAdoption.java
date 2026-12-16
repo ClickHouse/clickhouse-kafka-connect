@@ -19,9 +19,6 @@ import org.apache.kafka.connect.storage.OffsetStorageReader;
  */
 final class PlanAdoption {
 
-    // bounds the probing: a sweep of more plans than this would be over 180M tiles' worth of rows
-    static final int MAX_PLANS_PER_SWEEP = 64;
-
     private final String table;
     private final OffsetStorageReader offsets;
 
@@ -37,18 +34,20 @@ final class PlanAdoption {
      *     the sweep was never committed and can't be planned again identically
      */
     Optional<List<Plan>> committed(String partition, int sweep) {
+        // every index: the first unit committed can belong to any plan of the sweep
         List<Plan> plans = new ArrayList<>();
-        for (int index = 0; index < MAX_PLANS_PER_SWEEP; index++) {
+        boolean gap = false;
+        for (int index = 0; index < Plan.MAX_PLANS_PER_SWEEP; index++) {
             Optional<Plan> plan = committedPlan(partition, sweep, index);
-            if (plan.isEmpty()) {
-                break;
+            if (plan.isPresent()) {
+                gap |= plans.size() != index;
+                plans.add(plan.get());
             }
-            plans.add(plan.get());
         }
         if (plans.isEmpty()) {
             return Optional.empty();
         }
-        if (!coversTheWholeKey(plans)) {
+        if (gap || !coversTheWholeKey(plans)) {
             throw new IdentityConflictException(
                     "partition "
                             + partition
