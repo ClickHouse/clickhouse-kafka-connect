@@ -309,7 +309,7 @@ class ClickHouseUnitSourceIT {
     @Test
     void closedSetsUpToTheRangeCapAreRead() throws InterruptedException {
         orders();
-        long[] blocks = new long[UnitQuery.MAX_CLOSED_SET_RANGES - 2];
+        long[] blocks = new long[PlanInputRules.MAX_CLOSED_SET_RANGES - 2];
         for (int i = 0; i < blocks.length; i++) {
             blocks[i] = 2L * i + 101; // past the table's own blocks
         }

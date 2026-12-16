@@ -361,7 +361,7 @@ class UnitQueryTest {
 
     @Test
     void closedSetsOverTheRangeCapAreRefused() {
-        long[] blocks = new long[UnitQuery.MAX_CLOSED_SET_RANGES + 1];
+        long[] blocks = new long[PlanInputRules.MAX_CLOSED_SET_RANGES + 1];
         for (int i = 0; i < blocks.length; i++) {
             blocks[i] = 2L * i;
         }

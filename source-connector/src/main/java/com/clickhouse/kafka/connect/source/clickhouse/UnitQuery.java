@@ -1,95 +1,72 @@
 package com.clickhouse.kafka.connect.source.clickhouse;
 
 import com.clickhouse.data.ClickHouseColumn;
-import com.clickhouse.data.ClickHouseDataType;
-import com.clickhouse.kafka.connect.source.error.IdentityConflictException;
 import com.clickhouse.kafka.connect.source.error.IneligibleTableException;
-import com.clickhouse.kafka.connect.source.model.Column;
-import com.clickhouse.kafka.connect.source.model.IntervalSet;
-import com.clickhouse.kafka.connect.source.model.KeyRange;
 import com.clickhouse.kafka.connect.source.model.ReadShape;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
  * The SQL that reads one unit. A tile also returns one marker row per part the answering server had
- * when the query started, so the same request proves which blocks it covered.
+ * when the query started, so the same request proves which blocks it covered. The select lists are
+ * built once; a unit adds only its filters.
  */
 final class UnitQuery {
 
-    /**
-     * More ranges make the query too large to parse and slow to filter; the planner stays below.
-     */
-    static final int MAX_CLOSED_SET_RANGES = 1_000;
-
-    // A part younger than this at query start may not be in the read's snapshot.
-    private static final int SETTLE_SECONDS = 1;
-
-    // Key values and edge predicates come from the plan stored in the offsets, which anyone who
-    // can write the offsets topic can change, so only plain literals and fixed forms are used.
-    private static final Pattern LITERAL =
-            Pattern.compile("-?\\d+(\\.\\d+)?([eE][+-]?\\d+)?|'([^'\\\\]|\\\\.)*'");
-    private static final Pattern EDGE = Pattern.compile("(isNull|isNaN)\\((.+)\\)");
-
     private final String database;
     private final String table;
-    private final List<Column> columns;
+    private final List<ParsedColumn> columns;
     // The sort key as the server prints it. The plan's copy comes from the offsets topic, so it is
     // only compared with this one, never written into the SQL.
     private final List<String> sortKey;
+    private final SelectList select;
+    private final KeyPredicate keyPredicate;
 
-    private UnitQuery(String database, String table, List<Column> columns, List<String> sortKey) {
+    private UnitQuery(String database, String table, ReadShape shape, List<String> sortKey) {
         this.database = database;
         this.table = table;
-        this.columns = columns;
+        this.columns =
+                shape.columns().stream()
+                        .map(ParsedColumn::new)
+                        .collect(Collectors.toUnmodifiableList());
         this.sortKey = List.copyOf(sortKey);
+        this.select = new SelectList(columns);
+        this.keyPredicate = new KeyPredicate(sortKey);
     }
 
     /** Reads the columns of {@code shape}, in its order. */
     static UnitQuery of(String database, String table, ReadShape shape, List<String> sortKey) {
-        return new UnitQuery(database, table, shape.columns(), sortKey);
+        return new UnitQuery(database, table, shape, sortKey);
     }
 
     List<String> columnNames() {
-        return columns.stream().map(Column::name).collect(Collectors.toUnmodifiableList());
+        return columns.stream().map(ParsedColumn::name).collect(Collectors.toUnmodifiableList());
     }
 
+    /**
+     * @throws com.clickhouse.kafka.connect.source.error.IdentityConflictException if the unit's
+     *     plan input breaks a {@link PlanInputRules} rule
+     */
     Statement statement(ReadUnit unit) {
-        Map<String, Object> params = new HashMap<>();
+        Map<String, Object> params = new HashMap<>(select.typeParameters());
         params.put(ReadSql.DATABASE, database);
         params.put(ReadSql.TABLE, table);
         params.put(ReadSql.PARTITION_ID, unit.partition());
-        StringBuilder sql = new StringBuilder(ReadSql.SELECT);
-        for (Column column : columns) {
-            sql.append(checked(column)).append(ReadSql.SEPARATOR);
-        }
-        sql.append(ReadSql.DATA_READER_COLUMNS)
-                .append(ReadSql.FROM_TABLE)
-                .append(ReadSql.IN_PARTITION);
+        StringBuilder sql = new StringBuilder(select.data());
         if (unit.kind() == ReadUnit.Kind.FRESH_PART) {
             params.put(ReadSql.PART_NAME, unit.part().orElseThrow());
-            sql.append(ReadSql.IN_PART);
             // the marker proves the part is there even if every row was deleted
-            sql.append(ReadSql.UNION_ALL).append(markerRows(params, ReadSql.MARKER_OF_PART));
+            sql.append(ReadSql.IN_PART)
+                    .append(ReadSql.UNION_ALL)
+                    .append(select.markers(ReadSql.MARKER_OF_PART));
             return new Statement(sql.toString(), params);
         }
-        sql.append(ReadSql.AND).append(blockPredicate(unit.requiredBlocks()));
-        List<String> key = trustedKey(unit);
-        String range = keyPredicate(parenthesized(key), unit.range());
-        if (!range.isEmpty()) {
-            sql.append(ReadSql.AND).append(range);
-        }
-        unit.extraPredicate()
-                .ifPresent(
-                        p -> sql.append(ReadSql.AND).append('(').append(edge(p, key)).append(')'));
-        sql.append(ReadSql.UNION_ALL).append(markerRows(params, ""));
+        PlanInputRules.require(unit, sortKey);
+        sql.append(keyPredicate.sql(unit)).append(ReadSql.UNION_ALL).append(select.markers(""));
         return new Statement(sql.toString(), params);
     }
 
@@ -104,7 +81,7 @@ final class UnitQuery {
      */
     void requireTypesAsAtTaskStart(List<ClickHouseColumn> resultColumns) {
         for (int i = 0; i < columns.size(); i++) {
-            Column column = columns.get(i);
+            ParsedColumn column = columns.get(i);
             if (i >= resultColumns.size()) {
                 throw new IneligibleTableException(
                         "result has no column " + (i + 1) + " for " + column.name());
@@ -120,8 +97,7 @@ final class UnitQuery {
                                 + column.name()
                                 + "; restart the connector to check the table again");
             }
-            ClickHouseColumn expectedType = ClickHouseColumn.of(column.name(), readType(column));
-            if (!comparableForm(expectedType).equals(comparableForm(resultColumn))) {
+            if (!column.comparableForm().equals(ParsedColumn.comparableForm(resultColumn))) {
                 throw new IneligibleTableException(
                         "column "
                                 + column.name()
@@ -133,205 +109,6 @@ final class UnitQuery {
                                 + " again");
             }
         }
-    }
-
-    // the type the query returns: a Map comes back as Array(Tuple(K, V))
-    private static String readType(Column column) {
-        ClickHouseColumn type = ClickHouseColumn.of(column.name(), column.type());
-        if (type.getDataType() != ClickHouseDataType.Map) {
-            return column.type();
-        }
-        return "Array(Tuple("
-                + type.getKeyInfo().getOriginalTypeName()
-                + ", "
-                + type.getValueInfo().getOriginalTypeName()
-                + "))";
-    }
-
-    // what decides the values sent; LowCardinality doesn't (and mapKeys drops it)
-    private static String comparableForm(ClickHouseColumn type) {
-        StringBuilder out =
-                new StringBuilder(type.getDataType().name())
-                        .append(type.isNullable() ? "?" : "")
-                        .append('/')
-                        .append(type.getPrecision())
-                        .append('/')
-                        .append(type.getScale())
-                        .append('/')
-                        .append(type.hasTimeZone() ? type.getTimeZone().getID() : "")
-                        .append('/')
-                        .append(String.join(",", type.getEnumConstants().getNames()))
-                        .append('[');
-        for (ClickHouseColumn nested : type.getNestedColumns()) {
-            out.append(nested.getColumnName())
-                    .append(':')
-                    .append(comparableForm(nested))
-                    .append(';');
-        }
-        return out.append(']').toString();
-    }
-
-    // A Map is read as its entries: client-v2 would collapse duplicate keys into one.
-    private static String selected(Column column, String value) {
-        String read = isMap(column) ? ReadSql.mapEntries(value) : value;
-        return read.equals(quote(column.name())) ? read : ReadSql.as(read, quote(column.name()));
-    }
-
-    private static boolean isMap(Column column) {
-        return ClickHouseColumn.of(column.name(), column.type()).getDataType()
-                == ClickHouseDataType.Map;
-    }
-
-    // client-v2 decodes text as UTF-8 and silently replaces bytes that aren't, so a column holding
-    // text anywhere in its type stops the read instead. toString renders nested values with their
-    // bytes, so one check covers Array, Map and Tuple elements too.
-    private static String checked(Column column) {
-        String name = quote(column.name());
-        if (!holdsText(ClickHouseColumn.of(column.name(), column.type()))) {
-            return selected(column, name);
-        }
-        String read = isMap(column) ? ReadSql.mapEntries(name) : name;
-        String message =
-                literal("column " + column.name() + " holds a value that is not valid UTF-8");
-        return ReadSql.as(ReadSql.validUtf8(name, read, message), name);
-    }
-
-    private static boolean holdsText(ClickHouseColumn type) {
-        ClickHouseDataType dataType = type.getDataType();
-        if (dataType == ClickHouseDataType.String || dataType == ClickHouseDataType.FixedString) {
-            return true;
-        }
-        return type.getNestedColumns().stream().anyMatch(UnitQuery::holdsText);
-    }
-
-    private static String literal(String text) {
-        return text.replace("\\", "\\\\").replace("'", "\\'");
-    }
-
-    private String markerRows(Map<String, Object> params, String partFilter) {
-        StringBuilder sql = new StringBuilder(ReadSql.SELECT);
-        for (int i = 0; i < columns.size(); i++) {
-            params.put(ReadSql.typeParameter(i), columns.get(i).type());
-            sql.append(selected(columns.get(i), ReadSql.defaultOfType(i)))
-                    .append(ReadSql.SEPARATOR);
-        }
-        return sql.append(ReadSql.MARKER_READER_COLUMNS)
-                .append(ReadSql.FROM_PARTS)
-                .append(partFilter)
-                .append(ReadSql.presentAtQueryStart(SETTLE_SECONDS))
-                .toString();
-    }
-
-    // A key expression can contain an operator that binds looser than a comparison (NOT archived):
-    // in parentheses, (NOT archived) >= 0 compares the key, not NOT (archived >= 0).
-    private static List<String> parenthesized(List<String> key) {
-        return key.stream().map(e -> "(" + e + ")").collect(Collectors.toUnmodifiableList());
-    }
-
-    // A prefix is accepted: MODIFY ORDER BY can only append, so an older plan's key is a prefix.
-    private List<String> trustedKey(ReadUnit unit) {
-        List<String> planned = unit.keyColumns();
-        if (planned.size() > sortKey.size()
-                || !sortKey.subList(0, planned.size()).equals(planned)) {
-            throw new IdentityConflictException(
-                    "plan's key " + planned + " isn't the table's sort key " + sortKey);
-        }
-        return sortKey.subList(0, planned.size());
-    }
-
-    private static String blockPredicate(IntervalSet blocks) {
-        if (blocks.rangeCount() > MAX_CLOSED_SET_RANGES) {
-            throw new IdentityConflictException(
-                    "closed set of "
-                            + blocks.rangeCount()
-                            + " ranges; at most "
-                            + MAX_CLOSED_SET_RANGES);
-        }
-        List<String> ranges = new ArrayList<>();
-        for (long[] range : blocks.ranges()) {
-            ranges.add(
-                    range[0] == range[1]
-                            ? ReadSql.block(range[0])
-                            : ReadSql.blocks(range[0], range[1]));
-        }
-        return ranges.isEmpty() ? ReadSql.NO_BLOCKS : "(" + String.join(" OR ", ranges) + ")";
-    }
-
-    private static String edge(String predicate, List<String> keyColumns) {
-        Matcher m = EDGE.matcher(predicate);
-        if (!m.matches() || !keyColumns.contains(m.group(2))) {
-            throw new IdentityConflictException(
-                    "plan carries an unexpected edge predicate: " + predicate);
-        }
-        return predicate;
-    }
-
-    private static List<String> literals(List<String> values, List<String> columns) {
-        if (values.size() > columns.size()) {
-            throw new IdentityConflictException(
-                    "plan carries "
-                            + values.size()
-                            + " key values for "
-                            + columns.size()
-                            + " key columns");
-        }
-        for (String value : values) {
-            if (!LITERAL.matcher(value).matches()) {
-                throw new IdentityConflictException(
-                        "plan carries a key value that isn't a plain literal: " + value);
-            }
-        }
-        return values;
-    }
-
-    // Written column by column: the only form ClickHouse's primary index prunes on.
-    private static String keyPredicate(List<String> columns, KeyRange range) {
-        if (range.equalToKey().isPresent()) {
-            List<String> values = literals(range.equalToKey().get(), columns);
-            List<String> terms = new ArrayList<>();
-            for (int i = 0; i < values.size(); i++) {
-                terms.add(columns.get(i) + " = " + values.get(i));
-            }
-            return "(" + String.join(" AND ", terms) + ")";
-        }
-        List<String> bounds = new ArrayList<>();
-        range.lower()
-                .ifPresent(
-                        lo ->
-                                bounds.add(
-                                        compare(
-                                                columns,
-                                                literals(lo, columns),
-                                                0,
-                                                range.lowerExclusive() ? ">" : ">=")));
-        range.upper().ifPresent(hi -> bounds.add(compare(columns, literals(hi, columns), 0, "<")));
-        return String.join(" AND ", bounds);
-    }
-
-    private static String compare(List<String> columns, List<String> values, int i, String op) {
-        String column = columns.get(i);
-        String value = values.get(i);
-        if (i == values.size() - 1) {
-            return column + " " + op + " " + value;
-        }
-        String strict = op.startsWith(">") ? ">" : "<";
-        return "("
-                + column
-                + " "
-                + strict
-                + " "
-                + value
-                + " OR ("
-                + column
-                + " = "
-                + value
-                + " AND "
-                + compare(columns, values, i + 1, op)
-                + "))";
-    }
-
-    private static String quote(String identifier) {
-        return "`" + identifier.replace("\\", "\\\\").replace("`", "\\`") + "`";
     }
 
     /** A query and its server-side parameters. */

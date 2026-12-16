@@ -56,7 +56,7 @@ class StopMessagesGoldenTest {
 
     @Test
     void stopMessagesAreUnchanged() {
-        long[] many = new long[UnitQuery.MAX_CLOSED_SET_RANGES + 1];
+        long[] many = new long[PlanInputRules.MAX_CLOSED_SET_RANGES + 1];
         for (int i = 0; i < many.length; i++) {
             many[i] = 2L * i;
         }
