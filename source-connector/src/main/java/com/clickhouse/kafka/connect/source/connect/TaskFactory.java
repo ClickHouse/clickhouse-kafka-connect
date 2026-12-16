@@ -5,7 +5,6 @@ import com.clickhouse.kafka.connect.source.clickhouse.ClickHouseMetadata;
 import com.clickhouse.kafka.connect.source.clickhouse.ClickHouseUnitSource;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.connect.record.RecordBuilder;
-import com.clickhouse.kafka.connect.source.convert.BuiltInConverters;
 import com.clickhouse.kafka.connect.source.convert.ConverterChain;
 import com.clickhouse.kafka.connect.source.error.SourceConnectorException;
 import com.clickhouse.kafka.connect.source.model.ReadShape;
@@ -17,6 +16,7 @@ import com.clickhouse.kafka.connect.source.validation.Checkpoints;
 import com.clickhouse.kafka.connect.source.validation.Enforcer;
 import com.clickhouse.kafka.connect.source.validation.Validated;
 import com.clickhouse.kafka.connect.source.validation.Validators;
+import com.clickhouse.kafka.connect.source.validation.rules.table.RecordFormat;
 import java.time.Clock;
 import java.util.Map;
 import org.apache.kafka.connect.source.SourceTaskContext;
@@ -64,7 +64,11 @@ public final class TaskFactory {
         ClickHouseConnection connection = ClickHouseConnection.open(config);
         try {
             TableSnapshot table = new ClickHouseMetadata(connection, config).snapshot();
-            Enforcer.atStart().enforce(new Checkpoints(validators).table(table));
+            ConverterChain converters = ConnectorFactory.converters(config);
+            Enforcer.atStart()
+                    .enforce(
+                            new Checkpoints(validators)
+                                    .table(table, RecordFormat.of(converters, config)));
             TableInfo info = table.table().orElseThrow();
             // one shape for the reader and the builder, so values and schema fields line up
             ReadShape shape = ReadShape.of(table.columns());
@@ -75,9 +79,7 @@ public final class TaskFactory {
                             shape,
                             info,
                             Validated.reads(validators, info.sortingKeyExpressions()));
-            RecordBuilder records =
-                    new RecordBuilder(
-                            config, shape, ConverterChain.builtIn(BuiltInConverters.of(config)));
+            RecordBuilder records = new RecordBuilder(config, shape, converters);
             return new TaskParts(connection, reads, records);
         } catch (RuntimeException e) {
             connection.close();

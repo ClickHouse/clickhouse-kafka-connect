@@ -4,6 +4,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.clickhouse.kafka.connect.source.config.BigIntMode;
+import com.clickhouse.kafka.connect.source.config.MapMode;
+import com.clickhouse.kafka.connect.source.config.TypeLabels;
+import com.clickhouse.kafka.connect.source.convert.BuiltInConverters;
+import com.clickhouse.kafka.connect.source.convert.ColumnConverter;
+import com.clickhouse.kafka.connect.source.convert.ColumnType;
+import com.clickhouse.kafka.connect.source.convert.ConverterChain;
 import com.clickhouse.kafka.connect.source.error.IneligibleTableException;
 import com.clickhouse.kafka.connect.source.model.Column;
 import com.clickhouse.kafka.connect.source.model.TableInfo;
@@ -13,7 +20,9 @@ import com.clickhouse.kafka.connect.source.validation.Enforcer;
 import com.clickhouse.kafka.connect.source.validation.Validators;
 import com.clickhouse.kafka.connect.source.validation.rule.Violation;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Collectors;
+import org.apache.kafka.connect.data.Schema;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -22,7 +31,7 @@ class TableRulesTest {
 
     private static List<String> problems(TableSnapshot snapshot) {
         return new Checkpoints(Validators.builtIn())
-                .table(snapshot).violations().stream()
+                .table(snapshot, RecordFormats.builtIn()).violations().stream()
                         .map(Violation::message)
                         .collect(Collectors.toList());
     }
@@ -166,6 +175,41 @@ class TableRulesTest {
     }
 
     @Test
+    void aTypeAConfiguredConverterTakesIsSent() {
+        ColumnConverter time =
+                new ColumnConverter() {
+                    @Override
+                    public String id() {
+                        return "test.time64";
+                    }
+
+                    @Override
+                    public Optional<String> refusal(String type) {
+                        return type.startsWith("Time64")
+                                ? Optional.empty()
+                                : Optional.of("only Time64");
+                    }
+
+                    @Override
+                    public ColumnType forColumn(String column, String type) {
+                        return ColumnType.of(column, Schema.INT64_SCHEMA, v -> v);
+                    }
+                };
+        metadata.columns.add(new Column("ts", "Time64(3)", "", "", false));
+        RecordFormat format =
+                RecordFormats.of(
+                        ConverterChain.of(
+                                List.of(time),
+                                new BuiltInConverters(
+                                        TypeLabels.DEBEZIUM, BigIntMode.DECIMAL, MapMode.STRICT)));
+        assertEquals(
+                List.of(),
+                new Checkpoints(Validators.builtIn())
+                        .table(metadata.snapshot(), format)
+                        .violations());
+    }
+
+    @Test
     void everyUnmappableColumnIsNamed() {
         metadata.columns.add(new Column("j", "JSON", "", "", false));
         metadata.columns.add(new Column("v", "Variant(String, UInt8)", "DEFAULT", "'x'", false));
@@ -215,7 +259,9 @@ class TableRulesTest {
                         Enforcer.atStart()
                                 .enforce(
                                         new Checkpoints(Validators.builtIn())
-                                                .table(metadata.snapshot())));
+                                                .table(
+                                                        metadata.snapshot(),
+                                                        RecordFormats.builtIn())));
     }
 
     @ParameterizedTest

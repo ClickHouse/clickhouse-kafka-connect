@@ -7,6 +7,7 @@ import com.clickhouse.kafka.connect.source.validation.rule.Violation;
 import com.clickhouse.kafka.connect.source.validation.rules.config.ConnectorSettings;
 import com.clickhouse.kafka.connect.source.validation.rules.config.Transform;
 import com.clickhouse.kafka.connect.source.validation.rules.table.ColumnOfTable;
+import com.clickhouse.kafka.connect.source.validation.rules.table.RecordFormat;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -33,8 +34,11 @@ public final class Checkpoints {
         return ValidationReport.of(found);
     }
 
-    /** Connector and task start: the table, then each column. A missing table is all it reports. */
-    public ValidationReport table(TableSnapshot table) {
+    /**
+     * Connector and task start: the table, then each column as {@code format} sends it. A missing
+     * table is all it reports.
+     */
+    public ValidationReport table(TableSnapshot table, RecordFormat format) {
         if (table.table().isEmpty()) {
             // table.exists runs first, and later rules may assume the table is there
             return validators
@@ -45,7 +49,7 @@ public final class Checkpoints {
         }
         List<Violation> found = new ArrayList<>(violations(ValidatorKey.TABLE, table));
         for (Column column : table.columns()) {
-            found.addAll(violations(ValidatorKey.COLUMN, new ColumnOfTable(column, table)));
+            found.addAll(violations(ValidatorKey.COLUMN, new ColumnOfTable(column, table, format)));
         }
         return ValidationReport.of(found);
     }

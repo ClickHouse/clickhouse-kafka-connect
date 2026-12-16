@@ -1,6 +1,5 @@
 package com.clickhouse.kafka.connect.source.validation.rules.table;
 
-import com.clickhouse.kafka.connect.source.convert.BuiltInConverters;
 import com.clickhouse.kafka.connect.source.error.ReasonCode;
 import com.clickhouse.kafka.connect.source.model.Column;
 import com.clickhouse.kafka.connect.source.validation.rule.AbstractRule;
@@ -26,7 +25,9 @@ final class MappableTypeRule extends AbstractRule<ColumnOfTable> {
         if (!column.isSelected()) {
             return Optional.empty();
         }
-        return BuiltInConverters.refusalOf(column.type())
+        return c.format()
+                .converters()
+                .refusal(column.type())
                 .flatMap(
                         reason ->
                                 violation(

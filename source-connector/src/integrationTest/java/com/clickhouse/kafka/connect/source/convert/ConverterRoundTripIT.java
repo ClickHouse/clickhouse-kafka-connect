@@ -6,6 +6,7 @@ import com.clickhouse.kafka.connect.source.clickhouse.ClickHouseConnection;
 import com.clickhouse.kafka.connect.source.clickhouse.ClickHouseMetadata;
 import com.clickhouse.kafka.connect.source.clickhouse.ClickHouseServer;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
+import com.clickhouse.kafka.connect.source.connect.ConnectorFactory;
 import com.clickhouse.kafka.connect.source.connect.TaskFactory;
 import com.clickhouse.kafka.connect.source.connect.TaskParts;
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
@@ -13,6 +14,9 @@ import com.clickhouse.kafka.connect.source.model.KeyRange;
 import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.ReadRow;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
+import com.clickhouse.kafka.connect.source.validation.Checkpoints;
+import com.clickhouse.kafka.connect.source.validation.Validators;
+import com.clickhouse.kafka.connect.source.validation.rules.table.RecordFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -37,7 +41,8 @@ import org.junit.jupiter.params.provider.EnumSource;
 /**
  * Every type the connector sends, through each value converter the sink supports: the connector's
  * record, the converter's bytes, and the record the converter reads back from them. Each column is
- * sent on its own, so one column a converter can't write doesn't hide the others.
+ * sent on its own, so one column a converter can't write doesn't hide the others. The connector
+ * refuses to start with exactly the columns whose values don't come back.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class ConverterRoundTripIT {
@@ -91,7 +96,8 @@ class ConverterRoundTripIT {
                             + " '1970-01-01', '1970-01-01 00:00:00', '1970-01-01 00:00:00',"
                             + " '1970-01-01 00:00:00', '1970-01-01 00:00:00', 'a', 'x', '', NULL,"
                             + " NULL, NULL, NULL, [], [], [], [], [], (0, ''), (0, ''), map(), map(),"
-                            + " map(), map(), map(), map(), (0, 0), [], [], [], [], 0, map(), (NULL, ''), NULL)",
+                            + " map(), map(), map(), map(), (nan, -0.0), [(-0.0, 0)], [(nan, 0)],"
+                            + " [[(-0.0, 0)]], [[[(-0.0, 0)]]], 0, map(), (NULL, ''), NULL)",
                     "(3, true, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0.01, 0.0001, 0.0000000001,"
                             + " 0.00000000000000000001, inf, -inf, 'x', 'abcd',"
                             + " 'ffffffff-ffff-ffff-ffff-ffffffffffff', '1.2.3.4', '::ffff:1.2.3.4',"
@@ -102,11 +108,13 @@ class ConverterRoundTripIT {
                             + " map(0, ''), map('00000000-0000-0000-0000-000000000000', ''),"
                             + " map('1970-01-01', ''), map('', []), map('', 0), (0, 0), [], [], [], [], -1, map('', (0, '')), (0, 'z'), NULL)");
 
-    private static final Set<String> FLOATS = Set.of("f32", "f64");
+    // the geometry types are made of Float64
+    private static final Set<String> FLOATS = Set.of("f32", "f64", "p", "r", "ls", "poly", "mpoly");
     private static final Set<String> DECIMALS = Set.of("d32", "d64", "d128", "d256", "n_d");
     private static final Set<String> BIG_INTEGERS = Set.of("u64", "i128", "u128", "i256", "u256");
     private static final Set<String> NESTED_ARRAYS = Set.of("aa", "poly", "mpoly");
     private static final String LABEL_LOSS = ": name ";
+    private static final String CONVERTER_CAPABILITY = "column.converter-capability";
 
     private ClickHouseConnection connection;
     private String database;
@@ -160,6 +168,23 @@ class ConverterRoundTripIT {
         valuesLost.removeAll(labelsLost);
         assertEquals(valueLosses(converter, textModes), valuesLost, losses.toString());
         assertEquals(labelLosses(converter, textModes), labelsLost, losses.toString());
+        assertEquals(valuesLost, refusedAtStart(converter, modes), losses.toString());
+    }
+
+    // the columns the connector refuses to start with, set up to send through this converter
+    private Set<String> refusedAtStart(ValueConverter converter, Map<String, String> modes) {
+        Map<String, String> props = ClickHouseServer.props(database, "t");
+        props.putAll(modes);
+        props.putAll(converter.connectorProps());
+        SourceConfig config = new SourceConfig(props);
+        RecordFormat format = RecordFormat.of(ConnectorFactory.converters(config), config);
+        return new Checkpoints(Validators.builtIn())
+                        .table(new ClickHouseMetadata(connection, config).snapshot(), format)
+                        .violations()
+                        .stream()
+                        .filter(v -> v.ruleId().equals(CONVERTER_CAPABILITY))
+                        .map(v -> v.message().split(" ")[1])
+                        .collect(Collectors.toCollection(TreeSet::new));
     }
 
     // the columns whose values a converter doesn't bring back exactly
@@ -223,6 +248,7 @@ class ConverterRoundTripIT {
 
     // column -> how it came back wrong, for every column that didn't come back exactly
     private Map<String, String> losses(ValueConverter valueConverter, Map<String, String> modes) {
+        // the converter isn't in the connector's settings, so its checks let every column through
         Map<String, String> props = ClickHouseServer.props(database, "t");
         props.putAll(modes);
         Converter converter = valueConverter.create();

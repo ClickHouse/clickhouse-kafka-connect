@@ -7,6 +7,7 @@ import com.clickhouse.kafka.connect.source.clickhouse.ClickHouseConnection;
 import com.clickhouse.kafka.connect.source.clickhouse.ClickHouseMetadata;
 import com.clickhouse.kafka.connect.source.clickhouse.ClickHouseServer;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
+import com.clickhouse.kafka.connect.source.connect.ConnectorFactory;
 import com.clickhouse.kafka.connect.source.model.TableSnapshot;
 import com.clickhouse.kafka.connect.source.validation.Checkpoints;
 import com.clickhouse.kafka.connect.source.validation.Validators;
@@ -21,10 +22,15 @@ class TableRulesIT {
 
     private static List<String> problems(TableSnapshot snapshot) {
         return new Checkpoints(Validators.builtIn())
-                .table(snapshot).violations().stream()
+                .table(snapshot, FORMAT).violations().stream()
                         .map(Violation::message)
                         .collect(Collectors.toList());
     }
+
+    private static final SourceConfig CONFIG =
+            new SourceConfig(ClickHouseServer.props("shop", "orders"));
+    private static final RecordFormat FORMAT =
+            RecordFormat.of(ConnectorFactory.converters(CONFIG), CONFIG);
 
     private static final String BLOCK_SETTINGS =
             " SETTINGS enable_block_number_column = 1, enable_block_offset_column = 1";

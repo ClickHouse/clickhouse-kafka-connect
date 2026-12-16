@@ -10,6 +10,7 @@ import com.clickhouse.kafka.connect.source.model.TableSnapshot;
 import com.clickhouse.kafka.connect.source.validation.rule.Checkpoint;
 import com.clickhouse.kafka.connect.source.validation.rule.Rule;
 import com.clickhouse.kafka.connect.source.validation.rule.Severity;
+import com.clickhouse.kafka.connect.source.validation.rules.table.RecordFormats;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -170,7 +171,11 @@ class CatalogueTest {
         assertEquals(
                 List.of("table shop.orders not found"),
                 new Checkpoints(extended)
-                        .table(TableSnapshot.missing("shop.orders")).violations().stream()
+                                .table(
+                                        TableSnapshot.missing("shop.orders"),
+                                        RecordFormats.builtIn())
+                                .violations()
+                                .stream()
                                 .map(v -> v.message())
                                 .collect(Collectors.toList()));
     }

@@ -124,6 +124,7 @@ public final class TableRules {
                 NO_RESERVED_NAME,
                 NO_AGGREGATE_STATE,
                 new MappableTypeRule(),
+                new ConverterCapabilityRule(),
                 new StableSortKeyDefaultRule());
     }
 }

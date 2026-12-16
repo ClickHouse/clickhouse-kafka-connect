@@ -3,6 +3,8 @@ package com.clickhouse.kafka.connect.source.connect;
 import com.clickhouse.kafka.connect.source.clickhouse.ClickHouseConnection;
 import com.clickhouse.kafka.connect.source.clickhouse.ClickHouseMetadata;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
+import com.clickhouse.kafka.connect.source.convert.BuiltInConverters;
+import com.clickhouse.kafka.connect.source.convert.ConverterChain;
 import com.clickhouse.kafka.connect.source.validation.Checkpoints;
 import com.clickhouse.kafka.connect.source.validation.Validators;
 import org.apache.kafka.connect.storage.OffsetStorageReader;
@@ -15,6 +17,11 @@ public final class ConnectorFactory {
     /** The validators the connector and its tasks run; user rules are added here. */
     public static Validators validators() {
         return Validators.builtIn();
+    }
+
+    /** The converters that give each column its Connect schema; user converters are added here. */
+    public static ConverterChain converters(SourceConfig config) {
+        return ConverterChain.builtIn(BuiltInConverters.of(config));
     }
 
     /** Opens the connection and checks the table at {@code start()}. */

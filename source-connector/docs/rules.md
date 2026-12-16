@@ -38,6 +38,7 @@ Checked at start for each column; a column reports its first problem.
 | `column.reserved-name` | the name isn't one the reader uses (`__p`, `__part`, `_block_number`, …) | ON_START | REFUSE | `SETTINGS` (`IneligibleTableException`) |
 | `column.aggregate-state` | a sent column doesn't hold aggregate states | ON_START | REFUSE | `SETTINGS` (`IneligibleTableException`) |
 | `column.mappable-type` | a sent column's type can be sent exactly | ON_START | REFUSE | `SETTINGS` (`IneligibleTableException`) |
+| `column.converter-capability` | the connector's `value.converter` writes a sent column's values exactly | ON_START | REFUSE | `SETTINGS` (`IneligibleTableException`) |
 | `column.stable-sort-key-default` | a sort-key column with a non-deterministic default is stored in every part | ON_START | REFUSE | `SETTINGS` (`IneligibleTableException`) |
 
 ## Planning

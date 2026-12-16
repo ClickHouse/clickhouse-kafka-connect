@@ -17,7 +17,7 @@ class TableRulesMessagesGoldenTest {
 
     private static List<String> problems(TableSnapshot snapshot) {
         return new Checkpoints(Validators.builtIn())
-                .table(snapshot).violations().stream()
+                .table(snapshot, RecordFormats.builtIn()).violations().stream()
                         .map(Violation::message)
                         .collect(Collectors.toList());
     }

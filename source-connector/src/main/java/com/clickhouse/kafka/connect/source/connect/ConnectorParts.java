@@ -11,6 +11,7 @@ import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
 import com.clickhouse.kafka.connect.source.validation.Checkpoints;
 import com.clickhouse.kafka.connect.source.validation.Enforcer;
 import com.clickhouse.kafka.connect.source.validation.Validators;
+import com.clickhouse.kafka.connect.source.validation.rules.table.RecordFormat;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -45,7 +46,8 @@ public final class ConnectorParts implements AutoCloseable {
             OffsetStorageReader offsets,
             Runnable closeConnection) {
         Validators validators = ConnectorFactory.validators();
-        Enforcer.atStart().enforce(new Checkpoints(validators).table(metadata.snapshot()));
+        RecordFormat format = RecordFormat.of(ConnectorFactory.converters(config), config);
+        Enforcer.atStart().enforce(new Checkpoints(validators).table(metadata.snapshot(), format));
         return new ConnectorParts(config, metadata, offsets, validators, closeConnection);
     }
 
