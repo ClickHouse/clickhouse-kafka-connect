@@ -182,4 +182,20 @@ class IntervalSetTest {
         assertThrows(IllegalArgumentException.class, () -> builder.add(4, 9));
         assertThrows(IllegalArgumentException.class, () -> IntervalSet.builder().add(3, 2));
     }
+
+    @Test
+    void withinCutsTheSetToARange() {
+        IntervalSet set = IntervalSet.parse("1-5,9,12-20,40");
+        assertEquals(IntervalSet.parse("4-5,9,12-13"), set.within(4, 13));
+        assertEquals(IntervalSet.empty(), set.within(6, 8));
+        assertEquals(set, set.within(0, 100));
+        assertEquals(IntervalSet.of(40), set.within(21, 40));
+        assertEquals(IntervalSet.empty(), IntervalSet.empty().within(0, 9));
+        java.util.Random random = new java.util.Random(7);
+        for (int n = 0; n < 200; n++) {
+            long from = random.nextInt(45);
+            long to = from + random.nextInt(10);
+            assertEquals(set.intersect(IntervalSet.range(from, to)), set.within(from, to));
+        }
+    }
 }

@@ -174,6 +174,29 @@ public final class IntervalSet {
         return builder.build();
     }
 
+    /**
+     * The values between {@code from} and {@code to}, inclusive: found by binary search, so it
+     * costs the ranges it returns, not the ranges before them.
+     */
+    public IntervalSet within(long from, long to) {
+        int lo = 0;
+        int hi = bounds.length / 2;
+        // the first range that ends at or after from
+        while (lo < hi) {
+            int mid = (lo + hi) >>> 1;
+            if (bounds[2 * mid + 1] < from) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        Builder builder = new Builder(2);
+        for (int i = 2 * lo; i < bounds.length && bounds[i] <= to; i += 2) {
+            builder.append(Math.max(bounds[i], from), Math.min(bounds[i + 1], to));
+        }
+        return builder.build();
+    }
+
     public IntervalSet minus(IntervalSet other) {
         Builder builder = new Builder(bounds.length + other.bounds.length);
         int j = 0;

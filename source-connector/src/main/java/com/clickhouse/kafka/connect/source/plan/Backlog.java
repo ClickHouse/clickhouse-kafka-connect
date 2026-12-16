@@ -60,36 +60,48 @@ public final class Backlog {
         return backlogs;
     }
 
+    // per slot, the partition's pending positions in one pass, then each part's share of them by
+    // binary search: the cost grows with parts plus ranges, not their product
     static Backlog of(
             String partition, List<Part> parts, IntervalSet owned, List<SlotProgress> delivered) {
-        List<IntervalSet> ownedPositions = new ArrayList<>(Slots.COUNT);
-        List<IntervalSet> deliveredPositions = new ArrayList<>(Slots.COUNT);
-        for (int slot = 0; slot < Slots.COUNT; slot++) {
-            ownedPositions.add(Slots.positionsWithin(slot, owned));
-            deliveredPositions.add(IntervalSet.empty());
-        }
-        for (SlotProgress progress : delivered) {
-            deliveredPositions.set(progress.slot(), progress.positions());
-        }
-        List<PartBacklog> backlog = new ArrayList<>();
         List<Part> sorted = new ArrayList<>(parts);
         sorted.sort(Comparator.comparingLong(Part::minBlock));
+        IntervalSet.Builder present = IntervalSet.builder();
         for (Part part : sorted) {
-            IntervalSet range = IntervalSet.range(part.minBlock(), part.maxBlock());
-            List<IntervalSet> pending = new ArrayList<>(Slots.COUNT);
-            long blocks = 0;
+            present.add(part.minBlock(), part.maxBlock());
+        }
+        IntervalSet blocks = present.build();
+        List<IntervalSet> pending = new ArrayList<>(Slots.COUNT);
+        for (int slot = 0; slot < Slots.COUNT; slot++) {
+            pending.add(
+                    Slots.positionsWithin(slot, blocks).minus(Slots.positionsWithin(slot, owned)));
+        }
+        for (SlotProgress progress : delivered) {
+            pending.set(progress.slot(), pending.get(progress.slot()).minus(progress.positions()));
+        }
+        List<PartBacklog> backlog = new ArrayList<>();
+        for (Part part : sorted) {
+            long first = Slots.position(part.minBlock());
+            long last = Slots.position(part.maxBlock());
+            List<IntervalSet> left = new ArrayList<>(Slots.COUNT);
+            long undelivered = 0;
             for (int slot = 0; slot < Slots.COUNT; slot++) {
-                IntervalSet left =
-                        Slots.positionsWithin(slot, range)
-                                .minus(ownedPositions.get(slot))
-                                .minus(deliveredPositions.get(slot));
-                pending.add(left);
-                blocks += left.count();
+                // the part's positions of this slot lie between those of its first and last block
+                IntervalSet mine =
+                        pending.get(slot)
+                                .within(first, last)
+                                .intersect(
+                                        Slots.positionsWithin(
+                                                slot,
+                                                IntervalSet.range(
+                                                        part.minBlock(), part.maxBlock())));
+                left.add(mine);
+                undelivered += mine.count();
             }
-            double share = (double) blocks / range.count();
-            if (blocks > 0 && share >= MIN_UNDELIVERED_SHARE) {
+            double share = (double) undelivered / (part.maxBlock() - part.minBlock() + 1);
+            if (undelivered > 0 && share >= MIN_UNDELIVERED_SHARE) {
                 backlog.add(
-                        new PartBacklog(part, pending, blocks, Math.round(part.rows() * share)));
+                        new PartBacklog(part, left, undelivered, Math.round(part.rows() * share)));
             }
         }
         return new Backlog(partition, backlog);
