@@ -122,4 +122,15 @@ class ValidatedReadsTest {
                 IdentityConflictException.class,
                 () -> CheckedReads.check(TILE, List.of(other), Set.of()));
     }
+
+    @Test
+    void aPartNameWithAnOverlongBlockNumberStops() {
+        assertThrows(
+                IdentityConflictException.class,
+                () ->
+                        CheckedReads.check(
+                                TILE,
+                                List.of(),
+                                Set.of("202610_99999999999999999999_99999999999999999999_0")));
+    }
 }

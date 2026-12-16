@@ -108,4 +108,69 @@ class CatalogueTest {
                 IllegalArgumentException.class,
                 () -> BUILT_IN.with(ValidatorKey.TABLE, List.of(impostor)));
     }
+
+    @Test
+    void aRuleWhoseSeverityAndReasonDisagreeIsRefused() {
+        Rule<TableSnapshot> refusesAsAWarning =
+                new Rule<>() {
+                    @Override
+                    public String id() {
+                        return "table.odd";
+                    }
+
+                    @Override
+                    public Checkpoint checkpoint() {
+                        return Checkpoint.ON_START;
+                    }
+
+                    @Override
+                    public Severity severity() {
+                        return Severity.REFUSE;
+                    }
+
+                    @Override
+                    public ReasonCode reason() {
+                        return ReasonCode.WARNING;
+                    }
+
+                    @Override
+                    public String describe() {
+                        return "odd";
+                    }
+
+                    @Override
+                    public java.util.Optional<
+                                    com.clickhouse.kafka.connect.source.validation.rule.Violation>
+                            check(TableSnapshot t) {
+                        return java.util.Optional.empty();
+                    }
+                };
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> BUILT_IN.with(ValidatorKey.TABLE, List.of(refusesAsAWarning)));
+    }
+
+    @Test
+    void settingsChecksTakeNoUserRulesYet() {
+        assertTrue(!ValidatorKey.CONFIG.acceptsUserRules());
+        assertTrue(!ValidatorKey.TRANSFORM.acceptsUserRules());
+    }
+
+    @Test
+    void aMissingTableReportsOnlyThatEvenWithUserRules() {
+        Rule<TableSnapshot> needsTheTable =
+                Rule.<TableSnapshot>id("table.tenant")
+                        .at(Checkpoint.ON_START)
+                        .refuse(ReasonCode.SETTINGS)
+                        .describe("x")
+                        .when(t -> t.table().orElseThrow().engine().isEmpty())
+                        .message(t -> "x");
+        Validators extended = BUILT_IN.with(ValidatorKey.TABLE, List.of(needsTheTable));
+        assertEquals(
+                List.of("table shop.orders not found"),
+                new Checkpoints(extended)
+                        .table(TableSnapshot.missing("shop.orders")).violations().stream()
+                                .map(v -> v.message())
+                                .collect(Collectors.toList()));
+    }
 }

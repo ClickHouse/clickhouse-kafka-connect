@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
+import com.clickhouse.kafka.connect.source.error.IdentityConflictException;
 import com.clickhouse.kafka.connect.source.error.IneligibleTableException;
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.KeyRange;
@@ -15,6 +16,7 @@ import com.clickhouse.kafka.connect.source.model.ReadResult;
 import com.clickhouse.kafka.connect.source.model.ReadRow;
 import com.clickhouse.kafka.connect.source.model.ReadShape;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
+import com.clickhouse.kafka.connect.source.model.TableInfo;
 import com.clickhouse.kafka.connect.source.validation.Validated;
 import com.clickhouse.kafka.connect.source.validation.Validators;
 import java.util.Arrays;
@@ -52,12 +54,13 @@ class ClickHouseUnitSourceIT {
     private ClickHouseUnitSource source(String table) {
         SourceConfig config = new SourceConfig(ClickHouseServer.props(database, table));
         ClickHouseMetadata metadata = new ClickHouseMetadata(connection, config);
+        TableInfo info = metadata.snapshot().table().orElseThrow();
         return ClickHouseUnitSource.open(
                 connection,
                 config,
                 ReadShape.of(metadata.snapshot().columns()),
-                metadata.snapshot().table().orElseThrow(),
-                Validated.reads(Validators.builtIn()));
+                info,
+                Validated.reads(Validators.builtIn(), info.sortingKeyExpressions()));
     }
 
     private List<Part> parts(String table) {
@@ -94,6 +97,19 @@ class ClickHouseUnitSourceIT {
         sql("INSERT INTO {db}.t SELECT number, 'a' FROM numbers(0, 10)");
         sql("INSERT INTO {db}.t SELECT number, 'b' FROM numbers(10, 10)");
         settle();
+    }
+
+    @Test
+    void aForgedPlanValueStopsInsideTheAdapter() throws InterruptedException {
+        orders();
+        ReadUnit forged =
+                ReadUnit.tile(
+                        "all",
+                        closedSet("t"),
+                        List.of("id"),
+                        KeyRange.equalTo(List.of("0) OR (1=1")),
+                        null);
+        assertThrows(IdentityConflictException.class, () -> source("t").read(forged));
     }
 
     @Test
@@ -250,7 +266,7 @@ class ClickHouseUnitSourceIT {
                                     .snapshot()
                                     .table()
                                     .orElseThrow(),
-                            Validated.reads(Validators.builtIn()));
+                            Validated.reads(Validators.builtIn(), List.of("id")));
             ReadUnit tile = ReadUnit.tile("all", closed, List.of("id"), KeyRange.all(), null);
             try {
                 ReadResult result = source.read(tile);
@@ -287,7 +303,7 @@ class ClickHouseUnitSourceIT {
                                     .snapshot()
                                     .table()
                                     .orElseThrow(),
-                            Validated.reads(Validators.builtIn()));
+                            Validated.reads(Validators.builtIn(), List.of("id")));
             ReadResult result =
                     source.read(ReadUnit.tile("all", closed, List.of("id"), KeyRange.all(), null));
             assertTrue(result.isComplete());
@@ -454,7 +470,7 @@ class ClickHouseUnitSourceIT {
                                     .snapshot()
                                     .table()
                                     .orElseThrow(),
-                            Validated.reads(Validators.builtIn()));
+                            Validated.reads(Validators.builtIn(), List.of("id")));
             ReadUnit tile =
                     ReadUnit.tile("all", closedSet("big"), List.of("id"), KeyRange.all(), null);
             // wait_end_of_query: the server finishes the query before it sends the result, so

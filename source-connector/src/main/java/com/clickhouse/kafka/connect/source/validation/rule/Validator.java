@@ -3,6 +3,7 @@ package com.clickhouse.kafka.connect.source.validation.rule;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -23,6 +24,16 @@ public final class Validator<S> {
     private Validator(Mode mode, List<Rule<S>> rules) {
         Set<String> ids = new HashSet<>();
         for (Rule<S> rule : rules) {
+            // a user rule may implement Rule directly, without AbstractRule's checks
+            Severity severity = Objects.requireNonNull(rule.severity(), rule.id() + ": severity");
+            if (severity.blocks() != Objects.requireNonNull(rule.reason(), rule.id()).isStop()) {
+                throw new IllegalArgumentException(
+                        rule.id()
+                                + ": a "
+                                + severity
+                                + " rule can't carry reason "
+                                + rule.reason());
+            }
             if (!ids.add(rule.id())) {
                 throw new IllegalArgumentException("rule " + rule.id() + " is already registered");
             }
@@ -67,8 +78,9 @@ public final class Validator<S> {
 
     /** The first rule the subject breaks; allocates nothing when it passes. */
     public Optional<Violation> firstViolation(S subject) {
-        for (Rule<S> rule : rules) {
-            Optional<Violation> violation = rule.check(subject);
+        // indexed: an iterator per call would allocate on every row
+        for (int i = 0; i < rules.size(); i++) {
+            Optional<Violation> violation = rules.get(i).check(subject);
             if (violation.isPresent()) {
                 return violation;
             }

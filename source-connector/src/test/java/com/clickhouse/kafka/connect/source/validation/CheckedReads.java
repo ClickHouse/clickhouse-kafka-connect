@@ -18,7 +18,7 @@ public final class CheckedReads {
 
     /** Markers first, then rows, as the guard would see them streamed. */
     public static ReadResult check(ReadUnit unit, List<ReadRow> rows, Set<String> markers) {
-        ReadGuard guard = Validated.reads(Validators.builtIn());
+        ReadGuard guard = Validated.reads(Validators.builtIn(), unit.keyColumns());
         Map<String, PartName> parts = new LinkedHashMap<>();
         for (String marker : markers) {
             parts.computeIfAbsent(marker, name -> parsed(guard, name));

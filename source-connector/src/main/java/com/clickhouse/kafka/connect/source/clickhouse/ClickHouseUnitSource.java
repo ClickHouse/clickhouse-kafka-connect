@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Reads units from ClickHouse. Each row is checked as it streams in; rows are returned only when
@@ -48,9 +49,8 @@ public final class ClickHouseUnitSource implements UnitSource {
     }
 
     /**
-     * Reads units of the configured table, returning the columns of {@code shape}. A unit's plan
-     * values must have passed the query-input rules; {@code guard} checks each result as it
-     * streams.
+     * Reads units of the configured table, returning the columns of {@code shape}. {@code guard}
+     * checks each unit before its query is built, and its result as it streams.
      */
     public static ClickHouseUnitSource open(
             ClickHouseConnection connection,
@@ -63,11 +63,13 @@ public final class ClickHouseUnitSource implements UnitSource {
                         config.database(), config.table(), shape, table.sortingKeyExpressions());
         Map<String, String> settings =
                 knowsSetting(connection, SHARED_SNAPSHOT) ? Map.of(SHARED_SNAPSHOT, "1") : Map.of();
-        return new ClickHouseUnitSource(connection, query, settings, guard);
+        return new ClickHouseUnitSource(
+                connection, query, settings, Objects.requireNonNull(guard, "guard"));
     }
 
     @Override
     public ReadResult read(ReadUnit unit) {
+        guard.unit(unit);
         UnitQuery.Statement statement = query.statement(unit);
         List<ReadRow> rows = new ArrayList<>();
         // the parts the answering server had when the query started, from markers and rows
@@ -83,7 +85,11 @@ public final class ClickHouseUnitSource implements UnitSource {
                     while (reader.hasNext()) {
                         reader.next();
                         String name = reader.readValue(at.part);
-                        PartName part = parts.computeIfAbsent(name, this::part);
+                        PartName part = parts.get(name);
+                        if (part == null) {
+                            part = part(name);
+                            parts.put(name, part);
+                        }
                         if (reader.getLong(at.isData) != 0) {
                             ReadRow row = row(reader, at, name);
                             guard.row(check.at(row, part));

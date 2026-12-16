@@ -49,7 +49,7 @@ final class UnitQuery {
         return columns.stream().map(ParsedColumn::name).collect(Collectors.toUnmodifiableList());
     }
 
-    /** The unit's plan values must have passed the query-input rules. */
+    /** The unit's plan values must have passed the query-input rules ({@code ReadGuard.unit}). */
     Statement statement(ReadUnit unit) {
         Map<String, Object> params = new HashMap<>(select.typeParameters());
         params.put(ReadSql.DATABASE, database);

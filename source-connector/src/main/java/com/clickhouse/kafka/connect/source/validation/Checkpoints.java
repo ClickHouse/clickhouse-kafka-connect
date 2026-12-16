@@ -33,8 +33,16 @@ public final class Checkpoints {
         return ValidationReport.of(found);
     }
 
-    /** Connector and task start: the table, then each column. */
+    /** Connector and task start: the table, then each column. A missing table is all it reports. */
     public ValidationReport table(TableSnapshot table) {
+        if (table.table().isEmpty()) {
+            // table.exists runs first, and later rules may assume the table is there
+            return validators
+                    .get(ValidatorKey.TABLE)
+                    .firstViolation(table)
+                    .map(v -> ValidationReport.of(List.of(v)))
+                    .orElseThrow();
+        }
         List<Violation> found = new ArrayList<>(violations(ValidatorKey.TABLE, table));
         for (Column column : table.columns()) {
             found.addAll(violations(ValidatorKey.COLUMN, new ColumnOfTable(column, table)));

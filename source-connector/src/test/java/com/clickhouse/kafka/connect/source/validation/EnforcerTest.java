@@ -76,4 +76,10 @@ class EnforcerTest {
         assertEquals(Map.of("x", List.of("fix a", "fix b"), "y", List.of("fix c")), errors);
         assertEquals(List.of("x", "y"), List.copyOf(errors.keySet()));
     }
+
+    @Test
+    void aStopAfterARetryStillStops() {
+        ValidationReport report = ValidationReport.of(List.of(RETRY, STOP));
+        assertThrows(IdentityConflictException.class, () -> Enforcer.running().enforce(report));
+    }
 }

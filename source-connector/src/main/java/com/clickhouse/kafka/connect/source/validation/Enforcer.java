@@ -61,6 +61,12 @@ public final class Enforcer {
                             .map(Violation::message)
                             .collect(Collectors.joining(FIX_SEPARATOR)));
         }
+        // a stop outranks a retry: reading again can't fix what a stop found
+        for (Violation violation : blocking) {
+            if (violation.severity() != Severity.RETRY) {
+                return enforce(violation);
+            }
+        }
         return enforce(blocking.get(0));
     }
 

@@ -38,11 +38,12 @@ public final class TaskFactory {
             // one shape for the reader and the builder, so values and schema fields line up
             ReadShape shape = ReadShape.of(table.columns());
             UnitSource reads =
-                    Validated.unitSource(
-                            ClickHouseUnitSource.open(
-                                    connection, config, shape, info, Validated.reads(validators)),
-                            validators,
-                            info.sortingKeyExpressions());
+                    ClickHouseUnitSource.open(
+                            connection,
+                            config,
+                            shape,
+                            info,
+                            Validated.reads(validators, info.sortingKeyExpressions()));
             RecordBuilder records =
                     new RecordBuilder(
                             config, shape, ConverterChain.builtIn(BuiltInConverters.of(config)));

@@ -16,8 +16,9 @@ import com.clickhouse.kafka.connect.source.validation.rules.table.ColumnOfTable;
  */
 public final class ValidatorKey<S> {
 
-    public static final ValidatorKey<ConnectorSettings> CONFIG = new ValidatorKey<>("config", true);
-    public static final ValidatorKey<Transform> TRANSFORM = new ValidatorKey<>("transform", true);
+    public static final ValidatorKey<ConnectorSettings> CONFIG =
+            new ValidatorKey<>("config", false);
+    public static final ValidatorKey<Transform> TRANSFORM = new ValidatorKey<>("transform", false);
     public static final ValidatorKey<TableSnapshot> TABLE = new ValidatorKey<>("table", true);
     public static final ValidatorKey<ColumnOfTable> COLUMN = new ValidatorKey<>("column", true);
     public static final ValidatorKey<QueryInput> QUERY_INPUT =
@@ -40,7 +41,8 @@ public final class ValidatorKey<S> {
 
     /**
      * Whether a user may add rules here. Never where a check carries the exactly-once guarantee:
-     * stored state, query input, the result and its rows.
+     * stored state, query input, the result and its rows. Not yet for the Connect settings: a
+     * setting's problem shows against the setting, which a user rule has no way to name yet.
      */
     public boolean acceptsUserRules() {
         return userRules;

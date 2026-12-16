@@ -40,8 +40,12 @@ public final class PartName {
         if (!shape) {
             return Optional.of("not a part name: " + name);
         }
-        if (Long.parseLong(fields[2]) < Long.parseLong(fields[1])) {
-            return Optional.of("part " + name + " has an inverted block range");
+        try {
+            if (Long.parseLong(fields[2]) < Long.parseLong(fields[1])) {
+                return Optional.of("part " + name + " has an inverted block range");
+            }
+        } catch (NumberFormatException e) {
+            return Optional.of("not a part name: " + name);
         }
         return Optional.empty();
     }

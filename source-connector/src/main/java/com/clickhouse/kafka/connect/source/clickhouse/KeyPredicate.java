@@ -9,7 +9,7 @@ import java.util.stream.Collectors;
 
 /**
  * The filter of a tile after its partition: its closed set as block ranges, its key range, and its
- * edge predicate. Expects a unit that passed {@link PlanInputRules}; the key expressions come from
+ * edge predicate. Expects a unit that passed the query-input rules; the key expressions come from
  * the table, never from the plan.
  */
 final class KeyPredicate {
