@@ -3,6 +3,7 @@ package com.clickhouse.kafka.connect.source.connect;
 import com.clickhouse.kafka.connect.source.clickhouse.ClickHouseConnection;
 import com.clickhouse.kafka.connect.source.clickhouse.ClickHouseMetadata;
 import com.clickhouse.kafka.connect.source.clickhouse.ClickHouseUnitSource;
+import com.clickhouse.kafka.connect.source.clickhouse.PartLogSource;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.connect.record.RecordBuilder;
 import com.clickhouse.kafka.connect.source.convert.ConverterChain;
@@ -62,7 +63,9 @@ public final class TaskFactory {
                         config,
                         ConnectorFactory.validators(),
                         parts.metadata(),
+                        parts.history(),
                         parts.tableUuid(),
+                        parts.serverVersion(),
                         ReadRetries.executor(
                                 config.transientRetryTimeoutMs(), SourceConnectorException.class),
                         Clock.systemUTC()),
@@ -108,7 +111,14 @@ public final class TaskFactory {
                             info,
                             Validated.reads(validators, info.sortingKeyExpressions(), events));
             RecordBuilder records = new RecordBuilder(config, shape, converters);
-            return new TaskParts(connection, reads, records, metadata, info.uuid());
+            return new TaskParts(
+                    connection,
+                    reads,
+                    records,
+                    metadata,
+                    PartLogSource.open(connection, config),
+                    info.uuid(),
+                    connection.serverVersion());
         } catch (RuntimeException e) {
             connection.close();
             throw e;

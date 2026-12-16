@@ -16,6 +16,7 @@ public final class RuntimeRules {
      * @param tableChecks the start-time table checks, run again each cycle
      */
     public static Validator<PollCycle> eachPoll(Validator<TableSnapshot> tableChecks) {
-        return Validator.first(new EligibilityRule(tableChecks), new TableIdentityRule());
+        return Validator.first(
+                new EligibilityRule(tableChecks), new TableIdentityRule(), new AttachRule());
     }
 }

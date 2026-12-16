@@ -90,6 +90,7 @@ Checked by each task at the start of a poll, at most once every `max(poll.interv
 |---|---|---|---|---|
 | `runtime.eligibility` | the table still passes the table checks: it exists, its engine and database are eligible and both block settings are on | EACH_POLL | STOP | `SETTINGS` (`IneligibleTableException`) |
 | `runtime.table-identity` | the table's UUID is the one it had when the task started | EACH_POLL | STOP | `SETTINGS` (`IneligibleTableException`) |
+| `runtime.attach` | below `fail.on.attach.below.version`, no part was attached into the table since the last check (`system.query_log`, `system.part_log` on every replica) | EACH_POLL | STOP | `ATTACH` (`AttachedPartException`) |
 
 ## Query shapers
 

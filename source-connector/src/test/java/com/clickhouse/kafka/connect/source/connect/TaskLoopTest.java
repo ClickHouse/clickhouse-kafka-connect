@@ -13,6 +13,7 @@ import com.clickhouse.kafka.connect.source.connect.offsets.StoredPlan;
 import com.clickhouse.kafka.connect.source.connect.record.RecordBuilder;
 import com.clickhouse.kafka.connect.source.convert.BuiltInConverters;
 import com.clickhouse.kafka.connect.source.convert.ConverterChain;
+import com.clickhouse.kafka.connect.source.error.AttachedPartException;
 import com.clickhouse.kafka.connect.source.error.DroppedRecordException;
 import com.clickhouse.kafka.connect.source.error.IdentityConflictException;
 import com.clickhouse.kafka.connect.source.error.IncompleteReadException;
@@ -22,6 +23,7 @@ import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.KeyRange;
 import com.clickhouse.kafka.connect.source.model.Mark;
 import com.clickhouse.kafka.connect.source.model.Part;
+import com.clickhouse.kafka.connect.source.model.PartEvent;
 import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.PlanUnit;
 import com.clickhouse.kafka.connect.source.model.ReadResult;
@@ -70,6 +72,8 @@ class TaskLoopTest {
 
     private final FakeOffsets offsets = new FakeOffsets();
     private final FakeMetadata metadata = new FakeMetadata();
+    private final FakeHistory history = new FakeHistory();
+    private String serverVersion = "26.8.1.1";
     private final List<SourceRecord> committedLast = new ArrayList<>();
     private final List<ReadUnit> reads = new ArrayList<>();
     private final RecordedEvents events = new RecordedEvents();
@@ -177,7 +181,9 @@ class TaskLoopTest {
                         current,
                         Validators.builtIn(),
                         metadata,
+                        history,
                         FakeMetadata.UUID,
+                        serverVersion,
                         Failsafe.none(),
                         clock),
                 transactions,
@@ -251,6 +257,27 @@ class TaskLoopTest {
         now += RuntimeGuards.MIN_INTERVAL_MS;
         loop.poll();
         assertEquals(2, metadata.eligibilityReads);
+    }
+
+    @Test
+    void anAttachBelowTheSafeVersionStopsTheTask() throws InterruptedException {
+        serverVersion = "25.8.3.1";
+        TaskLoop loop = loop(plan(2), unit -> rows(unit, 3));
+        assertNotNull(loop.poll());
+        now += RuntimeGuards.MIN_INTERVAL_MS;
+        history.partEvents.add(new PartEvent("all_10_10_1", PartEvent.Type.NEW_PART, 3));
+        AttachedPartException stop = assertThrows(AttachedPartException.class, loop::poll);
+        assertTrue(stop.getMessage().contains("all_10_10_1"), stop.getMessage());
+    }
+
+    @Test
+    void theFirstCycleReadsTenMinutesBackAndLaterOnesToTheLastPlusAMinute()
+            throws InterruptedException {
+        TaskLoop loop = loop(plan(3), unit -> rows(unit, 3));
+        loop.poll();
+        now += 7_000;
+        loop.poll();
+        assertEquals(List.of(600L, 67L), history.lookbacks);
     }
 
     @Test

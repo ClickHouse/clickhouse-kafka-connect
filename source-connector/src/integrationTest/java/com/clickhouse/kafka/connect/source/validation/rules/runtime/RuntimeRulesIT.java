@@ -6,11 +6,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.clickhouse.kafka.connect.source.clickhouse.ClickHouseConnection;
 import com.clickhouse.kafka.connect.source.clickhouse.ClickHouseMetadata;
 import com.clickhouse.kafka.connect.source.clickhouse.ClickHouseServer;
+import com.clickhouse.kafka.connect.source.clickhouse.PartLogSource;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.error.ReasonCode;
+import com.clickhouse.kafka.connect.source.model.PartEvent;
 import com.clickhouse.kafka.connect.source.validation.ValidatorKey;
 import com.clickhouse.kafka.connect.source.validation.Validators;
 import com.clickhouse.kafka.connect.source.validation.rule.Violation;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -26,6 +29,7 @@ class RuntimeRulesIT {
     private ClickHouseConnection connection;
     private String database;
     private ClickHouseMetadata metadata;
+    private PartLogSource history;
     private String uuidAtStart;
 
     @BeforeEach
@@ -34,9 +38,9 @@ class RuntimeRulesIT {
         database = ClickHouseServer.newDatabase(connection);
         sql(TABLE);
         sql("INSERT INTO {db}.t VALUES (1, 1), (2, 2)");
-        metadata =
-                new ClickHouseMetadata(
-                        connection, new SourceConfig(ClickHouseServer.props(database, "t")));
+        SourceConfig config = new SourceConfig(ClickHouseServer.props(database, "t"));
+        metadata = new ClickHouseMetadata(connection, config);
+        history = PartLogSource.open(connection, config);
         uuidAtStart = metadata.eligibility().table().orElseThrow().uuid();
     }
 
@@ -50,8 +54,16 @@ class RuntimeRulesIT {
         connection.execute(statement.replace("{db}", database));
     }
 
+    // as a task's first cycle reads it, after the logs are flushed
     private Optional<Violation> check() {
-        PollCycle cycle = PollCycle.of(metadata.eligibility(), uuidAtStart);
+        connection.execute("SYSTEM FLUSH LOGS");
+        PollCycle cycle =
+                PollCycle.builder(database, "t")
+                        .table(metadata.eligibility(), uuidAtStart)
+                        .server(connection.serverVersion(), "26.8")
+                        .statements(history.statements(600))
+                        .partEvents(history.partEvents(600))
+                        .build();
         return Validators.builtIn().get(ValidatorKey.RUNTIME).firstViolation(cycle);
     }
 
@@ -83,5 +95,56 @@ class RuntimeRulesIT {
                 stop("runtime.eligibility", ReasonCode.SETTINGS).message().contains("not found"));
         sql(TABLE);
         stop("runtime.table-identity", ReasonCode.SETTINGS);
+    }
+
+    @Test
+    void aTableOfOneServerReadsThisServersLogs() {
+        assertEquals(Optional.empty(), history.cluster());
+    }
+
+    @Test
+    void aPartitionAttachedIntoTheTableStops() {
+        sql(TABLE.replace("{db}.t", "{db}.src"));
+        sql("INSERT INTO {db}.src VALUES (10, 1)");
+        sql("INSERT INTO {db}.src VALUES (11, 1)");
+        sql("OPTIMIZE TABLE {db}.src FINAL");
+        sql("ALTER TABLE {db}.t ATTACH PARTITION 1 FROM {db}.src");
+        Violation violation = stop("runtime.attach", ReasonCode.ATTACH);
+        assertTrue(violation.message().contains("ATTACH PARTITION 1 FROM"), violation.message());
+    }
+
+    @Test
+    void anAttachedMergedPartStopsWithoutItsStatement() {
+        sql(TABLE.replace("{db}.t", "{db}.src"));
+        sql("INSERT INTO {db}.src VALUES (10, 1)");
+        sql("INSERT INTO {db}.src VALUES (11, 1)");
+        sql("OPTIMIZE TABLE {db}.src FINAL");
+        sql("ALTER TABLE {db}.t ATTACH PARTITION 1 FROM {db}.src");
+        connection.execute("SYSTEM FLUSH LOGS");
+        List<PartEvent> events = history.partEvents(600);
+        Optional<Violation> violation =
+                new AttachRule()
+                        .check(
+                                PollCycle.builder(database, "t")
+                                        .table(metadata.eligibility(), uuidAtStart)
+                                        .server(connection.serverVersion(), "26.8")
+                                        .partEvents(events)
+                                        .build());
+        assertTrue(violation.orElseThrow().message().contains("part 1_3_3_1"), events.toString());
+    }
+
+    @Test
+    void copyingAPartitionOutOfTheTableIsNotAnAttach() {
+        sql(TABLE.replace("{db}.t", "{db}.copy"));
+        sql("ALTER TABLE {db}.copy ATTACH PARTITION 1 FROM {db}.t");
+        assertEquals(Optional.empty(), check());
+    }
+
+    @Test
+    void droppedPartPlaceholdersAreNotAnAttach() {
+        sql("INSERT INTO {db}.t VALUES (3, 1)");
+        sql("OPTIMIZE TABLE {db}.t PARTITION 1 FINAL");
+        sql("ALTER TABLE {db}.t DROP PART '2_2_2_0'");
+        assertEquals(Optional.empty(), check());
     }
 }

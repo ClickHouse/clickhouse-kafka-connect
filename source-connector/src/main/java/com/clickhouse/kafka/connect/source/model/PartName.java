@@ -14,11 +14,15 @@ public final class PartName {
     private final String partition;
     private final long minBlock;
     private final long maxBlock;
+    private final long level;
+    private final boolean mutated;
 
-    private PartName(String partition, long minBlock, long maxBlock) {
+    private PartName(String partition, long minBlock, long maxBlock, long level, boolean mutated) {
         this.partition = partition;
         this.minBlock = minBlock;
         this.maxBlock = maxBlock;
+        this.level = level;
+        this.mutated = mutated;
     }
 
     public static PartName parse(String name) {
@@ -27,7 +31,12 @@ public final class PartName {
             throw new IllegalArgumentException(problem.get());
         }
         String[] fields = name.split("_", -1);
-        return new PartName(fields[0], Long.parseLong(fields[1]), Long.parseLong(fields[2]));
+        return new PartName(
+                fields[0],
+                Long.parseLong(fields[1]),
+                Long.parseLong(fields[2]),
+                Long.parseLong(fields[3]),
+                fields.length == 5);
     }
 
     /** Why {@code name} isn't a part name, or empty if it is. */
@@ -60,6 +69,16 @@ public final class PartName {
 
     public long maxBlock() {
         return maxBlock;
+    }
+
+    /** 0 for a part as inserted; each merge raises it. */
+    public long level() {
+        return level;
+    }
+
+    /** Whether a mutation rewrote the part: its name carries a mutation version. */
+    public boolean isMutated() {
+        return mutated;
     }
 
     public IntervalSet blocks() {

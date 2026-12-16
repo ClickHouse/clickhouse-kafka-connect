@@ -19,7 +19,7 @@ class EligibilityRulesTest {
     private Optional<Violation> check() {
         return Validators.builtIn()
                 .get(ValidatorKey.RUNTIME)
-                .firstViolation(PollCycle.of(metadata.eligibility(), FakeMetadata.UUID));
+                .firstViolation(Cycles.of(metadata).build());
     }
 
     private Violation stop(String ruleId) {

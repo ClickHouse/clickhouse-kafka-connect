@@ -95,6 +95,46 @@ final class MetadataSql {
         return "z" + i;
     }
 
+    /** The replicas of a replicated table; no row for a table of one server. */
+    static final String TABLE_REPLICAS =
+            "SELECT toUInt64(total_replicas) AS replicas FROM system.replicas"
+                    + " WHERE database = {db:String} AND table = {table:String}";
+
+    /**
+     * The smallest cluster with a shard that holds this server and as many hosts as the table has
+     * replicas, so {@code clusterAllReplicas} reaches every replica's logs.
+     */
+    static final String CLUSTER_OF_REPLICAS =
+            "SELECT cluster FROM system.clusters GROUP BY cluster, shard_num"
+                    + " HAVING countIf(is_local) >= 1 AND count() >= {replicas:UInt64}"
+                    + " ORDER BY count(), cluster LIMIT 1";
+
+    // the logs of every replica of a cluster, or of this server
+    static final String ON_CLUSTER = "clusterAllReplicas({cluster:String}, system.%s)";
+    static final String ON_SERVER = "system.%s";
+    static final String PART_LOG = "part_log";
+    static final String QUERY_LOG = "query_log";
+
+    /**
+     * Part events of the table, {@code %s} its source: {@link #ON_CLUSTER} or {@link #ON_SERVER}.
+     */
+    static final String PART_EVENTS =
+            "SELECT part_name, toString(event_type) AS event_type, toInt64(rows) AS rows FROM %s"
+                    + " WHERE database = {db:String} AND table = {table:String}"
+                    + " AND event_time >= now() - toIntervalSecond({lookback:UInt64})"
+                    + " AND event_type IN ('NewPart', 'MergeParts', 'MutatePart', 'DownloadPart')";
+
+    /**
+     * Finished statements naming the table that mention a partition, a part or a truncation; the
+     * checks decide what each did.
+     */
+    static final String TABLE_STATEMENTS =
+            "SELECT query, current_database FROM %s"
+                    + " WHERE event_time >= now() - toIntervalSecond({lookback:UInt64})"
+                    + " AND type = 'QueryFinish' AND query_kind IN ('Alter', 'Drop')"
+                    + " AND has(tables, {qualified:String})"
+                    + " AND match(query, '(?i)\\\\b(PARTITION|PART|TRUNCATE)\\\\b')";
+
     static final String SETTING_EXISTS = "SELECT 1 FROM system.settings WHERE name = {name:String}";
 
     private MetadataSql() {}
