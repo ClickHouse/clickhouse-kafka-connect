@@ -391,6 +391,40 @@ class TaskLoopTest {
     }
 
     @Test
+    void aFreshPartMergedBeforeItsReadIsReadFromItsHoldingPart() throws InterruptedException {
+        metadata.parts.add(part(40, 40, 0));
+        TaskLoop loop =
+                loop(
+                        slotsOnly(),
+                        u -> {
+                            if (u.kind() == ReadUnit.Kind.FRESH_PART) {
+                                // merged between the scan and the read
+                                metadata.parts.clear();
+                                metadata.parts.add(part(40, 40, 1));
+                                return new ReadResult(List.of(), IntervalSet.of(40));
+                            }
+                            return rows(u, 2);
+                        });
+        assertNull(loop.poll(), "nothing is sent for the part that went away");
+        assertTrue(committedLast.isEmpty());
+        assertEquals(2, loop.poll().size());
+        assertEquals(List.of("all_40_40_0", "all_40_40_1"), parts(reads));
+        assertEquals(ReadUnit.Kind.HOLDING_PART, reads.get(1).kind());
+    }
+
+    @Test
+    void aPartReadByNameThatStaysMissingNeverStopsTheTask() throws InterruptedException {
+        metadata.parts.add(part(40, 40, 0));
+        TaskLoop loop = loop(slotsOnly(), u -> new ReadResult(List.of(), IntervalSet.of(40)));
+        for (int poll = 0; poll < 10; poll++) {
+            assertNull(loop.poll());
+        }
+        assertTrue(now > 1_000_000 + 5_000, "past the coverage timeout");
+        assertTrue(committedLast.isEmpty());
+        assertTrue(reads.stream().allMatch(u -> u.kind() == ReadUnit.Kind.FRESH_PART));
+    }
+
+    @Test
     void zeroRowBlockCommitsNothing() throws InterruptedException {
         metadata.parts.add(part(40, 40, 0));
         TaskLoop loop = loop(slotsOnly(), u -> rows(u, 0));

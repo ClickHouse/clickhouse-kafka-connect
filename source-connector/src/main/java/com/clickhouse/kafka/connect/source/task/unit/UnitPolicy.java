@@ -33,4 +33,11 @@ public interface UnitPolicy {
 
     /** The unit's batch was handed to Connect: don't read it again in this task's life. */
     void completed(WorkItem item);
+
+    /**
+     * The unit's read was incomplete and reading it again as it is can't help: a part read by name
+     * went away. Nothing was delivered; the policy forgets the unit and finds its blocks again
+     * where they are now. By default the unit stays pending as it is.
+     */
+    default void abandon(WorkItem item) {}
 }

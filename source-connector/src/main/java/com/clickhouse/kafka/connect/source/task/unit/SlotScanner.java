@@ -51,6 +51,11 @@ final class SlotScanner {
         return Optional.empty();
     }
 
+    /** The next {@link #next} reads {@code system.parts} again, whenever the last scan was. */
+    void rescan() {
+        scannedAt = Long.MIN_VALUE;
+    }
+
     /** The unit's blocks added to its slot's progress; refuses a closed-set block (I-03). */
     SlotProgress delivered(SlotWork w) {
         SlotProgress progress = sources.book.progress(w.partition(), w.slot());

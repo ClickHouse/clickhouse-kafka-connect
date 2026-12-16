@@ -21,6 +21,7 @@ import com.clickhouse.kafka.connect.source.model.UnitSource;
 import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
 import com.clickhouse.kafka.connect.source.plan.UnitRef;
 import com.clickhouse.kafka.connect.source.task.unit.Commit;
+import com.clickhouse.kafka.connect.source.task.unit.Coverage;
 import com.clickhouse.kafka.connect.source.task.unit.SlotBook;
 import com.clickhouse.kafka.connect.source.task.unit.SlotSources;
 import com.clickhouse.kafka.connect.source.task.unit.UnitPolicies;
@@ -135,7 +136,13 @@ public final class TaskLoop {
         }
         UnitPolicy policy = next.get().policy;
         WorkItem item = next.get().item;
-        ReadResult result = readCovered(policy.readUnit(item));
+        Optional<ReadResult> read = readCovered(policy, policy.readUnit(item));
+        if (read.isEmpty()) {
+            policy.abandon(item);
+            sleeper.sleep(COVERAGE_RETRY_MS);
+            return null;
+        }
+        ReadResult result = read.get();
         List<SourceRecord> batch = build(result, policy.commit(item, result));
         if (!batch.isEmpty()) {
             transactions.commitTransaction(batch.get(batch.size() - 1));
@@ -221,13 +228,24 @@ public final class TaskLoop {
         return Optional.empty();
     }
 
-    // coverage is retried, never assumed: a block counts only when a read's own parts cover it
-    private ReadResult readCovered(ReadUnit unit) throws InterruptedException {
+    // Coverage is retried, never assumed: a block counts only when a read's own parts cover it.
+    // A part read by name that is missing won't come back under that name, so its unit is given
+    // up instead (empty), and its blocks are found again in the part that holds them now.
+    private Optional<ReadResult> readCovered(UnitPolicy policy, ReadUnit unit)
+            throws InterruptedException {
         long deadline = clock.millis() + coverageTimeoutMs;
         while (true) {
             ReadResult result = retries.get(() -> reads.read(unit));
             if (result.isComplete()) {
-                return result;
+                return Optional.of(result);
+            }
+            if (policy.coverage() == Coverage.OWN_PART) {
+                LOG.info(
+                        "{} isn't there any more (blocks {} not covered); its blocks are looked"
+                                + " for again",
+                        unit,
+                        result.missing());
+                return Optional.empty();
             }
             if (clock.millis() >= deadline) {
                 throw new IncompleteReadException(

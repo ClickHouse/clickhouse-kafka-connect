@@ -76,6 +76,15 @@ final class SlotPolicy implements UnitPolicy {
         scanner.promote(commit.slotProgress());
     }
 
+    // the part went away (a merge, a drop): its blocks are found again in the parts there now
+    @Override
+    public void abandon(WorkItem item) {
+        commits.remove(item);
+        if (items.remove(item) != null) {
+            scanner.rescan();
+        }
+    }
+
     private SlotWork work(WorkItem item) {
         SlotWork w = items.get(item);
         if (w == null) {
