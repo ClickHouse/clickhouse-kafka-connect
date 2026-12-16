@@ -28,7 +28,6 @@ final class TransientErrors {
                     203, // NO_FREE_CONNECTION
                     209, // SOCKET_TIMEOUT
                     210, // NETWORK_ERROR
-                    241, // MEMORY_LIMIT_EXCEEDED
                     279, // ALL_CONNECTION_TRIES_FAILED
                     425, // SYSTEM_ERROR
                     999 // KEEPER_EXCEPTION
@@ -36,13 +35,27 @@ final class TransientErrors {
 
     private static final Set<Integer> GATEWAY_STATUSES = Set.of(502, 503, 504);
 
+    // Retried on its own short budget (ReadRetries), not for the whole transient timeout: a unit
+    // too large for the server's memory limit would otherwise never finish.
+    static final int MEMORY_LIMIT_EXCEEDED = 241;
+
     private TransientErrors() {}
 
-    static boolean isTransient(Throwable failure) {
+    /**
+     * @param stops failures that are never retried, whatever they wrap (the task's stop exceptions;
+     *     util can't import them)
+     */
+    static boolean isTransient(Throwable failure, Class<? extends Throwable> stops) {
         Map<Throwable, Boolean> seen = new IdentityHashMap<>();
         for (Throwable t = failure; t != null && seen.put(t, true) == null; t = t.getCause()) {
+            if (stops.isInstance(t)) {
+                return false; // a stop is final, even when a network failure caused it
+            }
             if (t instanceof ServerException) {
                 ServerException e = (ServerException) t;
+                if (e.getCode() == MEMORY_LIMIT_EXCEEDED) {
+                    return false; // before isRetryable(): the client counts 241 as retryable
+                }
                 // code 0: the HTTP response had no ClickHouse error, e.g. from a proxy
                 boolean gateway =
                         e.getCode() == 0 && GATEWAY_STATUSES.contains(e.getTransportProtocolCode());
@@ -55,6 +68,20 @@ final class TransientErrors {
                     || t instanceof UnknownHostException
                     || t instanceof EOFException) {
                 return true;
+            }
+        }
+        return false;
+    }
+
+    /** Whether the failure is the server's memory limit, and not inside a stop. */
+    static boolean isMemoryLimit(Throwable failure, Class<? extends Throwable> stops) {
+        Map<Throwable, Boolean> seen = new IdentityHashMap<>();
+        for (Throwable t = failure; t != null && seen.put(t, true) == null; t = t.getCause()) {
+            if (stops.isInstance(t)) {
+                return false;
+            }
+            if (t instanceof ServerException) {
+                return ((ServerException) t).getCode() == MEMORY_LIMIT_EXCEEDED;
             }
         }
         return false;
