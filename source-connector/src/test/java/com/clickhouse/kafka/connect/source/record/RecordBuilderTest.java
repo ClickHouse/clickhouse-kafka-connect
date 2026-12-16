@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.model.Column;
 import com.clickhouse.kafka.connect.source.model.ReadRow;
+import com.clickhouse.kafka.connect.source.model.ReadShape;
 import com.clickhouse.kafka.connect.source.model.RowId;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -28,6 +29,8 @@ class RecordBuilderTest {
                     new Column("tenant", "LowCardinality(String)", "", "", true),
                     new Column("note", "Nullable(String)", "DEFAULT", "NULL", false),
                     new Column("total", "UInt64", "MATERIALIZED", "1", false));
+
+    private static final ReadShape SHAPE = ReadShape.of(COLUMNS);
 
     private static final Map<String, ?> PARTITION = Map.of("t", "shop.orders");
     private static final Map<String, ?> OFFSET = Map.of("v", 1);
@@ -56,7 +59,7 @@ class RecordBuilderTest {
 
     @Test
     void valueIsAStructOfEveryColumn() {
-        SourceRecord record = build(new RecordBuilder(config(), COLUMNS));
+        SourceRecord record = build(new RecordBuilder(config(), SHAPE));
         Struct value = (Struct) record.value();
         value.validate();
         assertEquals(
@@ -73,8 +76,23 @@ class RecordBuilderTest {
     }
 
     @Test
+    void valueCountThatDoesntMatchTheShapeIsRefused() {
+        RecordBuilder builder = new RecordBuilder(config(), SHAPE);
+        ReadRow extra =
+                new ReadRow(
+                        RowId.of("202610", 7, 42),
+                        "202610_7_7_0",
+                        Arrays.asList(new java.math.BigInteger("5"), "acme", null, "surplus"));
+        IllegalStateException e =
+                assertThrows(
+                        IllegalStateException.class,
+                        () -> builder.build(extra, PARTITION, OFFSET, 0L));
+        assertTrue(e.getMessage().contains("4 values for 3 columns"), e.getMessage());
+    }
+
+    @Test
     void conversionErrorsNameTheRow() {
-        RecordBuilder builder = new RecordBuilder(config(), COLUMNS);
+        RecordBuilder builder = new RecordBuilder(config(), SHAPE);
         ReadRow bad =
                 new ReadRow(
                         RowId.of("202610", 7, 42),
@@ -90,7 +108,7 @@ class RecordBuilderTest {
 
     @Test
     void keyIsNullWithoutKeyColumns() {
-        SourceRecord record = build(new RecordBuilder(config(), COLUMNS));
+        SourceRecord record = build(new RecordBuilder(config(), SHAPE));
         assertNull(record.key());
         assertNull(record.keySchema());
     }
@@ -98,7 +116,7 @@ class RecordBuilderTest {
     @Test
     void keyIsAStructOfTheDeclaredColumnsInOrder() {
         RecordBuilder builder =
-                new RecordBuilder(config(SourceConfig.RECORD_KEY_COLUMNS, "tenant,id"), COLUMNS);
+                new RecordBuilder(config(SourceConfig.RECORD_KEY_COLUMNS, "tenant,id"), SHAPE);
         SourceRecord record = build(builder);
         Struct key = (Struct) record.key();
         key.validate();
@@ -115,16 +133,16 @@ class RecordBuilderTest {
                         ConfigException.class,
                         () ->
                                 new RecordBuilder(
-                                        config(SourceConfig.RECORD_KEY_COLUMNS, "nope"), COLUMNS));
+                                        config(SourceConfig.RECORD_KEY_COLUMNS, "nope"), SHAPE));
         assertTrue(e.getMessage().contains("nope"), e.getMessage());
         assertThrows(
                 ConfigException.class,
-                () -> new RecordBuilder(config(SourceConfig.RECORD_KEY_COLUMNS, "total"), COLUMNS));
+                () -> new RecordBuilder(config(SourceConfig.RECORD_KEY_COLUMNS, "total"), SHAPE));
     }
 
     @Test
     void headersCarryIdentityInsertAndEpoch() {
-        SourceRecord record = build(new RecordBuilder(config(SourceConfig.EPOCH, "3"), COLUMNS));
+        SourceRecord record = build(new RecordBuilder(config(SourceConfig.EPOCH, "3"), SHAPE));
         assertEquals("202610:7:42", record.headers().lastWithName(RecordBuilder.ID_HEADER).value());
         assertEquals("c", record.headers().lastWithName(RecordBuilder.OP_HEADER).value());
         assertEquals("3", record.headers().lastWithName(RecordBuilder.EPOCH_HEADER).value());
@@ -133,22 +151,21 @@ class RecordBuilderTest {
 
     @Test
     void timestampIsTheReadTime() {
-        assertEquals(1_700_000_000_123L, build(new RecordBuilder(config(), COLUMNS)).timestamp());
+        assertEquals(1_700_000_000_123L, build(new RecordBuilder(config(), SHAPE)).timestamp());
     }
 
     @Test
     void partitionIsLeftToKafka() {
-        assertNull(build(new RecordBuilder(config(), COLUMNS)).kafkaPartition());
+        assertNull(build(new RecordBuilder(config(), SHAPE)).kafkaPartition());
     }
 
     @Test
     void schemaNamesUseThePrefixDatabaseAndTable() {
-        assertEquals(
-                "shop.orders.Value", new RecordBuilder(config(), COLUMNS).valueSchema().name());
+        assertEquals("shop.orders.Value", new RecordBuilder(config(), SHAPE).valueSchema().name());
         RecordBuilder prefixed =
                 new RecordBuilder(
                         config(SourceConfig.TOPIC_PREFIX, "ch", SourceConfig.TOPIC, "custom"),
-                        COLUMNS);
+                        SHAPE);
         assertEquals("ch.shop.orders.Value", prefixed.valueSchema().name());
         assertEquals("custom", build(prefixed).topic());
     }
@@ -156,7 +173,7 @@ class RecordBuilderTest {
     @Test
     void schemaIsSharedAcrossRecords() {
         RecordBuilder builder =
-                new RecordBuilder(config(SourceConfig.RECORD_KEY_COLUMNS, "id"), COLUMNS);
+                new RecordBuilder(config(SourceConfig.RECORD_KEY_COLUMNS, "id"), SHAPE);
         assertSame(build(builder).valueSchema(), build(builder).valueSchema());
         assertSame(builder.valueSchema(), build(builder).valueSchema());
         assertSame(builder.keySchema(), build(builder).keySchema());

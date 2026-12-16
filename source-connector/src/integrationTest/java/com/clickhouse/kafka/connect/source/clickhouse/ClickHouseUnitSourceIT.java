@@ -12,6 +12,7 @@ import com.clickhouse.kafka.connect.source.model.KeyRange;
 import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.ReadResult;
 import com.clickhouse.kafka.connect.source.model.ReadRow;
+import com.clickhouse.kafka.connect.source.model.ReadShape;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
 import java.util.Arrays;
 import java.util.List;
@@ -48,8 +49,11 @@ class ClickHouseUnitSourceIT {
     private ClickHouseUnitSource source(String table) {
         SourceConfig config = new SourceConfig(ClickHouseServer.props(database, table));
         ClickHouseMetadata metadata = new ClickHouseMetadata(connection, config);
-        return new ClickHouseUnitSource(
-                connection, config, metadata.columns(), metadata.table().orElseThrow());
+        return ClickHouseUnitSource.open(
+                connection,
+                config,
+                ReadShape.of(metadata.columns()),
+                metadata.table().orElseThrow());
     }
 
     private List<Part> parts(String table) {
@@ -233,10 +237,10 @@ class ClickHouseUnitSourceIT {
         SourceConfig config = new SourceConfig(props);
         try (ClickHouseConnection capped = ClickHouseConnection.open(config)) {
             ClickHouseUnitSource source =
-                    new ClickHouseUnitSource(
+                    ClickHouseUnitSource.open(
                             capped,
                             config,
-                            new ClickHouseMetadata(capped, config).columns(),
+                            ReadShape.of(new ClickHouseMetadata(capped, config).columns()),
                             new ClickHouseMetadata(connection, config).table().orElseThrow());
             ReadUnit tile = ReadUnit.tile("all", closed, List.of("id"), KeyRange.all(), null);
             try {
@@ -265,10 +269,10 @@ class ClickHouseUnitSourceIT {
         SourceConfig config = new SourceConfig(props);
         try (ClickHouseConnection limited = ClickHouseConnection.open(config)) {
             ClickHouseUnitSource source =
-                    new ClickHouseUnitSource(
+                    ClickHouseUnitSource.open(
                             limited,
                             config,
-                            new ClickHouseMetadata(limited, config).columns(),
+                            ReadShape.of(new ClickHouseMetadata(limited, config).columns()),
                             new ClickHouseMetadata(connection, config).table().orElseThrow());
             ReadResult result =
                     source.read(ReadUnit.tile("all", closed, List.of("id"), KeyRange.all(), null));

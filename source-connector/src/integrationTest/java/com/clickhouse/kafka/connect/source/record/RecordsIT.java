@@ -10,11 +10,11 @@ import com.clickhouse.kafka.connect.source.clickhouse.ClickHouseMetadata;
 import com.clickhouse.kafka.connect.source.clickhouse.ClickHouseServer;
 import com.clickhouse.kafka.connect.source.clickhouse.ClickHouseUnitSource;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
-import com.clickhouse.kafka.connect.source.model.Column;
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.KeyRange;
 import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.ReadRow;
+import com.clickhouse.kafka.connect.source.model.ReadShape;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -65,17 +65,16 @@ class RecordsIT {
         }
         SourceConfig config = new SourceConfig(props);
         ClickHouseMetadata metadata = new ClickHouseMetadata(connection, config);
-        List<Column> columns = metadata.columns();
+        ReadShape shape = ReadShape.of(metadata.columns());
         IntervalSet blocks = IntervalSet.empty();
         for (Part part : metadata.activeParts()) {
             blocks = blocks.union(IntervalSet.range(part.minBlock(), part.maxBlock()));
         }
         List<ReadRow> rows =
-                new ClickHouseUnitSource(
-                                connection, config, columns, metadata.table().orElseThrow())
+                ClickHouseUnitSource.open(connection, config, shape, metadata.table().orElseThrow())
                         .read(ReadUnit.tile("all", blocks, List.of("id"), KeyRange.all(), null))
                         .rows();
-        RecordBuilder builder = new RecordBuilder(config, columns);
+        RecordBuilder builder = new RecordBuilder(config, shape);
         return rows.stream()
                 .map(row -> builder.build(row, Map.of(), Map.of(), 0L))
                 .collect(Collectors.toList());

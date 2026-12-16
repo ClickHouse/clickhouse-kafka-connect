@@ -3,11 +3,11 @@ package com.clickhouse.kafka.connect.source.record;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.model.Column;
 import com.clickhouse.kafka.connect.source.model.ReadRow;
+import com.clickhouse.kafka.connect.source.model.ReadShape;
 import com.clickhouse.kafka.connect.source.model.RowId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 import org.apache.kafka.common.config.ConfigException;
 import org.apache.kafka.connect.data.Schema;
 import org.apache.kafka.connect.data.SchemaBuilder;
@@ -43,18 +43,16 @@ public final class RecordBuilder {
     private final int[] keyIndexes;
 
     /**
-     * @param tableColumns the table's columns in table order; only {@linkplain Column#isSelected()
-     *     selected} ones are sent, in the order the reader returns them
-     * @throws ConfigException if a key column isn't a selected column
+     * @param shape the columns the reader returns, in its order; the same instance the reader uses
+     * @throws ConfigException if a key column isn't one of them
      */
-    public RecordBuilder(SourceConfig config, List<Column> tableColumns) {
+    public RecordBuilder(SourceConfig config, ReadShape shape) {
         TypeMapping mapping =
                 new TypeMapping(config.typeLabels(), config.bigIntMode(), config.mapMode());
-        List<Column> columns =
-                tableColumns.stream().filter(Column::isSelected).collect(Collectors.toList());
+        List<Column> columns = shape.columns();
         this.topic = config.topic();
         this.epoch = Long.toString(config.epoch());
-        this.names = columns.stream().map(Column::name).collect(Collectors.toUnmodifiableList());
+        this.names = shape.names();
         this.types = new ArrayList<>();
         String prefix = config.topicPrefix();
         String schemaName =
@@ -97,12 +95,22 @@ public final class RecordBuilder {
         return keySchema;
     }
 
+    /**
+     * @throws org.apache.kafka.connect.errors.DataException if a value can't be sent exactly; names
+     *     the row
+     * @throws IllegalStateException if the row doesn't have one value per column of the shape: the
+     *     reader and this builder were given different shapes, a programming error, never data
+     */
     public SourceRecord build(
             ReadRow row,
             Map<String, ?> sourcePartition,
             Map<String, ?> sourceOffset,
             long timestampMs) {
         List<Object> values = row.values();
+        if (values.size() != names.size()) {
+            throw new IllegalStateException(
+                    row + " has " + values.size() + " values for " + names.size() + " columns");
+        }
         Struct value = new Struct(valueSchema);
         List<Object> converted = new ArrayList<>(values.size());
         RowId id = row.id();

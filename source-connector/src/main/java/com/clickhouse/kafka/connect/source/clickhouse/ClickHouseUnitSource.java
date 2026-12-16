@@ -3,10 +3,10 @@ package com.clickhouse.kafka.connect.source.clickhouse;
 import com.clickhouse.client.api.data_formats.ClickHouseBinaryFormatReader;
 import com.clickhouse.client.api.data_formats.internal.BinaryStreamReader;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
-import com.clickhouse.kafka.connect.source.model.Column;
 import com.clickhouse.kafka.connect.source.model.ReadChecks;
 import com.clickhouse.kafka.connect.source.model.ReadResult;
 import com.clickhouse.kafka.connect.source.model.ReadRow;
+import com.clickhouse.kafka.connect.source.model.ReadShape;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
 import com.clickhouse.kafka.connect.source.model.RowId;
 import com.clickhouse.kafka.connect.source.model.TableInfo;
@@ -31,21 +31,26 @@ public final class ClickHouseUnitSource implements UnitSource {
     private final List<String> columns;
     private final Map<String, String> serverSettings;
 
-    public ClickHouseUnitSource(
+    private ClickHouseUnitSource(
+            ClickHouseConnection connection, UnitQuery query, Map<String, String> serverSettings) {
+        this.connection = connection;
+        this.query = query;
+        this.columns = query.columnNames();
+        this.serverSettings = serverSettings;
+    }
+
+    /** Reads units of the configured table, returning the columns of {@code shape}. */
+    public static ClickHouseUnitSource open(
             ClickHouseConnection connection,
             SourceConfig config,
-            List<Column> tableColumns,
+            ReadShape shape,
             TableInfo table) {
-        this.connection = connection;
-        this.query =
+        UnitQuery query =
                 UnitQuery.of(
-                        config.database(),
-                        config.table(),
-                        tableColumns,
-                        table.sortingKeyExpressions());
-        this.columns = query.columnNames();
-        this.serverSettings =
+                        config.database(), config.table(), shape, table.sortingKeyExpressions());
+        Map<String, String> settings =
                 knowsSetting(connection, SHARED_SNAPSHOT) ? Map.of(SHARED_SNAPSHOT, "1") : Map.of();
+        return new ClickHouseUnitSource(connection, query, settings);
     }
 
     @Override
@@ -58,7 +63,7 @@ public final class ClickHouseUnitSource implements UnitSource {
                 statement.params(),
                 serverSettings,
                 reader -> {
-                    query.requireStartTypes(reader.getSchema().getColumns());
+                    query.requireTypesAsAtTaskStart(reader.getSchema().getColumns());
                     while (reader.hasNext()) {
                         reader.next();
                         String part = reader.readValue("__part");

@@ -13,7 +13,8 @@ public final class ReadRow {
     private final List<Object> values;
 
     /**
-     * @param values the column values in table order, as the client returned them; may hold nulls
+     * @param values the column values in the order of the read's {@link ReadShape}, as the client
+     *     returned them; may hold nulls
      */
     public ReadRow(RowId id, String part, List<Object> values) {
         this.id = Objects.requireNonNull(id);

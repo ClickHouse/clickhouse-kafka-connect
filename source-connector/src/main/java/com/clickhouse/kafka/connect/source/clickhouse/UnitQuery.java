@@ -7,6 +7,7 @@ import com.clickhouse.kafka.connect.source.error.IneligibleTableException;
 import com.clickhouse.kafka.connect.source.model.Column;
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.KeyRange;
+import com.clickhouse.kafka.connect.source.model.ReadShape;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -51,16 +52,9 @@ final class UnitQuery {
         this.sortKey = List.copyOf(sortKey);
     }
 
-    /**
-     * Selects the columns {@code SELECT *} would: stored ones, not MATERIALIZED, ALIAS, EPHEMERAL.
-     */
-    static UnitQuery of(
-            String database, String table, List<Column> tableColumns, List<String> sortKey) {
-        List<Column> stored =
-                tableColumns.stream()
-                        .filter(Column::isSelected)
-                        .collect(Collectors.toUnmodifiableList());
-        return new UnitQuery(database, table, stored, sortKey);
+    /** Reads the columns of {@code shape}, in its order. */
+    static UnitQuery of(String database, String table, ReadShape shape, List<String> sortKey) {
+        return new UnitQuery(database, table, shape.columns(), sortKey);
     }
 
     List<String> columnNames() {
@@ -100,29 +94,43 @@ final class UnitQuery {
     }
 
     /**
-     * Checks the result's column types against the types the connector started with: a column
-     * changed since, e.g. to a finer DateTime64, would otherwise be converted with the old mapping.
+     * Checks the result's leading columns, by position, against the columns this task was built
+     * with: their names, in order, and their types. The types come from {@code system.columns} when
+     * this task started; a restarted task reads them again and checks the table again. So this
+     * catches a type changed while the task runs (e.g. to a finer DateTime64), which the mapping
+     * built at start would convert wrongly. A change across a restart appears as a new schema.
      *
      * @throws IneligibleTableException naming the column and both types
      */
-    void requireStartTypes(List<ClickHouseColumn> result) {
-        for (ClickHouseColumn read : result) {
-            for (Column column : columns) {
-                if (!column.name().equals(read.getColumnName())) {
-                    continue;
-                }
-                ClickHouseColumn started = ClickHouseColumn.of(column.name(), readType(column));
-                if (!signature(started).equals(signature(read))) {
-                    throw new IneligibleTableException(
-                            "column "
-                                    + column.name()
-                                    + " is now "
-                                    + read.getOriginalTypeName()
-                                    + ", not "
-                                    + column.type()
-                                    + " as when the connector started; restart it to check the"
-                                    + " table again");
-                }
+    void requireTypesAsAtTaskStart(List<ClickHouseColumn> resultColumns) {
+        for (int i = 0; i < columns.size(); i++) {
+            Column column = columns.get(i);
+            if (i >= resultColumns.size()) {
+                throw new IneligibleTableException(
+                        "result has no column " + (i + 1) + " for " + column.name());
+            }
+            ClickHouseColumn resultColumn = resultColumns.get(i);
+            if (!resultColumn.getColumnName().equals(column.name())) {
+                throw new IneligibleTableException(
+                        "result column "
+                                + (i + 1)
+                                + " is "
+                                + resultColumn.getColumnName()
+                                + ", not "
+                                + column.name()
+                                + "; restart the connector to check the table again");
+            }
+            ClickHouseColumn expectedType = ClickHouseColumn.of(column.name(), readType(column));
+            if (!comparableForm(expectedType).equals(comparableForm(resultColumn))) {
+                throw new IneligibleTableException(
+                        "column "
+                                + column.name()
+                                + " is now "
+                                + resultColumn.getOriginalTypeName()
+                                + ", not "
+                                + column.type()
+                                + " as when the task started; restart it to check the table"
+                                + " again");
             }
         }
     }
@@ -141,7 +149,7 @@ final class UnitQuery {
     }
 
     // what decides the values sent; LowCardinality doesn't (and mapKeys drops it)
-    private static String signature(ClickHouseColumn type) {
+    private static String comparableForm(ClickHouseColumn type) {
         StringBuilder out =
                 new StringBuilder(type.getDataType().name())
                         .append(type.isNullable() ? "?" : "")
@@ -155,7 +163,10 @@ final class UnitQuery {
                         .append(String.join(",", type.getEnumConstants().getNames()))
                         .append('[');
         for (ClickHouseColumn nested : type.getNestedColumns()) {
-            out.append(nested.getColumnName()).append(':').append(signature(nested)).append(';');
+            out.append(nested.getColumnName())
+                    .append(':')
+                    .append(comparableForm(nested))
+                    .append(';');
         }
         return out.append(']').toString();
     }

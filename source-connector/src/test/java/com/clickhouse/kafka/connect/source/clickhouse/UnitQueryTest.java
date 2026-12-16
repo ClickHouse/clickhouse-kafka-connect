@@ -5,10 +5,13 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.clickhouse.data.ClickHouseColumn;
 import com.clickhouse.kafka.connect.source.error.IdentityConflictException;
+import com.clickhouse.kafka.connect.source.error.IneligibleTableException;
 import com.clickhouse.kafka.connect.source.model.Column;
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.KeyRange;
+import com.clickhouse.kafka.connect.source.model.ReadShape;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -25,7 +28,7 @@ class UnitQueryTest {
                     new Column("note", "String", "DEFAULT", "''", false));
 
     private static final UnitQuery QUERY =
-            UnitQuery.of("shop", "orders", COLUMNS, List.of("tenant", "ts"));
+            UnitQuery.of("shop", "orders", ReadShape.of(COLUMNS), List.of("tenant", "ts"));
 
     private static ReadUnit tile(KeyRange range) {
         return ReadUnit.tile(
@@ -38,11 +41,12 @@ class UnitQueryTest {
                 UnitQuery.of(
                         "shop",
                         "orders",
-                        List.of(
-                                new Column("id", "UInt64", "", "", true),
-                                new Column("s", "Nullable(String)", "", "", false),
-                                new Column("it's", "Array(FixedString(2))", "", "", false),
-                                new Column("m", "Map(String, UInt8)", "", "", false)),
+                        ReadShape.of(
+                                List.of(
+                                        new Column("id", "UInt64", "", "", true),
+                                        new Column("s", "Nullable(String)", "", "", false),
+                                        new Column("it's", "Array(FixedString(2))", "", "", false),
+                                        new Column("m", "Map(String, UInt8)", "", "", false))),
                         List.of("tenant", "ts"));
         String sql = query.statement(tile(KeyRange.all())).sql();
         assertTrue(sql.contains("isValidUTF8(toString(`s`))"), sql);
@@ -93,14 +97,50 @@ class UnitQueryTest {
     }
 
     @Test
+    void resultColumnsOutOfOrderAreRefused() {
+        List<ClickHouseColumn> header =
+                List.of(
+                        ClickHouseColumn.of("ts", "DateTime"),
+                        ClickHouseColumn.of("tenant", "UInt32"),
+                        ClickHouseColumn.of("kind", "Enum8('a' = 1, 'b' = 2)"),
+                        ClickHouseColumn.of("note", "String"));
+        IneligibleTableException e =
+                assertThrows(
+                        IneligibleTableException.class,
+                        () -> QUERY.requireTypesAsAtTaskStart(header));
+        assertTrue(e.getMessage().contains("result column 1 is ts, not tenant"), e.getMessage());
+    }
+
+    @Test
+    void missingResultColumnIsRefused() {
+        List<ClickHouseColumn> header =
+                List.of(
+                        ClickHouseColumn.of("tenant", "UInt32"),
+                        ClickHouseColumn.of("ts", "DateTime"));
+        assertThrows(IneligibleTableException.class, () -> QUERY.requireTypesAsAtTaskStart(header));
+    }
+
+    @Test
+    void resultTypesAsAtTaskStartPass() {
+        QUERY.requireTypesAsAtTaskStart(
+                List.of(
+                        ClickHouseColumn.of("tenant", "UInt32"),
+                        ClickHouseColumn.of("ts", "DateTime"),
+                        ClickHouseColumn.of("kind", "Enum8('a' = 1, 'b' = 2)"),
+                        ClickHouseColumn.of("note", "String"),
+                        ClickHouseColumn.of("__p", "String")));
+    }
+
+    @Test
     void mapColumnsAreReadAsEntries() {
         UnitQuery query =
                 UnitQuery.of(
                         "shop",
                         "orders",
-                        List.of(
-                                new Column("id", "UInt64", "", "", true),
-                                new Column("tags", "Map(String, UInt8)", "", "", false)),
+                        ReadShape.of(
+                                List.of(
+                                        new Column("id", "UInt64", "", "", true),
+                                        new Column("tags", "Map(String, UInt8)", "", "", false))),
                         List.of("tenant", "ts"));
         String sql = query.statement(tile(KeyRange.all())).sql();
         assertTrue(sql.contains("arrayZip(mapKeys(`tags`), mapValues(`tags`))) AS `tags`"), sql);
@@ -187,7 +227,7 @@ class UnitQueryTest {
                 UnitQuery.of(
                         "d",
                         "t",
-                        List.of(new Column("we`ird", "String", "", "", false)),
+                        ReadShape.of(List.of(new Column("we`ird", "String", "", "", false))),
                         List.of());
         String sql = query.statement(ReadUnit.freshPart("all", "all_1_1_0", 1)).sql();
         assertTrue(sql.contains(", `we\\`ird`, `we\\`ird`) AS `we\\`ird`, "), sql);
@@ -211,9 +251,10 @@ class UnitQueryTest {
                 UnitQuery.of(
                         "d",
                         "t",
-                        List.of(
-                                new Column("name", "String", "", "", true),
-                                new Column("active", "UInt8", "", "", false)),
+                        ReadShape.of(
+                                List.of(
+                                        new Column("name", "String", "", "", true),
+                                        new Column("active", "UInt8", "", "", false))),
                         List.of("name"));
         String sql =
                 query.statement(
