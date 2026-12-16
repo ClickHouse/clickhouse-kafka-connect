@@ -22,6 +22,14 @@ public class ReadUnitKindsTest {
         switch (kind) {
             case TILE:
                 return ReadUnit.tile(partition, IntervalSet.of(1), List.of(), KeyRange.all(), null);
+            case HINTED_TILE:
+                return ReadUnit.hintedTile(
+                        partition,
+                        IntervalSet.of(1),
+                        List.of(),
+                        KeyRange.all(),
+                        null,
+                        List.of(partition + "_1_1_0"));
             case FRESH_PART:
                 return ReadUnit.freshPart(partition, partition + "_1_1_0", 1);
             case HOLDING_PART:

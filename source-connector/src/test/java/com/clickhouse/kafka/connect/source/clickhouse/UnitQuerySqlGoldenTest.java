@@ -55,6 +55,17 @@ class UnitQuerySqlGoldenTest {
                                         List.of("tenant"),
                                         KeyRange.equalTo(List.of("'O\\'Brien'")),
                                         "isNull(tenant)")));
+        out.append("-- catch-up tile, read from the parts holding its closed set\n")
+                .append(
+                        sql(
+                                orders,
+                                ReadUnit.hintedTile(
+                                        "202610",
+                                        IntervalSet.parse("70-71,90"),
+                                        List.of("tenant"),
+                                        KeyRange.between(List.of("7"), false, List.of("12")),
+                                        null,
+                                        List.of("202610_70_71_1", "202610_90_90_0"))));
         out.append("-- fresh part\n")
                 .append(sql(orders, ReadUnit.freshPart("202611", "202611_42_42_0", 42)));
         out.append("-- merged-away blocks, from their holding part\n")

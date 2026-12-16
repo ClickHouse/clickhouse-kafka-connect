@@ -13,8 +13,8 @@ import java.util.stream.Collectors;
 
 /**
  * The SQL that reads one unit. A tile also returns one marker row per part the answering server had
- * when the query started, so the same request proves which blocks it covered. The select lists are
- * built once; a unit adds only its filters.
+ * when the query started (a hinted tile: per named part still active), so the same request proves
+ * which blocks it covered. The select lists are built once; a unit adds only its filters.
  */
 final class UnitQuery {
 
@@ -81,6 +81,17 @@ final class UnitQuery {
                 sql.append(keyPredicate.sql(unit))
                         .append(ReadSql.UNION_ALL)
                         .append(select.markers("", ReadSql.PRESENT_AT_QUERY_START));
+                break;
+            case HINTED_TILE:
+                params.put(ReadSql.PART_NAMES, unit.hintedParts());
+                // the parts are named, so they count only while active, as a part read by name
+                sql.append(keyPredicate.sql(unit))
+                        .append(ReadSql.IN_PARTS)
+                        .append(ReadSql.UNION_ALL)
+                        .append(
+                                select.markers(
+                                        ReadSql.MARKERS_OF_PARTS,
+                                        ReadSql.ACTIVE_AFTER_THE_SNAPSHOT));
                 break;
             default:
                 throw new IllegalStateException("no query for unit kind " + unit.kind());

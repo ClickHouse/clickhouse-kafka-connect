@@ -462,6 +462,28 @@ class TaskLoopTest {
         assertEquals(2, loop.poll().size());
     }
 
+    // a hinted read misses a part merged meanwhile; the next attempt names the part there now
+    @Test
+    void aRoundTileIncompleteAfterAMergeIsReadAgainFromTheNewPart() throws InterruptedException {
+        metadata.parts.add(part(20, 24, 1));
+        metadata.parts.add(part(25, 29, 1));
+        Plan round = round(1, 1);
+        TaskLoop loop =
+                loop(
+                        Assignments.of(List.of(round), 1).get(0),
+                        u -> {
+                            if (reads.size() == 1) {
+                                metadata.parts.clear();
+                                metadata.parts.add(part(20, 29, 2));
+                                return new ReadResult(List.of(), IntervalSet.parse("20-29"));
+                            }
+                            return rows(u, 4);
+                        });
+        assertEquals(4, loop.poll().size());
+        assertEquals(List.of("all_20_24_1", "all_25_29_1"), reads.get(0).hintedParts());
+        assertEquals(List.of("all_20_29_2"), reads.get(1).hintedParts());
+    }
+
     @Test
     void laterTilesOfTheSweepCarryOnlyTheirPlan() throws InterruptedException {
         TaskLoop loop = loop(Assignments.of(List.of(FIRST, SECOND), 1).get(0), u -> rows(u, 5));

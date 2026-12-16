@@ -1,5 +1,7 @@
 package com.clickhouse.kafka.connect.source.task.unit;
 
+import com.clickhouse.kafka.connect.source.model.Part;
+import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.plan.UnitRef;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -8,6 +10,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 /** The task's policies, one per kind it reads. */
 public final class UnitPolicies {
@@ -24,11 +27,26 @@ public final class UnitPolicies {
     }
 
     /**
-     * A task's policies: its tiles not yet delivered and, with {@code slots}, the new blocks of its
-     * slots, fresh first and merged-away last.
+     * A task's policies: its tiles not yet delivered (the snapshot's, then the catch-up rounds',
+     * read from the parts that hold them) and, with {@code slots}, the new blocks of its slots,
+     * fresh first and merged-away last.
+     *
+     * @param activeParts the table's active parts, which a round's tiles are read from
      */
-    public static UnitPolicies forTask(List<UnitRef> pendingTiles, Optional<SlotSources> slots) {
-        List<UnitPolicy> policies = new ArrayList<>(List.of(new SnapshotTilePolicy(pendingTiles)));
+    public static UnitPolicies forTask(
+            List<UnitRef> pendingTiles,
+            Supplier<List<Part>> activeParts,
+            Optional<SlotSources> slots) {
+        List<UnitRef> snapshot = new ArrayList<>();
+        List<UnitRef> rounds = new ArrayList<>();
+        for (UnitRef tile : pendingTiles) {
+            (Plan.isRound(tile.plan().sweep()) ? rounds : snapshot).add(tile);
+        }
+        List<UnitPolicy> policies =
+                new ArrayList<>(
+                        List.of(
+                                new SnapshotTilePolicy(snapshot),
+                                new CatchUpTilePolicy(rounds, activeParts)));
         slots.ifPresent(
                 sources -> {
                     SlotScanner scanner = new SlotScanner(sources);

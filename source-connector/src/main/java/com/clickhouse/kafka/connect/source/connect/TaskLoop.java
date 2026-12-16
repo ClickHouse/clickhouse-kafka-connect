@@ -171,7 +171,7 @@ public final class TaskLoop {
         }
         UnitPolicy policy = next.get().policy;
         WorkItem item = next.get().item;
-        Optional<ReadResult> read = readCovered(policy, policy.readUnit(item));
+        Optional<ReadResult> read = readCovered(policy, item);
         if (read.isEmpty()) {
             policy.abandon(item);
             sleeper.sleep(COVERAGE_RETRY_MS);
@@ -302,6 +302,7 @@ public final class TaskLoop {
         policies =
                 UnitPolicies.forTask(
                         pending,
+                        metadata::activeParts,
                         slots ? Optional.of(slotSources(startSet, delivered)) : Optional.empty());
     }
 
@@ -346,11 +347,13 @@ public final class TaskLoop {
 
     // Coverage is retried, never assumed: a block counts only when a read's own parts cover it.
     // A part read by name that is missing won't come back under that name, so its unit is given
-    // up instead (empty), and its blocks are found again in the part that holds them now.
-    private Optional<ReadResult> readCovered(UnitPolicy policy, ReadUnit unit)
+    // up instead (empty), and its blocks are found again in the part that holds them now. A tile
+    // that names its parts names them anew at each attempt.
+    private Optional<ReadResult> readCovered(UnitPolicy policy, WorkItem item)
             throws InterruptedException {
         long deadline = clock.millis() + coverageTimeoutMs;
         while (true) {
+            ReadUnit unit = policy.readUnit(item);
             ReadResult result = retries.get(() -> reads.read(unit));
             if (result.isComplete()) {
                 return Optional.of(result);

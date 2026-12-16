@@ -23,6 +23,7 @@ final class ReadSql {
     static final String TABLE = "table";
     static final String PARTITION_ID = "p";
     static final String PART_NAME = "part";
+    static final String PART_NAMES = "parts";
 
     static final String SELECT = "SELECT ";
     static final String SEPARATOR = ", ";
@@ -55,6 +56,8 @@ final class ReadSql {
     static final String IN_PARTITION =
             " WHERE " + VIRTUAL_PARTITION_ID + " = {" + PARTITION_ID + ":String}";
     static final String IN_PART = AND + VIRTUAL_PART + " = {" + PART_NAME + ":String}";
+    // ClickHouse prunes the parts on it; a block filter alone prunes none (25.8)
+    static final String IN_PARTS = AND + VIRTUAL_PART + " IN {" + PART_NAMES + ":Array(String)}";
 
     /**
      * The reader columns of a marker row: its partition and part; block, offset and the data flag
@@ -87,6 +90,8 @@ final class ReadSql {
                     + ":String}";
 
     static final String MARKER_OF_PART = AND + PARTS_ALIAS + ".name = {" + PART_NAME + ":String}";
+    static final String MARKERS_OF_PARTS =
+            AND + PARTS_ALIAS + ".name IN {" + PART_NAMES + ":Array(String)}";
 
     // A part younger than this at query start may not be in the read's snapshot.
     private static final int SETTLE_SECONDS = 1;

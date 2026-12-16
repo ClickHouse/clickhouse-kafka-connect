@@ -5,8 +5,9 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * One piece of work to read: a key tile over a partition's closed block set, or one fresh part read
- * by name. Its required blocks are the blocks the read must prove it covered.
+ * One piece of work to read: a key tile over a partition's closed block set (over every part of the
+ * partition, or only the named parts that hold it), one fresh part read by name, or blocks read
+ * from the part holding them. Its required blocks are the blocks the read must prove it covered.
  */
 public final class ReadUnit {
 
@@ -18,6 +19,11 @@ public final class ReadUnit {
 
     public enum Kind {
         TILE,
+        /**
+         * A tile read only from the named parts that hold its closed set: a catch-up round's, whose
+         * blocks are a small share of the partition.
+         */
+        HINTED_TILE,
         FRESH_PART,
         /** Blocks a merge took before their slot read them, read from the part holding them. */
         HOLDING_PART
@@ -29,7 +35,8 @@ public final class ReadUnit {
     private final List<String> keyColumns;
     private final KeyRange range;
     private final String extraPredicate; // null when there is none
-    private final String part; // fresh parts only
+    private final String part; // fresh and holding parts only
+    private final List<String> hintedParts; // hinted tiles only
 
     private ReadUnit(
             Kind kind,
@@ -38,7 +45,8 @@ public final class ReadUnit {
             List<String> keyColumns,
             KeyRange range,
             String extraPredicate,
-            String part) {
+            String part,
+            List<String> hintedParts) {
         this.kind = kind;
         this.partition = Objects.requireNonNull(partition);
         this.requiredBlocks = Objects.requireNonNull(requiredBlocks);
@@ -46,6 +54,7 @@ public final class ReadUnit {
         this.range = Objects.requireNonNull(range);
         this.extraPredicate = extraPredicate;
         this.part = part;
+        this.hintedParts = List.copyOf(hintedParts);
     }
 
     /**
@@ -59,7 +68,45 @@ public final class ReadUnit {
             KeyRange range,
             String extraPredicate) {
         return new ReadUnit(
-                Kind.TILE, partition, closedSet, keyColumns, range, extraPredicate, null);
+                Kind.TILE,
+                partition,
+                closedSet,
+                keyColumns,
+                range,
+                extraPredicate,
+                null,
+                List.of());
+    }
+
+    /**
+     * A tile read only from {@code parts}: the read counts only those still active after its
+     * snapshot, so a part merged meanwhile leaves it incomplete and the next attempt names the part
+     * that holds the blocks now.
+     *
+     * @param parts the active parts whose block ranges meet the closed set; may be empty, which
+     *     covers nothing
+     */
+    public static ReadUnit hintedTile(
+            String partition,
+            IntervalSet closedSet,
+            List<String> keyColumns,
+            KeyRange range,
+            String extraPredicate,
+            List<String> parts) {
+        for (String name : parts) {
+            if (!PartName.parse(name).partition().equals(partition)) {
+                throw new IllegalArgumentException(name + " isn't a part of " + partition);
+            }
+        }
+        return new ReadUnit(
+                Kind.HINTED_TILE,
+                partition,
+                closedSet,
+                keyColumns,
+                range,
+                extraPredicate,
+                null,
+                parts);
     }
 
     public static ReadUnit freshPart(String partition, String part, long block) {
@@ -76,7 +123,8 @@ public final class ReadUnit {
                 List.of(),
                 KeyRange.all(),
                 null,
-                part);
+                part,
+                List.of());
     }
 
     /**
@@ -91,7 +139,14 @@ public final class ReadUnit {
                     holdingPart + " doesn't hold blocks " + blocks + " of " + partition);
         }
         return new ReadUnit(
-                Kind.HOLDING_PART, partition, blocks, List.of(), KeyRange.all(), null, holdingPart);
+                Kind.HOLDING_PART,
+                partition,
+                blocks,
+                List.of(),
+                KeyRange.all(),
+                null,
+                holdingPart,
+                List.of());
     }
 
     public Kind kind() {
@@ -122,11 +177,25 @@ public final class ReadUnit {
         return Optional.ofNullable(part);
     }
 
+    /** The parts a hinted tile reads; none for any other kind. */
+    public List<String> hintedParts() {
+        return hintedParts;
+    }
+
     @Override
     public String toString() {
         switch (kind) {
             case TILE:
                 return "tile " + range + " of " + partition + " over " + requiredBlocks;
+            case HINTED_TILE:
+                return "tile "
+                        + range
+                        + " of "
+                        + partition
+                        + " over "
+                        + requiredBlocks
+                        + " in parts "
+                        + hintedParts;
             case FRESH_PART:
                 return "fresh part " + part;
             case HOLDING_PART:

@@ -53,6 +53,31 @@ class UnitQueryTest {
         assertTrue(tileMarker.contains("__parts.remove_time >= now() - 1"), tileMarker);
     }
 
+    // a catch-up tile reads only the parts holding its closed set, and counts them as a read by
+    // name does: a merged-away hinted part leaves the read incomplete instead of empty
+    @Test
+    void aHintedTileReadsAndCountsOnlyItsPartsWhileTheyAreActive() {
+        UnitQuery query =
+                UnitQuery.of("shop", "orders", ReadShape.of(COLUMNS), List.of("tenant", "ts"));
+        UnitQuery.Statement statement =
+                query.statement(
+                        ReadUnit.hintedTile(
+                                "202610",
+                                IntervalSet.parse("70-71"),
+                                List.of("tenant"),
+                                KeyRange.all(),
+                                null,
+                                List.of("202610_70_71_1")));
+        String sql = statement.sql();
+        String data = sql.substring(0, sql.indexOf(" UNION ALL "));
+        assertTrue(data.contains(" AND _part IN {parts:Array(String)}"), data);
+        assertTrue(data.contains("_block_number BETWEEN 70 AND 71"), data);
+        String marker = markerOf(sql);
+        assertTrue(marker.contains("__parts.name IN {parts:Array(String)}"), marker);
+        assertTrue(marker.endsWith(" AND __parts.active"), marker);
+        assertEquals(List.of("202610_70_71_1"), statement.params().get("parts"));
+    }
+
     private static String markerOf(String sql) {
         return sql.substring(sql.indexOf(" FROM system.parts"));
     }
