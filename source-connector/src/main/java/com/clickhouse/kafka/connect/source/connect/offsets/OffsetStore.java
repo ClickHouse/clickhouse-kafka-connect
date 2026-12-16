@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import org.apache.kafka.connect.storage.OffsetStorageReader;
 
 /**
@@ -105,10 +106,10 @@ public final class OffsetStore {
 
     /**
      * The catch-up rounds among {@code candidates} (sweeps by partition) whose sweep entry is
-     * committed, as {@code partition/sweep}: a round's first committed unit carries its entry, so
-     * one key per round tells whether it has committed units.
+     * committed, by partition: a round's first committed unit carries its entry, so one key per
+     * round tells whether it has committed units.
      */
-    public static List<String> committedRounds(
+    public static Map<String, List<Integer>> committedRounds(
             OffsetStorageReader reader, String table, Map<String, List<Integer>> candidates) {
         List<Map<String, Object>> keys = new ArrayList<>();
         candidates.forEach(
@@ -118,10 +119,11 @@ public final class OffsetStore {
                     }
                 });
         Map<Map<String, Object>, Map<String, Object>> found = committed(reader, keys);
-        List<String> rounds = new ArrayList<>();
+        Map<String, List<Integer>> rounds = new TreeMap<>();
         for (Map<String, Object> key : keys) {
             if (found.containsKey(key)) {
-                rounds.add(key.get("p") + "/" + key.get("sw"));
+                rounds.computeIfAbsent((String) key.get("p"), p -> new ArrayList<>())
+                        .add(Math.toIntExact((Long) key.get("sw")));
             }
         }
         return rounds;

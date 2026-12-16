@@ -212,7 +212,7 @@ class ConnectorPartsTest {
             parts.reconfigurationReason();
         }
         assertTrue(
-                parts.reconfigurationReason().orElseThrow().contains("all/4"),
+                parts.reconfigurationReason().orElseThrow().contains("all=[4]"),
                 "a round committed after the connector read the offsets");
     }
 

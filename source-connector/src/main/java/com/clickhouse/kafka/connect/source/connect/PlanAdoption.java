@@ -9,9 +9,11 @@ import com.clickhouse.kafka.connect.source.model.KeyRange;
 import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.PlanUnit;
 import com.clickhouse.kafka.connect.source.plan.TilePlanner;
+import com.clickhouse.kafka.connect.source.plan.UnitRef;
 import com.clickhouse.kafka.connect.source.util.Sleeper;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -120,11 +122,38 @@ final class PlanAdoption {
     }
 
     /**
+     * The units of a committed plan whose done value is committed under its hash: nobody reads them
+     * again.
+     *
+     * @throws IdentityConflictException if an offset is unreadable
+     */
+    Set<UnitRef> doneUnits(Plan plan) {
+        List<Map<String, Object>> keys = new ArrayList<>();
+        for (int unit = 0; unit < plan.units().size(); unit++) {
+            keys.add(OffsetKeys.unit(table, plan.partition(), plan.sweep(), plan.index(), unit));
+        }
+        Map<Map<String, Object>, Map<String, Object>> found = OffsetStore.committed(offsets, keys);
+        String hash = StoredPlan.of(plan).hash();
+        Set<UnitRef> done = new HashSet<>();
+        for (int unit = 0; unit < keys.size(); unit++) {
+            Map<String, Object> value = found.get(keys.get(unit));
+            if (value != null
+                    && OffsetCodec.decodeUnit(keys.get(unit), value)
+                            .unit()
+                            .planHash()
+                            .equals(hash)) {
+                done.add(new UnitRef(plan, unit));
+            }
+        }
+        return done;
+    }
+
+    /**
      * The catch-up rounds among {@code candidates} with committed units.
      *
      * @see OffsetStore#committedRounds
      */
-    List<String> committedRounds(Map<String, List<Integer>> candidates) {
+    Map<String, List<Integer>> committedRounds(Map<String, List<Integer>> candidates) {
         return OffsetStore.committedRounds(offsets, table, candidates);
     }
 

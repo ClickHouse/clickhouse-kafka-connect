@@ -12,7 +12,9 @@ import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.model.Slots;
 import com.clickhouse.kafka.connect.source.validation.rules.table.FakeMetadata;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
@@ -40,6 +42,8 @@ class SnapshotPlanningTest {
         }
     }
 
+    private final Map<String, IntervalSet> rounds = new HashMap<>();
+
     private List<Plan> plans() {
         return new SnapshotPlanning(
                         metadata,
@@ -47,8 +51,21 @@ class SnapshotPlanningTest {
                         ConnectorFactory.validators(),
                         1_000,
                         partition -> OffsetStore.slots(offsets, TABLE, partition),
-                        partition -> Optional.empty())
+                        partition -> Optional.empty(),
+                        partition -> rounds.getOrDefault(partition, IntervalSet.empty()))
                 .plans();
+    }
+
+    // a partition that never committed its snapshot plans one again, but its rounds' blocks are
+    // the rounds'
+    @Test
+    void aSnapshotPlannedAgainLeavesOutTheRoundsBlocks() {
+        part("a", 1, 10, 1);
+        part("a", 11, 20, 1);
+        rounds.put("a", IntervalSet.range(11, 20));
+        assertEquals(
+                List.of(IntervalSet.range(1, 10)),
+                plans().stream().map(Plan::closedSet).collect(Collectors.toList()));
     }
 
     // a partition planned again before any tile committed: the slots kept delivering meanwhile

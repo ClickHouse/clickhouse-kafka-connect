@@ -30,10 +30,13 @@ final class SnapshotPlanning {
     private final long maxRows;
     private final Function<String, List<SlotProgress>> delivered;
     private final Function<String, Optional<List<Plan>>> handedOut;
+    private final Function<String, IntervalSet> rounds;
 
     /**
      * @param delivered every slot's committed progress in a partition
      * @param handedOut the snapshot plans of a partition the last task configs held
+     * @param rounds the closed sets of a partition's catch-up rounds: a new snapshot plan leaves
+     *     them out
      */
     SnapshotPlanning(
             MetadataSource metadata,
@@ -41,7 +44,9 @@ final class SnapshotPlanning {
             Validators validators,
             long maxRows,
             Function<String, List<SlotProgress>> delivered,
-            Function<String, Optional<List<Plan>>> handedOut) {
+            Function<String, Optional<List<Plan>>> handedOut,
+            Function<String, IntervalSet> rounds) {
+        this.rounds = rounds;
         this.delivered = delivered;
         this.handedOut = handedOut;
         this.metadata = metadata;
@@ -55,7 +60,7 @@ final class SnapshotPlanning {
      *     can't be read, with every problem, or a committed sweep can't be adopted
      */
     List<Plan> plans() {
-        List<List<String>> keyColumns = keyColumns();
+        List<List<String>> keyColumns = keyColumns(metadata);
         TilePlanner planner = new TilePlanner(maxRows);
         List<Plan> plans = new ArrayList<>();
         List<Violation> problems = new ArrayList<>();
@@ -99,20 +104,21 @@ final class SnapshotPlanning {
     }
 
     // The old generation may be committing the plan it holds right now: hand it out again rather
-    // than a new cut, unless a slot delivered one of its blocks since.
+    // than a new cut, unless a slot delivered one of its blocks since, or a round holds one.
     private Optional<List<Plan>> stillValid(Optional<List<Plan>> previous) {
         return previous.filter(
-                plans ->
-                        ClosedSetCheck.overlap(
-                                        plans.get(0).closedSet(),
-                                        delivered.apply(plans.get(0).partition()))
-                                .isEmpty());
+                plans -> {
+                    Plan any = plans.get(0);
+                    return ClosedSetCheck.overlap(any.closedSet(), delivered.apply(any.partition()))
+                                    .isEmpty()
+                            && any.closedSet().intersect(rounds.apply(any.partition())).isEmpty();
+                });
     }
 
     // A partition planned again before any of its tiles committed: the slots may have delivered
-    // some of its blocks since the last plan, and those are theirs now.
+    // some of its blocks since the last plan, and those are theirs now; a round's are the round's.
     private IntervalSet undelivered(ClosedSet closed) {
-        IntervalSet blocks = closed.blocks();
+        IntervalSet blocks = closed.blocks().minus(rounds.apply(closed.partition()));
         for (SlotProgress slot : delivered.apply(closed.partition())) {
             blocks = blocks.minus(slot.deliveredWithin(blocks));
         }
@@ -121,7 +127,7 @@ final class SnapshotPlanning {
 
     // the table's own spelling of each key expression, with the index's type for it; the index
     // holds the primary key, which may be a prefix of the sort key
-    private List<List<String>> keyColumns() {
+    static List<List<String>> keyColumns(MetadataSource metadata) {
         List<String> expressions =
                 metadata.snapshot().table().orElseThrow().sortingKeyExpressions();
         List<List<String>> types = metadata.sortKey();

@@ -122,7 +122,7 @@ final class ClosedSetCheck {
             String table,
             TaskAssignment assignment,
             List<Part> activeParts) {
-        List<String> committed =
+        Map<String, List<Integer>> committed =
                 OffsetStore.committedRounds(
                         offsets, table, roundsNotHandedOut(assignment.rounds(), activeParts));
         return committed.isEmpty()

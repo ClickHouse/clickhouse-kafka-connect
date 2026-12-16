@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 
 /**
@@ -33,16 +34,40 @@ public final class TaskAssigner {
      */
     public static List<TaskAssignment> assign(
             List<Plan> plans, int maxTasks, boolean slots, Function<Plan, String> planHash) {
-        List<UnitRef> units = new ArrayList<>();
+        return assign(plans, Set.of(), maxTasks, slots, planHash);
+    }
+
+    /**
+     * As {@link #assign(List, int, boolean, Function)}, leaving out {@code committed} units. The
+     * catch-up rounds' units are shared out in runs of their own, so a round is spread over all
+     * tasks whatever the snapshot's done tiles weigh.
+     *
+     * @param committed units the offsets hold as done: no task reads them again
+     */
+    public static List<TaskAssignment> assign(
+            List<Plan> plans,
+            Set<UnitRef> committed,
+            int maxTasks,
+            boolean slots,
+            Function<Plan, String> planHash) {
+        List<UnitRef> snapshot = new ArrayList<>();
+        List<UnitRef> roundUnits = new ArrayList<>();
         for (Plan plan : plans) {
             for (int i = 0; i < plan.units().size(); i++) {
-                units.add(new UnitRef(plan, i));
+                UnitRef unit = new UnitRef(plan, i);
+                if (!committed.contains(unit)) {
+                    (Plan.isRound(plan.sweep()) ? roundUnits : snapshot).add(unit);
+                }
             }
         }
-        int forTiles = Math.min(maxTasks, units.size());
+        int forTiles = Math.min(maxTasks, snapshot.size() + roundUnits.size());
         int forSlots = slots ? Math.min(maxTasks, Slots.COUNT) : 1;
         int tasks = Math.max(1, Math.max(forTiles, forSlots));
-        List<List<UnitRef>> assigned = runs(units, tasks);
+        List<List<UnitRef>> assigned = runs(snapshot, tasks);
+        List<List<UnitRef>> roundRuns = runs(roundUnits, tasks);
+        for (int t = 0; t < tasks; t++) {
+            assigned.get(t).addAll(roundRuns.get(t));
+        }
         Map<String, Integer> carriers = carriers(plans, assigned);
         Map<String, SweepHashes> sweeps = sweepHashes(plans, planHash);
         // a slot must know every closed set, or it could claim a tile's block

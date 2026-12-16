@@ -230,4 +230,44 @@ class TaskAssignerTest {
         return TaskAssigner.assign(
                 plans, maxTasks, slots, p -> p.partition() + "/" + p.sweep() + "/" + p.index());
     }
+
+    private static Plan round(String partition, int sweep, long... rows) {
+        List<PlanUnit> units = new ArrayList<>();
+        for (int i = 0; i < rows.length; i++) {
+            units.add(PlanUnit.tile(i, KeyRange.all(), rows[i]));
+        }
+        return Plan.of(partition, sweep, 0, IntervalSet.of(40), List.of(), units, Map.of());
+    }
+
+    // the snapshot's tiles are done, so a round planned now must not land on the last task alone
+    @Test
+    void aRoundIsSpreadOverAllTasksWhateverTheSnapshotWeighs() {
+        Plan snapshot = plan("202610", 1_000_000, 1_000_000, 1_000_000, 1_000_000);
+        Plan round = round("202610", 1, 100, 100, 100, 100, 100, 100, 100, 100);
+        Set<UnitRef> done = new HashSet<>();
+        for (int i = 0; i < 4; i++) {
+            done.add(new UnitRef(snapshot, i));
+        }
+        List<TaskAssignment> tasks =
+                TaskAssigner.assign(List.of(snapshot, round), done, 4, true, p -> "h" + p.sweep());
+        for (TaskAssignment task : tasks) {
+            assertEquals(200L, rows(task), task.toString());
+            assertTrue(task.units().stream().allMatch(u -> u.plan().equals(round)));
+            assertEquals(Map.of("202610", IntervalSet.parse("1,40")), task.closedSets());
+            assertEquals(Map.of("202610", List.of(1)), task.rounds());
+        }
+    }
+
+    @Test
+    void committedUnitsAreLeftOutAndAFinishedRoundIsHeldByNoTask() {
+        Plan round = round("202610", 2, 100, 100);
+        Set<UnitRef> done = Set.of(new UnitRef(round, 0), new UnitRef(round, 1));
+        List<TaskAssignment> tasks = TaskAssigner.assign(List.of(round), done, 2, true, p -> "h");
+        for (TaskAssignment task : tasks) {
+            assertEquals(List.of(), task.units());
+            assertEquals(List.of(), task.heldPlans());
+            assertEquals(Map.of("202610", IntervalSet.of(40)), task.closedSets());
+            assertEquals(Map.of("202610", List.of(2)), task.rounds());
+        }
+    }
 }

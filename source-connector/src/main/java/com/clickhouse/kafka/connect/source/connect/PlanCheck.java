@@ -8,6 +8,7 @@ import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -78,6 +79,16 @@ final class PlanCheck {
         this.rounds = TaskAssignment.roundsOf(plans);
     }
 
+    /** Every catch-up round's plan handed out, by partition and sweep. */
+    List<Plan> handedOutRounds() {
+        List<Plan> rounds = new ArrayList<>();
+        handedOut.values().stream()
+                .filter(plans -> Plan.isRound(plans.get(0).sweep()))
+                .forEach(rounds::addAll);
+        rounds.sort(Comparator.comparing(Plan::partition).thenComparingInt(Plan::sweep));
+        return rounds;
+    }
+
     /** The plans handed out for a partition's sweep, by plan index, if any. */
     Optional<List<Plan>> handedOut(String partition, int sweep) {
         return Optional.ofNullable(handedOut.get(id(partition, sweep)));
@@ -113,7 +124,7 @@ final class PlanCheck {
     // the same probes as a task's after fencing, so the check resolves what holds it back
     private Optional<String> unknownSweeps() {
         List<Part> parts = readActiveParts();
-        List<String> rounds =
+        Map<String, List<Integer>> rounds =
                 adoption.committedRounds(ClosedSetCheck.roundsNotHandedOut(this.rounds, parts));
         if (!rounds.isEmpty()) {
             return Optional.of(
