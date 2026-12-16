@@ -1,5 +1,7 @@
 package com.clickhouse.kafka.connect.source.model;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 
 /** The source table as {@code system.tables} describes it. */
@@ -29,6 +31,41 @@ public final class TableInfo {
     /** The sort key as ClickHouse prints it, e.g. {@code "tenant, ts"}; empty for no key. */
     public String sortingKey() {
         return sortingKey;
+    }
+
+    /**
+     * The sort key's expressions in order, as the server prints them: {@code "tenant, toDate(ts)"}
+     * gives {@code [tenant, toDate(ts)]}. Commas inside brackets or quotes don't split.
+     */
+    public List<String> sortingKeyExpressions() {
+        List<String> expressions = new ArrayList<>();
+        int depth = 0;
+        char quote = 0;
+        int start = 0;
+        for (int i = 0; i < sortingKey.length(); i++) {
+            char c = sortingKey.charAt(i);
+            if (quote != 0) {
+                if (c == '\\') {
+                    i++;
+                } else if (c == quote) {
+                    quote = 0;
+                }
+            } else if (c == '\'' || c == '`' || c == '"') {
+                quote = c;
+            } else if (c == '(' || c == '[' || c == '{') {
+                depth++;
+            } else if (c == ')' || c == ']' || c == '}') {
+                depth--;
+            } else if (c == ',' && depth == 0) {
+                expressions.add(sortingKey.substring(start, i).trim());
+                start = i + 1;
+            }
+        }
+        String last = sortingKey.substring(start).trim();
+        if (!last.isEmpty()) {
+            expressions.add(last);
+        }
+        return List.copyOf(expressions);
     }
 
     public String uuid() {

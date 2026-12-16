@@ -24,7 +24,8 @@ class UnitQueryTest {
                     new Column("label", "String", "ALIAS", "'x'", false),
                     new Column("note", "String", "DEFAULT", "''", false));
 
-    private static final UnitQuery QUERY = UnitQuery.of("shop", "orders", COLUMNS);
+    private static final UnitQuery QUERY =
+            UnitQuery.of("shop", "orders", COLUMNS, List.of("tenant", "ts"));
 
     private static ReadUnit tile(KeyRange range) {
         return ReadUnit.tile(
@@ -41,7 +42,8 @@ class UnitQueryTest {
                                 new Column("id", "UInt64", "", "", true),
                                 new Column("s", "Nullable(String)", "", "", false),
                                 new Column("it's", "Array(FixedString(2))", "", "", false),
-                                new Column("m", "Map(String, UInt8)", "", "", false)));
+                                new Column("m", "Map(String, UInt8)", "", "", false)),
+                        List.of("tenant", "ts"));
         String sql = query.statement(tile(KeyRange.all())).sql();
         assertTrue(sql.contains("isValidUTF8(toString(`s`))"), sql);
         assertTrue(sql.contains("'column it\\'s holds a value that is not valid UTF-8"), sql);
@@ -52,6 +54,45 @@ class UnitQueryTest {
     }
 
     @Test
+    void planKeyThatIsAPrefixOfTheSortKeyIsAccepted() {
+        ReadUnit unit =
+                ReadUnit.tile(
+                        "202610",
+                        IntervalSet.of(1),
+                        List.of("tenant"),
+                        KeyRange.between(List.of("7"), false, List.of("9")),
+                        null);
+        String sql = QUERY.statement(unit).sql();
+        assertTrue(sql.contains("tenant >= 7 AND tenant < 9"), sql);
+    }
+
+    @Test
+    void planKeyThatIsntTheSortKeyIsAnIdentityConflict() {
+        for (List<String> key :
+                List.of(
+                        List.of("ts"),
+                        List.of("tenant", "ts", "kind"),
+                        List.of("tenant", "other"))) {
+            ReadUnit unit = ReadUnit.tile("202610", IntervalSet.of(1), key, KeyRange.all(), null);
+            assertThrows(
+                    IdentityConflictException.class, () -> QUERY.statement(unit), key.toString());
+        }
+    }
+
+    @Test
+    void edgePredicateOnAForgedKeyIsRefused() {
+        // the plan's key and edge both come from the offsets topic
+        ReadUnit forged =
+                ReadUnit.tile(
+                        "202610",
+                        IntervalSet.of(1),
+                        List.of("tenant) OR (1"),
+                        KeyRange.all(),
+                        "isNull(tenant) OR (1)");
+        assertThrows(IdentityConflictException.class, () -> QUERY.statement(forged));
+    }
+
+    @Test
     void mapColumnsAreReadAsEntries() {
         UnitQuery query =
                 UnitQuery.of(
@@ -59,7 +100,8 @@ class UnitQueryTest {
                         "orders",
                         List.of(
                                 new Column("id", "UInt64", "", "", true),
-                                new Column("tags", "Map(String, UInt8)", "", "", false)));
+                                new Column("tags", "Map(String, UInt8)", "", "", false)),
+                        List.of("tenant", "ts"));
         String sql = query.statement(tile(KeyRange.all())).sql();
         assertTrue(sql.contains("arrayZip(mapKeys(`tags`), mapValues(`tags`))) AS `tags`"), sql);
         assertTrue(
@@ -142,7 +184,11 @@ class UnitQueryTest {
     @Test
     void columnNamesAreQuoted() {
         UnitQuery query =
-                UnitQuery.of("d", "t", List.of(new Column("we`ird", "String", "", "", false)));
+                UnitQuery.of(
+                        "d",
+                        "t",
+                        List.of(new Column("we`ird", "String", "", "", false)),
+                        List.of());
         String sql = query.statement(ReadUnit.freshPart("all", "all_1_1_0", 1)).sql();
         assertTrue(sql.contains(", `we\\`ird`, `we\\`ird`) AS `we\\`ird`, "), sql);
     }
@@ -167,7 +213,8 @@ class UnitQueryTest {
                         "t",
                         List.of(
                                 new Column("name", "String", "", "", true),
-                                new Column("active", "UInt8", "", "", false)));
+                                new Column("active", "UInt8", "", "", false)),
+                        List.of("name"));
         String sql =
                 query.statement(
                                 ReadUnit.tile(
@@ -251,6 +298,6 @@ class UnitQueryTest {
         ReadUnit unit =
                 ReadUnit.tile(
                         "all", IntervalSet.of(blocks), List.of("tenant"), KeyRange.all(), null);
-        assertThrows(IllegalArgumentException.class, () -> QUERY.statement(unit));
+        assertThrows(IdentityConflictException.class, () -> QUERY.statement(unit));
     }
 }

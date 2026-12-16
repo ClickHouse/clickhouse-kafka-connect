@@ -71,7 +71,8 @@ class RecordsIT {
             blocks = blocks.union(IntervalSet.range(part.minBlock(), part.maxBlock()));
         }
         List<ReadRow> rows =
-                new ClickHouseUnitSource(connection, config, columns)
+                new ClickHouseUnitSource(
+                                connection, config, columns, metadata.table().orElseThrow())
                         .read(ReadUnit.tile("all", blocks, List.of("id"), KeyRange.all(), null))
                         .rows();
         RecordBuilder builder = new RecordBuilder(config, columns);

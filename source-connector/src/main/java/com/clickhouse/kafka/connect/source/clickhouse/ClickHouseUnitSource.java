@@ -9,6 +9,7 @@ import com.clickhouse.kafka.connect.source.model.ReadResult;
 import com.clickhouse.kafka.connect.source.model.ReadRow;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
 import com.clickhouse.kafka.connect.source.model.RowId;
+import com.clickhouse.kafka.connect.source.model.TableInfo;
 import com.clickhouse.kafka.connect.source.model.UnitSource;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -31,9 +32,17 @@ public final class ClickHouseUnitSource implements UnitSource {
     private final Map<String, String> serverSettings;
 
     public ClickHouseUnitSource(
-            ClickHouseConnection connection, SourceConfig config, List<Column> tableColumns) {
+            ClickHouseConnection connection,
+            SourceConfig config,
+            List<Column> tableColumns,
+            TableInfo table) {
         this.connection = connection;
-        this.query = UnitQuery.of(config.database(), config.table(), tableColumns);
+        this.query =
+                UnitQuery.of(
+                        config.database(),
+                        config.table(),
+                        tableColumns,
+                        table.sortingKeyExpressions());
         this.columns = query.columnNames();
         this.serverSettings =
                 knowsSetting(connection, SHARED_SNAPSHOT) ? Map.of(SHARED_SNAPSHOT, "1") : Map.of();

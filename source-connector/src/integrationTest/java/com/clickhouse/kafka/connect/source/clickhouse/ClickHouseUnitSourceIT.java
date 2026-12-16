@@ -48,7 +48,8 @@ class ClickHouseUnitSourceIT {
     private ClickHouseUnitSource source(String table) {
         SourceConfig config = new SourceConfig(ClickHouseServer.props(database, table));
         ClickHouseMetadata metadata = new ClickHouseMetadata(connection, config);
-        return new ClickHouseUnitSource(connection, config, metadata.columns());
+        return new ClickHouseUnitSource(
+                connection, config, metadata.columns(), metadata.table().orElseThrow());
     }
 
     private List<Part> parts(String table) {
@@ -233,7 +234,10 @@ class ClickHouseUnitSourceIT {
         try (ClickHouseConnection capped = ClickHouseConnection.open(config)) {
             ClickHouseUnitSource source =
                     new ClickHouseUnitSource(
-                            capped, config, new ClickHouseMetadata(capped, config).columns());
+                            capped,
+                            config,
+                            new ClickHouseMetadata(capped, config).columns(),
+                            new ClickHouseMetadata(connection, config).table().orElseThrow());
             ReadUnit tile = ReadUnit.tile("all", closed, List.of("id"), KeyRange.all(), null);
             try {
                 ReadResult result = source.read(tile);
@@ -262,7 +266,10 @@ class ClickHouseUnitSourceIT {
         try (ClickHouseConnection limited = ClickHouseConnection.open(config)) {
             ClickHouseUnitSource source =
                     new ClickHouseUnitSource(
-                            limited, config, new ClickHouseMetadata(limited, config).columns());
+                            limited,
+                            config,
+                            new ClickHouseMetadata(limited, config).columns(),
+                            new ClickHouseMetadata(connection, config).table().orElseThrow());
             ReadResult result =
                     source.read(ReadUnit.tile("all", closed, List.of("id"), KeyRange.all(), null));
             assertTrue(result.isComplete());
@@ -376,5 +383,26 @@ class ClickHouseUnitSourceIT {
         settle();
         ReadUnit all = ReadUnit.tile("all", closedSet("l"), List.of("id"), KeyRange.all(), null);
         assertEquals(1, source("l").read(all).rows().size());
+    }
+
+    @Test
+    void sortKeyWithAQuotedColumnNameIsRead() throws InterruptedException {
+        sql(
+                "CREATE TABLE {db}.q (`my-col` UInt32, ts DateTime, v String) ENGINE = MergeTree"
+                        + " ORDER BY (`my-col`, toDate(ts))"
+                        + BLOCK_SETTINGS);
+        sql(
+                "INSERT INTO {db}.q VALUES (1, '2026-01-01 00:00:00', 'a'), (5, now(), 'b'), (9, now(), 'c')");
+        settle();
+        ReadUnit tile =
+                ReadUnit.tile(
+                        "all",
+                        closedSet("q"),
+                        List.of("`my-col`"),
+                        KeyRange.between(List.of("2"), false, List.of("9")),
+                        null);
+        List<ReadRow> rows = source("q").read(tile).rows();
+        assertEquals(1, rows.size());
+        assertEquals("b", rows.get(0).values().get(2));
     }
 }

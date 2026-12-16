@@ -40,22 +40,27 @@ final class UnitQuery {
     private final String database;
     private final String table;
     private final List<Column> columns;
+    // The sort key as the server prints it. The plan's copy comes from the offsets topic, so it is
+    // only compared with this one, never written into the SQL.
+    private final List<String> sortKey;
 
-    private UnitQuery(String database, String table, List<Column> columns) {
+    private UnitQuery(String database, String table, List<Column> columns, List<String> sortKey) {
         this.database = database;
         this.table = table;
         this.columns = columns;
+        this.sortKey = List.copyOf(sortKey);
     }
 
     /**
      * Selects the columns {@code SELECT *} would: stored ones, not MATERIALIZED, ALIAS, EPHEMERAL.
      */
-    static UnitQuery of(String database, String table, List<Column> tableColumns) {
+    static UnitQuery of(
+            String database, String table, List<Column> tableColumns, List<String> sortKey) {
         List<Column> stored =
                 tableColumns.stream()
                         .filter(Column::isSelected)
                         .collect(Collectors.toUnmodifiableList());
-        return new UnitQuery(database, table, stored);
+        return new UnitQuery(database, table, stored, sortKey);
     }
 
     List<String> columnNames() {
@@ -84,13 +89,12 @@ final class UnitQuery {
             return new Statement(sql.toString(), params);
         }
         sql.append(" AND ").append(blockPredicate(unit.requiredBlocks()));
-        String key = keyPredicate(unit.keyColumns(), unit.range());
-        if (!key.isEmpty()) {
-            sql.append(" AND ").append(key);
+        List<String> key = trustedKey(unit);
+        String range = keyPredicate(key, unit.range());
+        if (!range.isEmpty()) {
+            sql.append(" AND ").append(range);
         }
-        unit.extraPredicate()
-                .ifPresent(
-                        p -> sql.append(" AND (").append(edge(p, unit.keyColumns())).append(')'));
+        unit.extraPredicate().ifPresent(p -> sql.append(" AND (").append(edge(p, key)).append(')'));
         sql.append(" UNION ALL ").append(markerRows(params, ""));
         return new Statement(sql.toString(), params);
     }
@@ -226,9 +230,20 @@ final class UnitQuery {
                 .toString();
     }
 
+    // A prefix is accepted: MODIFY ORDER BY can only append, so an older plan's key is a prefix.
+    private List<String> trustedKey(ReadUnit unit) {
+        List<String> planned = unit.keyColumns();
+        if (planned.size() > sortKey.size()
+                || !sortKey.subList(0, planned.size()).equals(planned)) {
+            throw new IdentityConflictException(
+                    "plan's key " + planned + " isn't the table's sort key " + sortKey);
+        }
+        return sortKey.subList(0, planned.size());
+    }
+
     private static String blockPredicate(IntervalSet blocks) {
         if (blocks.rangeCount() > MAX_CLOSED_SET_RANGES) {
-            throw new IllegalArgumentException(
+            throw new IdentityConflictException(
                     "closed set of "
                             + blocks.rangeCount()
                             + " ranges; at most "
