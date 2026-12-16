@@ -4,6 +4,7 @@ import com.clickhouse.kafka.connect.source.connect.offsets.StoredPlan;
 import com.clickhouse.kafka.connect.source.error.IdentityConflictException;
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.Plan;
+import com.clickhouse.kafka.connect.source.plan.SweepHashes;
 import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
 import com.clickhouse.kafka.connect.source.plan.UnitRef;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -17,8 +18,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * A task's config: the connector's settings plus its assignment. The plans travel as their stored
- * JSON, so a task hashes exactly the bytes the offsets will hold.
+ * A task's config: the connector's settings plus its assignment. The plans it holds travel as their
+ * stored JSON, so a task hashes exactly the bytes the offsets will hold; the other plans of its
+ * sweeps travel as their hashes only.
  */
 public final class TaskConfigs {
 
@@ -29,6 +31,10 @@ public final class TaskConfigs {
     private static final String UNITS = "units";
     private static final String SLOTS = "slots";
     private static final String CLOSED_SETS = "closed";
+    private static final String SWEEPS = "sweeps";
+    private static final String PARTITION = "p";
+    private static final String SWEEP = "sw";
+    private static final String HASHES = "phs";
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -37,12 +43,20 @@ public final class TaskConfigs {
     public static Map<String, String> encode(Map<String, String> connector, TaskAssignment task) {
         ObjectNode assignment = JSON.createObjectNode();
         ArrayNode plans = assignment.putArray(PLANS);
-        for (Plan plan : task.sweepPlans()) {
+        for (Plan plan : task.heldPlans()) {
             plans.add(StoredPlan.of(plan).json());
         }
         ArrayNode units = assignment.putArray(UNITS);
         for (UnitRef unit : task.units()) {
-            units.addArray().add(task.sweepPlans().indexOf(unit.plan())).add(unit.unit());
+            units.addArray().add(task.heldPlans().indexOf(unit.plan())).add(unit.unit());
+        }
+        ArrayNode sweeps = assignment.putArray(SWEEPS);
+        for (SweepHashes sweep : task.sweeps()) {
+            ObjectNode entry = sweeps.addObject();
+            entry.put(PARTITION, sweep.partition());
+            entry.put(SWEEP, sweep.sweep());
+            ArrayNode hashes = entry.putArray(HASHES);
+            sweep.hashes().forEach(hashes::add);
         }
         ArrayNode slots = assignment.putArray(SLOTS);
         task.slots().forEach(slots::add);
@@ -56,15 +70,25 @@ public final class TaskConfigs {
     }
 
     /**
-     * @throws IdentityConflictException if the assignment can't be read: the config isn't one the
-     *     connector wrote
+     * @throws IdentityConflictException if the assignment can't be read, or a plan it holds isn't
+     *     the one its sweep names: the config isn't one the connector wrote
      */
     public static TaskAssignment decode(Map<String, String> config) {
         try {
             JsonNode assignment = JSON.readTree(config.get(ASSIGNMENT));
+            List<SweepHashes> sweeps = new ArrayList<>();
+            for (JsonNode sweep : assignment.get(SWEEPS)) {
+                List<String> hashes = new ArrayList<>();
+                sweep.get(HASHES).forEach(hash -> hashes.add(hash.textValue()));
+                sweeps.add(
+                        new SweepHashes(
+                                sweep.get(PARTITION).textValue(),
+                                sweep.get(SWEEP).intValue(),
+                                hashes));
+            }
             List<Plan> plans = new ArrayList<>();
             for (JsonNode plan : assignment.get(PLANS)) {
-                plans.add(StoredPlan.parse(plan.textValue()).plan());
+                plans.add(named(StoredPlan.parse(plan.textValue()), sweeps));
             }
             List<UnitRef> units = new ArrayList<>();
             for (JsonNode unit : assignment.get(UNITS)) {
@@ -79,9 +103,22 @@ public final class TaskConfigs {
                 closedSets.put(e.getKey(), IntervalSet.parse(e.getValue().textValue()));
             }
             return new TaskAssignment(
-                    Integer.parseInt(config.get(TASK_ID)), units, plans, slots, closedSets);
+                    Integer.parseInt(config.get(TASK_ID)), units, plans, sweeps, slots, closedSets);
         } catch (JsonProcessingException | RuntimeException e) {
             throw new IdentityConflictException("the task's assignment is unreadable", e);
         }
+    }
+
+    private static Plan named(StoredPlan stored, List<SweepHashes> sweeps) {
+        Plan plan = stored.plan();
+        for (SweepHashes sweep : sweeps) {
+            if (sweep.partition().equals(plan.partition())
+                    && sweep.sweep() == plan.sweep()
+                    && plan.index() < sweep.hashes().size()
+                    && sweep.hashes().get(plan.index()).equals(stored.hash())) {
+                return plan;
+            }
+        }
+        throw new IllegalArgumentException(plan + " isn't named by its sweep's hashes");
     }
 }

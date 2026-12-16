@@ -10,11 +10,17 @@ public final class OffsetsView {
     private final Set<UnitRef> done;
     private final List<String> mismatches;
     private final Set<String> wholeSweeps;
+    private final Set<String> startedSweeps;
 
-    OffsetsView(Set<UnitRef> done, List<String> mismatches, Set<String> wholeSweeps) {
+    OffsetsView(
+            Set<UnitRef> done,
+            List<String> mismatches,
+            Set<String> wholeSweeps,
+            Set<String> startedSweeps) {
         this.done = Set.copyOf(done);
         this.mismatches = List.copyOf(mismatches);
         this.wholeSweeps = Set.copyOf(wholeSweeps);
+        this.startedSweeps = Set.copyOf(startedSweeps);
     }
 
     static String sweepId(String partition, int sweep) {
@@ -30,10 +36,12 @@ public final class OffsetsView {
         return done.contains(unit);
     }
 
-    /** Whether any unit of the partition's sweep is committed under this task's plans. */
+    /**
+     * Whether any unit of the partition's sweep is committed under the plans this task's sweep
+     * names, whether it holds that plan or not.
+     */
     public boolean anyDone(String partition, int sweep) {
-        return done.stream()
-                .anyMatch(u -> u.plan().partition().equals(partition) && u.plan().sweep() == sweep);
+        return startedSweeps.contains(sweepId(partition, sweep));
     }
 
     /** Units committed under another plan than this task's: its config is stale. */

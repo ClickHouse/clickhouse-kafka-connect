@@ -19,6 +19,7 @@ import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.model.Slots;
 import com.clickhouse.kafka.connect.source.model.UnitProgress;
 import com.clickhouse.kafka.connect.source.validation.rules.table.FakeMetadata;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -57,8 +58,15 @@ class ConnectorPartsTest {
     }
 
     private List<Plan> handedOut(int tasks) {
-        List<Map<String, String>> configs = parts.taskConfigs(props, tasks);
-        return TaskConfigs.decode(configs.get(0)).sweepPlans();
+        List<Plan> plans = new ArrayList<>();
+        for (Map<String, String> config : parts.taskConfigs(props, tasks)) {
+            for (Plan plan : TaskConfigs.decode(config).heldPlans()) {
+                if (!plans.contains(plan)) {
+                    plans.add(plan);
+                }
+            }
+        }
+        return plans;
     }
 
     private void commitUnit(Plan plan, int unit) {

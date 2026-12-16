@@ -125,7 +125,7 @@ class ClickHouseSourceConnectorTest {
             Thread.sleep(50);
         }
         List<Map<String, String>> configs = connector.taskConfigs(1);
-        assertEquals(List.of(old), TaskConfigs.decode(configs.get(0)).sweepPlans());
+        assertEquals(List.of(old), TaskConfigs.decode(configs.get(0)).heldPlans());
     }
 
     @Test

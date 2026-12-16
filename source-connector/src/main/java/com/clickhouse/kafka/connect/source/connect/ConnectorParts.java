@@ -5,6 +5,7 @@ import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetEntries;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetKeys;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetStore;
+import com.clickhouse.kafka.connect.source.connect.offsets.StoredPlan;
 import com.clickhouse.kafka.connect.source.model.MetadataSource;
 import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.Plan;
@@ -16,9 +17,11 @@ import com.clickhouse.kafka.connect.source.validation.Enforcer;
 import com.clickhouse.kafka.connect.source.validation.Validators;
 import com.clickhouse.kafka.connect.source.validation.rules.table.RecordFormat;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import org.apache.kafka.connect.storage.OffsetStorageReader;
 
@@ -82,7 +85,10 @@ public final class ConnectorParts implements AutoCloseable {
                                                         partition, Plan.SNAPSHOT_SWEEP))
                                 .plans();
         List<Map<String, String>> configs = new ArrayList<>();
-        for (TaskAssignment task : TaskAssigner.assign(plans, maxTasks, slots)) {
+        Map<Plan, String> hashes = new HashMap<>();
+        Function<Plan, String> planHash =
+                plan -> hashes.computeIfAbsent(plan, p -> StoredPlan.of(p).hash());
+        for (TaskAssignment task : TaskAssigner.assign(plans, maxTasks, slots, planHash)) {
             configs.add(TaskConfigs.encode(props, task));
         }
         handout = new Handout(newCheck(plans), last.generation + 1);

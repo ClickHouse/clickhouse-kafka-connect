@@ -6,15 +6,17 @@ import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import org.apache.kafka.connect.storage.OffsetStorageReader;
 
 /**
- * The sweeps of several plans this task must still carry whole. A plan's entry is named by its
- * hash, so a plan with no committed unit can't be found in the offsets; the first unit a task
- * commits of such a sweep therefore carries every plan entry and the sweep entry that names them.
- * After that, or once the task reads them committed, its later units commit as usual: a task's
- * transactions commit in order, so none of them is ever committed without its sweep's plans.
+ * The sweeps of several plans not yet committed whole. A plan's entry is named by its hash, so a
+ * plan with no committed unit can't be found in the offsets; the first unit committed of such a
+ * sweep therefore carries every plan entry and the sweep entry that names them. Only the task that
+ * holds all the sweep's plans carries it; the others wait until they read it committed. After that,
+ * a task's later units commit as usual: a task's transactions commit in order, so none of them is
+ * ever committed without its sweep's plans.
  */
 final class SweepCarry {
 
@@ -35,14 +37,18 @@ final class SweepCarry {
         this.offsets = offsets;
     }
 
+    /**
+     * Whether a unit of {@code plan} may commit now: its sweep has one plan or is committed whole,
+     * or this task carries it with the unit ({@link #toCarry}).
+     */
+    boolean mayCommit(Plan plan) {
+        return isWhole(plan) || assignment.carriedSweep(plan).isPresent();
+    }
+
     /** Every plan of {@code plan}'s sweep, when a unit of it must carry them; else none. */
     List<Plan> toCarry(Plan plan) {
-        List<Plan> sweep = assignment.sweepOf(plan);
-        boolean whole =
-                sweep.size() == 1
-                        || carried.contains(id(plan))
-                        || view.sweepCommitted(plan.partition(), plan.sweep());
-        return whole ? List.of() : sweep;
+        Optional<List<Plan>> sweep = assignment.carriedSweep(plan);
+        return sweep.isEmpty() || isWhole(plan) ? List.of() : sweep.get();
     }
 
     /**
@@ -63,6 +69,12 @@ final class SweepCarry {
     /** A batch that carried the sweep was handed to Connect. */
     void carried(Plan plan) {
         carried.add(id(plan));
+    }
+
+    private boolean isWhole(Plan plan) {
+        return assignment.sweepOf(plan).hashes().size() == 1
+                || carried.contains(id(plan))
+                || view.sweepCommitted(plan.partition(), plan.sweep());
     }
 
     private static String id(Plan plan) {

@@ -79,7 +79,7 @@ public final class TaskLoop {
     private SweepCarry sweeps;
     private boolean stale;
     private final Set<WorkItem> postponed = new HashSet<>();
-    private final Set<String> warnedSweeps = new HashSet<>();
+    private final Set<String> loggedSweeps = new HashSet<>();
     private volatile String dropped;
 
     public TaskLoop(
@@ -150,9 +150,12 @@ public final class TaskLoop {
                 commit.kind() == Commit.Kind.TILE ? sweeps.toCarry(commit.plan()) : List.of();
         UnitOffsets unitOffsets = new UnitOffsets(table, commit, carry);
         int rows = result.rows().size();
-        if (rows > 0 && rows < unitOffsets.recordsNeeded()) {
+        boolean tooFew = rows > 0 && rows < unitOffsets.recordsNeeded();
+        boolean waitsForCarrier =
+                rows > 0 && commit.kind() == Commit.Kind.TILE && !sweeps.mayCommit(commit.plan());
+        if (tooFew || waitsForCarrier) {
             if (!sweeps.committedSince(commit.plan())) {
-                postpone(policy, item, commit.plan(), rows, carry.size());
+                postpone(policy, item, commit.plan(), tooFew ? rows : -1, carry.size());
                 return null;
             }
             carry = List.of();
@@ -171,14 +174,21 @@ public final class TaskLoop {
         return batch.isEmpty() ? null : batch;
     }
 
-    // A tile too small to carry its sweep goes behind the others. The task waits a poll interval
-    // only once every unit still to read is such a tile, so the others aren't held up.
+    // A tile that can't commit before its sweep's plans are goes behind the others: it read too
+    // few rows to carry them ({@code rows}), or another task carries them (-1). The task waits a
+    // poll interval only once every unit still to read is such a tile, so the others aren't held
+    // up.
     private void postpone(UnitPolicy policy, WorkItem item, Plan plan, int rows, int plans)
             throws InterruptedException {
-        if (warnedSweeps.add(plan.partition() + "/" + plan.sweep())) {
+        boolean first = loggedSweeps.add(plan.partition() + "/" + plan.sweep());
+        if (first && rows < 0) {
+            LOG.info(
+                    "{} waits until the task that carries the plans of its sweep commits them",
+                    item);
+        } else if (first) {
             LOG.warn(
                     "{} read {} rows, too few to carry the {} plans of its sweep; it waits until a"
-                            + " larger unit, or another task, commits them",
+                            + " larger unit commits them",
                     item,
                     rows,
                     plans);

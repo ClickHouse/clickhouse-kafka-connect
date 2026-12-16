@@ -6,55 +6,59 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.TreeMap;
 
 /**
- * One task's work: its units, largest first, the plans they belong to, and every plan of those
- * plans' sweeps, which the task checks against the committed offsets as a whole.
+ * One task's work: its units, the plans it holds whole, and the hashes of every plan of the sweeps
+ * its units touch, which the task checks against the committed offsets as a whole. It holds the
+ * plans of its own units, and every plan of a sweep it carries (see {@link #carriedSweep}).
  */
 public final class TaskAssignment {
 
     private final int taskId;
     private final List<UnitRef> units;
     private final List<Plan> plans;
-    private final List<Plan> sweepPlans;
+    private final List<Plan> heldPlans;
+    private final List<SweepHashes> sweeps;
     private final List<Integer> slots;
     private final Map<String, IntervalSet> closedSets;
 
     /**
-     * @param sweepPlans every plan of each partition's sweep this task touches, with its own
-     */
-    public TaskAssignment(int taskId, List<UnitRef> units, List<Plan> sweepPlans) {
-        this(taskId, units, sweepPlans, List.of());
-    }
-
-    /**
+     * @param heldPlans the plans this task holds whole: those of its units, and every plan of each
+     *     sweep it carries
+     * @param sweeps every sweep its held plans belong to, with all their plan hashes
      * @param slots the slots whose new blocks this task reads, in every partition; they don't claim
-     *     the blocks of {@code sweepPlans}' closed sets
-     */
-    public TaskAssignment(
-            int taskId, List<UnitRef> units, List<Plan> sweepPlans, List<Integer> slots) {
-        this(taskId, units, sweepPlans, slots, closedSetsOf(sweepPlans));
-    }
-
-    /**
+     *     the blocks of {@code closedSets}
      * @param closedSets the blocks every plan of each partition holds, which the slots never claim
+     * @throws IllegalArgumentException if a unit's plan isn't held, or a held plan's sweep or hash
+     *     is missing from {@code sweeps}
      */
     public TaskAssignment(
             int taskId,
             List<UnitRef> units,
-            List<Plan> sweepPlans,
+            List<Plan> heldPlans,
+            List<SweepHashes> sweeps,
             List<Integer> slots,
             Map<String, IntervalSet> closedSets) {
         this.taskId = taskId;
-        this.closedSets = Map.copyOf(closedSets);
-        this.slots = List.copyOf(slots);
         this.units = List.copyOf(units);
-        this.sweepPlans = List.copyOf(sweepPlans);
+        this.heldPlans = List.copyOf(heldPlans);
+        this.sweeps = List.copyOf(sweeps);
+        this.slots = List.copyOf(slots);
+        this.closedSets = Map.copyOf(closedSets);
         List<Plan> plans = new ArrayList<>();
         for (UnitRef unit : units) {
+            if (!heldPlans.contains(unit.plan())) {
+                throw new IllegalArgumentException(unit + " of a plan the task doesn't hold");
+            }
             if (!plans.contains(unit.plan())) {
                 plans.add(unit.plan());
+            }
+        }
+        for (Plan plan : heldPlans) {
+            if (plan.index() >= sweepOf(plan).hashes().size()) {
+                throw new IllegalArgumentException(plan + " isn't in its sweep's hashes");
             }
         }
         this.plans = List.copyOf(plans);
@@ -64,6 +68,7 @@ public final class TaskAssignment {
         return taskId;
     }
 
+    /** Its units, in the order it reads them. */
     public List<UnitRef> units() {
         return units;
     }
@@ -86,34 +91,47 @@ public final class TaskAssignment {
         return closed;
     }
 
-    /** Every plan of the sweeps of its units, its own included. */
-    public List<Plan> sweepPlans() {
-        return sweepPlans;
+    /** The plans it holds whole: those of its units, and every plan of each sweep it carries. */
+    public List<Plan> heldPlans() {
+        return heldPlans;
+    }
+
+    /** Every sweep its units touch, with the hashes of all their plans. */
+    public List<SweepHashes> sweeps() {
+        return sweeps;
     }
 
     /**
-     * Every plan of {@code plan}'s sweep, by plan index.
+     * The hashes of every plan of {@code plan}'s sweep.
      *
-     * @throws IllegalArgumentException if the plan isn't one of this task's, or its sweep's plans
-     *     aren't numbered 0, 1, …
+     * @throws IllegalArgumentException if the plan's sweep isn't one of this task's
      */
-    public List<Plan> sweepOf(Plan plan) {
-        List<Plan> sweep = new ArrayList<>();
-        for (Plan other : sweepPlans) {
+    public SweepHashes sweepOf(Plan plan) {
+        for (SweepHashes sweep : sweeps) {
+            if (sweep.partition().equals(plan.partition()) && sweep.sweep() == plan.sweep()) {
+                return sweep;
+            }
+        }
+        throw new IllegalArgumentException(plan + " isn't of a sweep of " + this);
+    }
+
+    /**
+     * Every plan of {@code plan}'s sweep, by plan index, when the sweep has several and this task
+     * holds them all: then this task is the one that commits them with its first unit of the sweep.
+     */
+    public Optional<List<Plan>> carriedSweep(Plan plan) {
+        SweepHashes sweep = sweepOf(plan);
+        List<Plan> held = new ArrayList<>();
+        for (Plan other : heldPlans) {
             if (other.partition().equals(plan.partition()) && other.sweep() == plan.sweep()) {
-                sweep.add(other);
+                held.add(other);
             }
         }
-        sweep.sort(Comparator.comparingInt(Plan::index));
-        for (int i = 0; i < sweep.size(); i++) {
-            if (sweep.get(i).index() != i) {
-                throw new IllegalArgumentException("plans " + sweep + " aren't numbered from 0");
-            }
+        held.sort(Comparator.comparingInt(Plan::index));
+        if (sweep.hashes().size() == 1 || held.size() != sweep.hashes().size()) {
+            return Optional.empty();
         }
-        if (!sweep.contains(plan)) {
-            throw new IllegalArgumentException(plan + " isn't a plan of " + this);
-        }
-        return sweep;
+        return Optional.of(held);
     }
 
     /** The plans of its units, in the order the units first name them. */

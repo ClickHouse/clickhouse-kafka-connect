@@ -32,7 +32,6 @@ import com.clickhouse.kafka.connect.source.model.Slots;
 import com.clickhouse.kafka.connect.source.model.StartSet;
 import com.clickhouse.kafka.connect.source.model.UnitProgress;
 import com.clickhouse.kafka.connect.source.model.UnitSource;
-import com.clickhouse.kafka.connect.source.plan.TaskAssigner;
 import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
 import com.clickhouse.kafka.connect.source.validation.rules.table.FakeMetadata;
 import dev.failsafe.Failsafe;
@@ -140,7 +139,7 @@ class TaskLoopTest {
     }
 
     private TaskLoop loop(Plan plan, Function<ReadUnit, ReadResult> source) {
-        return loop(TaskAssigner.assign(List.of(plan), 1).get(0), source);
+        return loop(Assignments.of(List.of(plan), 1).get(0), source);
     }
 
     private static final SourceConfig INCREMENTAL = config("incremental");
@@ -322,7 +321,7 @@ class TaskLoopTest {
     void aCommittedPlanIndexThisTaskDoesntHoldStillMakesItStale() throws InterruptedException {
         Plan first = indexed(0, 10, "1");
         Plan second = indexed(1, 5, "2");
-        TaskAssignment holdsOnlyTheFirst = TaskAssigner.assign(List.of(first, second), 2).get(0);
+        TaskAssignment holdsOnlyTheFirst = Assignments.of(List.of(first, second), 2).get(0);
         assertEquals(List.of(first), holdsOnlyTheFirst.plans());
         // another generation committed plan 1 under a different plan
         offsets.commit(
@@ -351,8 +350,7 @@ class TaskLoopTest {
 
     @Test
     void firstTileOfAMultiPlanSweepCarriesEveryPlanAndTheSweepEntry() throws InterruptedException {
-        TaskLoop loop =
-                loop(TaskAssigner.assign(List.of(FIRST, SECOND), 1).get(0), u -> rows(u, 5));
+        TaskLoop loop = loop(Assignments.of(List.of(FIRST, SECOND), 1).get(0), u -> rows(u, 5));
         List<SourceRecord> batch = loop.poll();
         StoredPlan first = StoredPlan.of(FIRST);
         StoredPlan second = StoredPlan.of(SECOND);
@@ -373,8 +371,7 @@ class TaskLoopTest {
 
     @Test
     void laterTilesOfTheSweepCarryOnlyTheirPlan() throws InterruptedException {
-        TaskLoop loop =
-                loop(TaskAssigner.assign(List.of(FIRST, SECOND), 1).get(0), u -> rows(u, 5));
+        TaskLoop loop = loop(Assignments.of(List.of(FIRST, SECOND), 1).get(0), u -> rows(u, 5));
         loop.poll();
         List<SourceRecord> batch = loop.poll();
         String second = StoredPlan.of(SECOND).hash();
@@ -387,8 +384,7 @@ class TaskLoopTest {
     @Test
     void aSweepCommittedWholeBeforeIsNotCarriedAgain() throws InterruptedException {
         commitSweepWhole(FIRST, SECOND);
-        TaskLoop loop =
-                loop(TaskAssigner.assign(List.of(FIRST, SECOND), 1).get(0), u -> rows(u, 2));
+        TaskLoop loop = loop(Assignments.of(List.of(FIRST, SECOND), 1).get(0), u -> rows(u, 2));
         List<SourceRecord> batch = loop.poll();
         assertEquals(2, batch.size());
         assertEquals(
@@ -403,7 +399,7 @@ class TaskLoopTest {
         Plan small = indexed(1, 50, "2");
         TaskLoop loop =
                 loop(
-                        TaskAssigner.assign(List.of(big, small), 1).get(0),
+                        Assignments.of(List.of(big, small), 1).get(0),
                         u -> rows(u, reads.size() == 1 ? 3 : 5));
         assertNull(loop.poll(), "the larger estimate came first but read 3 rows");
         assertTrue(committedLast.isEmpty());
@@ -420,7 +416,7 @@ class TaskLoopTest {
         Plan small = indexed(1, 50, "2");
         TaskLoop loop =
                 loop(
-                        TaskAssigner.assign(List.of(big, small), 1).get(0),
+                        Assignments.of(List.of(big, small), 1).get(0),
                         u -> rows(u, reads.size() == 1 ? 3 : 5));
         long before = now;
         assertNull(loop.poll());
@@ -430,7 +426,7 @@ class TaskLoopTest {
 
     @Test
     void onlyPostponedTilesLeftWaitAPollIntervalEachRound() throws InterruptedException {
-        TaskAssignment holdsOnlyTheSecond = TaskAssigner.assign(List.of(FIRST, SECOND), 2).get(1);
+        TaskAssignment holdsOnlyTheSecond = Assignments.of(List.of(FIRST, SECOND), 2).get(1);
         TaskLoop loop = loop(holdsOnlyTheSecond, u -> rows(u, 2));
         long before = now;
         assertNull(loop.poll());
@@ -441,7 +437,7 @@ class TaskLoopTest {
 
     @Test
     void aTileTooSmallToCarryIsSentOnceAnotherTaskCommittedTheSweep() throws InterruptedException {
-        TaskAssignment holdsOnlyTheSecond = TaskAssigner.assign(List.of(FIRST, SECOND), 2).get(1);
+        TaskAssignment holdsOnlyTheSecond = Assignments.of(List.of(FIRST, SECOND), 2).get(1);
         TaskLoop loop = loop(holdsOnlyTheSecond, u -> rows(u, 2));
         assertNull(loop.poll());
         assertNull(loop.poll());
@@ -454,11 +450,76 @@ class TaskLoopTest {
                 batch.get(0).sourcePartition());
     }
 
+    private static Plan tiles(int index, int units) {
+        List<PlanUnit> list = new ArrayList<>();
+        for (int i = 0; i < units; i++) {
+            list.add(
+                    PlanUnit.tile(
+                            i, KeyRange.between(List.of(index + "" + i), false, List.of()), 10));
+        }
+        return Plan.of(
+                "all",
+                0,
+                index,
+                IntervalSet.parse("1-9"),
+                List.of(List.of("id", "UInt64")),
+                list,
+                Map.of());
+    }
+
+    // only the task that carries a sweep holds all its plans; the others wait for it
+    @Test
+    void aTaskThatDoesntCarryItsSweepWaitsForTheOneThatDoes() throws InterruptedException {
+        Plan first = tiles(0, 10);
+        Plan second = tiles(1, 10);
+        List<TaskAssignment> tasks = Assignments.of(List.of(first, second), 2);
+        TaskAssignment other =
+                tasks.stream().filter(t -> !t.plans().contains(first)).findFirst().orElseThrow();
+        TaskLoop loop = loop(other, u -> rows(u, 5));
+        assertNull(loop.poll());
+        assertTrue(committedLast.isEmpty());
+        commitSweepWhole(first, second);
+        List<SourceRecord> batch = loop.poll();
+        assertEquals(5, batch.size());
+        assertEquals(
+                OffsetKeys.plan(TABLE, "all", 0, 1, StoredPlan.of(second).hash()),
+                batch.get(0).sourcePartition());
+    }
+
+    @Test
+    void aCommittedPlanThisTaskKnowsOnlyByItsHashStillMakesItStale() throws InterruptedException {
+        Plan first = tiles(0, 10);
+        Plan second = tiles(1, 10);
+        TaskAssignment other = Assignments.of(List.of(first, second), 2).get(1);
+        assertEquals(List.of(second), other.heldPlans());
+        offsets.commit(
+                OffsetKeys.unit(TABLE, "all", 0, 0, 3),
+                OffsetCodec.encode(UnitProgress.done(StoredPlan.of(tiles(0, 9)).hash(), 2)));
+        TaskLoop loop = loop(other, u -> rows(u, 5));
+        assertNull(loop.poll());
+        assertTrue(reads.isEmpty());
+    }
+
+    // the carrier already committed a unit of plan 0; a slot then delivered a block of the sweep
+    @Test
+    void aClosedSetOverlapStopsWhenAPlanThisTaskDoesntHoldHasCommittedUnits() {
+        Plan first = tiles(0, 10);
+        Plan second = tiles(1, 10);
+        TaskAssignment other = Assignments.of(List.of(first, second), 2, true).get(1);
+        assertEquals(List.of(second), other.heldPlans());
+        offsets.commit(
+                OffsetKeys.unit(TABLE, "all", 0, 0, 3),
+                OffsetCodec.encode(UnitProgress.done(StoredPlan.of(first).hash(), 2)));
+        slotDelivered(5);
+        TaskLoop loop = loop(other, u -> rows(u, 5));
+        assertThrows(IdentityConflictException.class, loop::poll);
+        assertTrue(reads.isEmpty());
+    }
+
     @Test
     void aCommittedSweepEntryThatDiffersIsStale() throws InterruptedException {
         commitSweepWhole(FIRST, indexed(1, 5, "3"));
-        TaskLoop loop =
-                loop(TaskAssigner.assign(List.of(FIRST, SECOND), 1).get(0), u -> rows(u, 5));
+        TaskLoop loop = loop(Assignments.of(List.of(FIRST, SECOND), 1).get(0), u -> rows(u, 5));
         assertNull(loop.poll());
         assertTrue(reads.isEmpty());
     }
@@ -468,7 +529,7 @@ class TaskLoopTest {
     }
 
     private static TaskAssignment slotsOnly() {
-        return TaskAssigner.assign(List.of(), 1, true).get(0);
+        return Assignments.of(List.of(), 1, true).get(0);
     }
 
     @Test
@@ -492,7 +553,7 @@ class TaskLoopTest {
         metadata.parts.add(part(40, 40, 0));
         metadata.parts.add(part(41, 41, 1));
         Plan plan = plan(1);
-        TaskLoop loop = loop(TaskAssigner.assign(List.of(plan), 1, true).get(0), u -> rows(u, 2));
+        TaskLoop loop = loop(Assignments.of(List.of(plan), 1, true).get(0), u -> rows(u, 2));
         loop.poll();
         loop.poll();
         loop.poll();
@@ -570,7 +631,7 @@ class TaskLoopTest {
         slotDelivered(5);
         metadata.parts.add(part(40, 40, 0));
         Plan plan = plan(1);
-        for (TaskAssignment task : TaskAssigner.assign(List.of(plan), 2, true)) {
+        for (TaskAssignment task : Assignments.of(List.of(plan), 2, true)) {
             TaskLoop loop = loop(task, u -> rows(u, 2));
             assertNull(loop.poll());
             assertNull(loop.poll());
@@ -585,7 +646,7 @@ class TaskLoopTest {
         offsets.commit(
                 OffsetKeys.unit(TABLE, "all", 0, 0, 0),
                 OffsetCodec.encode(UnitProgress.done(StoredPlan.of(plan).hash(), 2)));
-        TaskLoop loop = loop(TaskAssigner.assign(List.of(plan), 1, true).get(0), u -> rows(u, 2));
+        TaskLoop loop = loop(Assignments.of(List.of(plan), 1, true).get(0), u -> rows(u, 2));
         IdentityConflictException e = assertThrows(IdentityConflictException.class, loop::poll);
         assertTrue(e.getMessage().contains("5"), e.getMessage());
         assertTrue(reads.isEmpty());
@@ -642,7 +703,7 @@ class TaskLoopTest {
         // the connector adopts the committed plan; the next generation sends the rest of it
         assertTrue(connector.reconfigurationReason().isPresent());
         TaskAssignment adopted = TaskConfigs.decode(connector.taskConfigs(props, 1).get(0));
-        assertEquals(List.of(old), adopted.sweepPlans());
+        assertEquals(List.of(old), adopted.heldPlans());
         List<SourceRecord> batch = loop(adopted, u -> rows(u, 2)).poll();
         assertEquals(OffsetKeys.unit(TABLE, "all", 0, 0, 1), batch.get(1).sourcePartition());
         assertEquals(1, reads.size());
@@ -657,7 +718,7 @@ class TaskLoopTest {
                 OffsetCodec.encode(
                         UnitProgress.done(StoredPlan.of(other).hash(), 2), StoredPlan.of(other)));
         metadata.parts.add(part(40, 40, 0));
-        TaskLoop loop = loop(TaskAssigner.assign(List.of(), 1, true).get(0), u -> rows(u, 2));
+        TaskLoop loop = loop(Assignments.of(List.of(), 1, true).get(0), u -> rows(u, 2));
         assertNull(loop.poll());
         assertNull(loop.poll());
         assertTrue(reads.isEmpty(), "block 40 may lie in that sweep's closed set");
@@ -668,7 +729,7 @@ class TaskLoopTest {
     void anActivePartitionWithNothingCommittedMissingFromTheConfigIsNotStale()
             throws InterruptedException {
         metadata.parts.add(part(40, 40, 0));
-        TaskLoop loop = loop(TaskAssigner.assign(List.of(), 1, true).get(0), u -> rows(u, 2));
+        TaskLoop loop = loop(Assignments.of(List.of(), 1, true).get(0), u -> rows(u, 2));
         assertEquals(2, loop.poll().size());
         assertEquals(List.of("all_40_40_0"), parts(reads));
     }
@@ -680,8 +741,8 @@ class TaskLoopTest {
         metadata.parts.add(part(5, 5, 0));
         metadata.parts.add(part(20, 20, 0));
         assertEquals(5, Slots.slotOf(20));
-        TaskAssignment before = TaskAssigner.assign(List.of(), 4, true).get(1);
-        TaskAssignment after = TaskAssigner.assign(List.of(), 2, true).get(1);
+        TaskAssignment before = Assignments.of(List.of(), 4, true).get(1);
+        TaskAssignment after = Assignments.of(List.of(), 2, true).get(1);
         assertTrue(before.slots().contains(5) && after.slots().contains(5));
         TaskLoop loop = loop(after, u -> rows(u, 2));
         assertEquals(2, loop.poll().size());
@@ -696,7 +757,7 @@ class TaskLoopTest {
 
     private TaskAssignment incrementalTask(int task, int tasks) {
         current = INCREMENTAL;
-        return TaskAssigner.assign(List.of(), tasks, true).get(task);
+        return Assignments.of(List.of(), tasks, true).get(task);
     }
 
     @Test

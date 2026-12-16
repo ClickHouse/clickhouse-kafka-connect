@@ -3,17 +3,16 @@ package com.clickhouse.kafka.connect.source.connect.offsets;
 import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.model.Slots;
+import com.clickhouse.kafka.connect.source.plan.SweepHashes;
 import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
 import com.clickhouse.kafka.connect.source.plan.UnitRef;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.TreeMap;
 import org.apache.kafka.connect.storage.OffsetStorageReader;
 
 /**
@@ -78,15 +77,14 @@ public final class OffsetStore {
      * plans, and every plan entry is committed. Then any unit of it may commit without carrying
      * them.
      *
-     * @param sweep every plan of one partition's sweep, by plan index
      * @throws com.clickhouse.kafka.connect.source.error.SourceConnectorException if an entry is
      *     unreadable
      */
     public static boolean sweepCommitted(
-            OffsetStorageReader reader, String table, List<Plan> sweep) {
-        Optional<List<String>> named = sweepEntry(reader, table, sweep.get(0));
+            OffsetStorageReader reader, String table, SweepHashes sweep) {
+        Optional<List<String>> named = sweepEntry(reader, table, sweep.partition(), sweep.sweep());
         return named.isPresent()
-                && named.get().equals(hashes(sweep))
+                && named.get().equals(sweep.hashes())
                 && planEntriesCommitted(reader, table, sweep);
     }
 
@@ -117,22 +115,17 @@ public final class OffsetStore {
         return value == null ? Optional.empty() : Optional.of(OffsetCodec.decodeSweep(key, value));
     }
 
-    private static Optional<List<String>> sweepEntry(
-            OffsetStorageReader reader, String table, Plan plan) {
-        return sweepEntry(reader, table, plan.partition(), plan.sweep());
-    }
-
     private static boolean planEntriesCommitted(
-            OffsetStorageReader reader, String table, List<Plan> sweep) {
+            OffsetStorageReader reader, String table, SweepHashes sweep) {
         List<Map<String, Object>> keys = new ArrayList<>();
-        for (Plan plan : sweep) {
+        for (int index = 0; index < sweep.hashes().size(); index++) {
             keys.add(
                     OffsetKeys.plan(
                             table,
-                            plan.partition(),
-                            plan.sweep(),
-                            plan.index(),
-                            StoredPlan.of(plan).hash()));
+                            sweep.partition(),
+                            sweep.sweep(),
+                            index,
+                            sweep.hashes().get(index)));
         }
         Map<Map<String, Object>, Map<String, Object>> found = committed(reader, keys);
         for (Map<String, Object> key : keys) {
@@ -145,81 +138,90 @@ public final class OffsetStore {
         return true;
     }
 
-    private static List<String> hashes(List<Plan> plans) {
-        List<String> hashes = new ArrayList<>();
-        for (Plan plan : plans) {
-            hashes.add(StoredPlan.of(plan).hash());
-        }
-        return hashes;
-    }
-
     /**
      * @throws com.clickhouse.kafka.connect.source.error.SourceConnectorException if an offset is
      *     unreadable, or a committed partial value says a transaction ended mid-unit
      */
     public static OffsetsView read(
             OffsetStorageReader reader, String table, TaskAssignment assignment) {
-        Map<String, Map<Integer, Plan>> sweeps = new LinkedHashMap<>();
-        for (Plan plan : assignment.sweepPlans()) {
-            sweeps.computeIfAbsent(plan.partition() + "/" + plan.sweep(), k -> new HashMap<>())
-                    .put(plan.index(), plan);
-        }
         Set<UnitRef> done = new HashSet<>();
         List<String> mismatches = new ArrayList<>();
         Set<String> wholeSweeps = new HashSet<>();
-        for (Map<Integer, Plan> sweep : sweeps.values()) {
-            Plan any = sweep.values().iterator().next();
-            List<Plan> plans = new ArrayList<>(new TreeMap<>(sweep).values());
-            Optional<List<String>> named = sweepEntry(reader, table, any);
-            if (named.isPresent() && !named.get().equals(hashes(plans))) {
+        Set<String> startedSweeps = new HashSet<>();
+        for (SweepHashes sweep : assignment.sweeps()) {
+            Optional<List<String>> named =
+                    sweepEntry(reader, table, sweep.partition(), sweep.sweep());
+            if (named.isPresent() && !named.get().equals(sweep.hashes())) {
                 mismatches.add(
                         "the sweep entry of partition "
-                                + any.partition()
+                                + sweep.partition()
                                 + " sweep "
-                                + any.sweep()
+                                + sweep.sweep()
                                 + " names plans "
                                 + named.get()
                                 + ", this task's are "
-                                + hashes(plans));
-            } else if (named.isPresent() && planEntriesCommitted(reader, table, plans)) {
-                wholeSweeps.add(OffsetsView.sweepId(any.partition(), any.sweep()));
+                                + sweep.hashes());
+            } else if (named.isPresent() && planEntriesCommitted(reader, table, sweep)) {
+                wholeSweeps.add(OffsetsView.sweepId(sweep.partition(), sweep.sweep()));
+            }
+            Map<Integer, Plan> held = new HashMap<>();
+            for (Plan plan : assignment.heldPlans()) {
+                if (plan.partition().equals(sweep.partition()) && plan.sweep() == sweep.sweep()) {
+                    held.put(plan.index(), plan);
+                }
             }
             // every plan index of the sweep: another plan's commits matter as much as our own
             for (int index = 0; index < Plan.MAX_PLANS_PER_SWEEP; index++) {
-                Plan plan = sweep.get(index);
-                String hash = plan == null ? null : StoredPlan.of(plan).hash();
-                List<Map<String, Object>> keys = new ArrayList<>();
-                for (int unit = 0; unit < Plan.MAX_UNITS; unit++) {
-                    keys.add(OffsetKeys.unit(table, any.partition(), any.sweep(), index, unit));
-                }
-                Map<Map<String, Object>, Map<String, Object>> found = committed(reader, keys);
-                for (int unit = 0; unit < keys.size(); unit++) {
-                    Map<String, Object> value = found.get(keys.get(unit));
-                    if (value == null) {
-                        continue;
-                    }
-                    String committed =
-                            OffsetCodec.decodeUnit(keys.get(unit), value).unit().planHash();
-                    if (!committed.equals(hash) || unit >= plan.units().size()) {
-                        mismatches.add(
-                                "unit "
-                                        + unit
-                                        + " of plan "
-                                        + index
-                                        + " of partition "
-                                        + any.partition()
-                                        + " sweep "
-                                        + any.sweep()
-                                        + " was committed under plan "
-                                        + committed
-                                        + ", this task's is "
-                                        + hash);
-                    } else {
-                        done.add(new UnitRef(plan, unit));
-                    }
+                if (readPlanIndex(reader, table, sweep, index, held.get(index), done, mismatches)) {
+                    startedSweeps.add(OffsetsView.sweepId(sweep.partition(), sweep.sweep()));
                 }
             }
         }
-        return new OffsetsView(done, mismatches, wholeSweeps);
+        return new OffsetsView(done, mismatches, wholeSweeps, startedSweeps);
+    }
+
+    // A committed unit must be of the plan the sweep names at its index; only a held plan's units
+    // are this task's to skip. Returns whether a unit is committed under the plan named.
+    private static boolean readPlanIndex(
+            OffsetStorageReader reader,
+            String table,
+            SweepHashes sweep,
+            int index,
+            Plan held,
+            Set<UnitRef> done,
+            List<String> mismatches) {
+        String hash = index < sweep.hashes().size() ? sweep.hashes().get(index) : null;
+        List<Map<String, Object>> keys = new ArrayList<>();
+        for (int unit = 0; unit < Plan.MAX_UNITS; unit++) {
+            keys.add(OffsetKeys.unit(table, sweep.partition(), sweep.sweep(), index, unit));
+        }
+        Map<Map<String, Object>, Map<String, Object>> found = committed(reader, keys);
+        boolean started = false;
+        for (int unit = 0; unit < keys.size(); unit++) {
+            Map<String, Object> value = found.get(keys.get(unit));
+            if (value == null) {
+                continue;
+            }
+            String committed = OffsetCodec.decodeUnit(keys.get(unit), value).unit().planHash();
+            started |= committed.equals(hash);
+            if (!committed.equals(hash) || (held != null && unit >= held.units().size())) {
+                mismatches.add(
+                        "unit "
+                                + unit
+                                + " of plan "
+                                + index
+                                + " of partition "
+                                + sweep.partition()
+                                + " sweep "
+                                + sweep.sweep()
+                                + " was committed under plan "
+                                + committed
+                                + ", this task's is "
+                                + hash);
+            } else if (held != null) {
+                done.add(new UnitRef(held, unit));
+            }
+        }
+        return started;
     }
 }

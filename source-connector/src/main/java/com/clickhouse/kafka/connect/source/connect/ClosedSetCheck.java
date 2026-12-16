@@ -36,7 +36,8 @@ final class ClosedSetCheck {
             OffsetsView view,
             Map<String, List<SlotProgress>> delivered) {
         List<String> stale = new ArrayList<>();
-        for (Plan plan : assignment.sweepPlans()) {
+        // every plan of a sweep has the sweep's closed set, and the task holds one of each sweep
+        for (Plan plan : assignment.heldPlans()) {
             IntervalSet overlap =
                     overlap(plan.closedSet(), delivered.getOrDefault(plan.partition(), List.of()));
             if (overlap.isEmpty()) {
