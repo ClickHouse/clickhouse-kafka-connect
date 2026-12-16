@@ -1,0 +1,52 @@
+{
+    "name" : "clickhouse-kafka-connect-source",
+    "version" : "${version}",
+    "title" : "ClickHouse Source Connector for Apache Kafka",
+    "description" : "The official Kafka Connect source connector for ClickHouse: sends the rows of a ClickHouse table to Kafka exactly once.",
+    "documentation_url": "https://github.com/ClickHouse/clickhouse-kafka-connect/tree/main/source-connector",
+
+    "owner" : {
+      "username" : "clickhouse",
+      "name" : "ClickHouse Inc.",
+      "url" : "https://clickhouse.com/",
+      "logo" : "assets/logo.svg"
+    },
+
+    "support" : {
+      "logo" : "assets/logo.svg",
+      "summary" : "Officially supported by ClickHouse Inc.",
+      "url" : "https://github.com/ClickHouse/clickhouse-kafka-connect/issues",
+      "provider_name" : "ClickHouse Inc."
+    },
+
+    "tags" : [
+        "clickhouse",
+        "olap",
+        "analytics",
+        "sql",
+        "source",
+        "exactly-once"
+    ],
+
+    "features" : {
+      "supported_encodings" : [ "avro", "json", "protobuf" ],
+      "confluent_control_center_integration" : true,
+      "delivery_guarantee": ["exactly_once"],
+      "single_message_transforms" : true,
+      "kafka_connect_api" : true
+    },
+
+    "logo" : "assets/logo.svg",
+    "source_url" : "https://github.com/ClickHouse/clickhouse-kafka-connect",
+    "docker_image" : { },
+    "component_types" : ["source"],
+    "requirements": [
+        "ClickHouse 25.8 or later, with enable_block_number_column and enable_block_offset_column on the table.",
+        "Kafka Connect 3.9 or later in distributed mode, with exactly.once.source.support=enabled."
+    ],
+    "release_date": "${releaseDate}",
+    "license": [{
+        "name": "Apache License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0"
+    }]
+  }

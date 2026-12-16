@@ -1,3 +1,5 @@
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 
@@ -139,6 +141,49 @@ tasks.shadowJar {
         exclude(dependency("org.apache.kafka:.*"))
         exclude(dependency("org.slf4j:.*"))
     }
+}
+
+// Confluent archive: the plugin directory for plugin.path or Confluent Hub, built locally.
+// Named apart from the sink's tasks: an unqualified `./gradlew createConfluentArchive` (the sink's
+// release workflows) runs a task of that name in every project.
+val sourceArchiveName = "clickhouse-kafka-connect-source"
+val prepareSourceConfluentArchive = tasks.register<Copy>("prepareSourceConfluentArchive") {
+    group = "Confluent"
+    description = "Prepares the source connector's Confluent archive directory"
+    val manifestValues = mapOf(
+        "version" to project.version.toString(),
+        "releaseDate" to DateTimeFormatter.ISO_LOCAL_DATE.format(LocalDate.now()),
+    )
+    inputs.properties(manifestValues)
+    destinationDir = layout.buildDirectory
+        .dir("confluentArchive/$sourceArchiveName-${project.version}").get().asFile
+
+    from("config/archive/manifest.json") {
+        expand(manifestValues)
+    }
+    from(rootProject.file("config/archive/assets")) {
+        into("assets")
+    }
+    from(tasks.shadowJar) {
+        into("lib")
+    }
+    from(files("README.md", rootProject.file("LICENSE"))) {
+        into("doc")
+    }
+    from("docs") {
+        include("config.md", "rules.md", "runbook.md")
+        into("doc/docs")
+    }
+}
+
+tasks.register<Zip>("createSourceConfluentArchive") {
+    group = "Confluent"
+    description = "Creates the source connector's Confluent archive zip; never uploaded from here"
+    dependsOn(prepareSourceConfluentArchive)
+    from(layout.buildDirectory.dir("confluentArchive"))
+    include("$sourceArchiveName-${project.version}/**")
+    archiveFileName.set("$sourceArchiveName-${project.version}.zip")
+    destinationDirectory.set(layout.buildDirectory.dir("confluent"))
 }
 
 spotless {
