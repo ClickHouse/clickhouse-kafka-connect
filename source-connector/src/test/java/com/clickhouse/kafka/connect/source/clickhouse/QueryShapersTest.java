@@ -6,14 +6,12 @@ import java.util.List;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
-class ColumnReadsTest {
+class QueryShapersTest {
 
     @Test
     void columnReadsHaveStableIds() {
         assertEquals(
                 List.of("read.map-as-entries", "read.text-valid-utf8"),
-                ColumnReads.ALL.stream()
-                        .map(ColumnReads.ColumnRead::id)
-                        .collect(Collectors.toList()));
+                QueryShapers.ALL.stream().map(QueryShaper::id).collect(Collectors.toList()));
     }
 }

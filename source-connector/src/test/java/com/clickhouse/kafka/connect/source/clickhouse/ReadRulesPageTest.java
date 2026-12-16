@@ -12,9 +12,7 @@ class ReadRulesPageTest {
     @Test
     void columnReadsArePublished() {
         assertEquals(
-                ColumnReads.ALL.stream()
-                        .map(ColumnReads.ColumnRead::id)
-                        .collect(Collectors.toList()),
+                QueryShapers.ALL.stream().map(QueryShaper::id).collect(Collectors.toList()),
                 RulesPage.ids("Column read"));
     }
 }

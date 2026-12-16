@@ -20,8 +20,8 @@ final class SelectList {
         Map<String, Object> types = new HashMap<>();
         for (int i = 0; i < columns.size(); i++) {
             ParsedColumn column = columns.get(i);
-            data.append(ColumnReads.dataRow(column)).append(ReadSql.SEPARATOR);
-            markers.append(ColumnReads.markerRow(column, ReadSql.defaultOfType(i)))
+            data.append(QueryShapers.dataRow(column)).append(ReadSql.SEPARATOR);
+            markers.append(QueryShapers.markerRow(column, ReadSql.defaultOfType(i)))
                     .append(ReadSql.SEPARATOR);
             types.put(ReadSql.typeParameter(i), column.type());
         }
