@@ -13,8 +13,11 @@ description = "The official ClickHouse Apache Kafka Connect source connector."
 
 repositories {
     mavenCentral()
-    // the Schema Registry converters the integration tests round-trip records through
-    maven("https://packages.confluent.io/maven/")
+    // the Schema Registry converters the integration tests round-trip records through; only
+    // io.confluent, and not exclusively: some io.confluent modules (logredactor) are only on Central
+    maven("https://packages.confluent.io/maven/") {
+        content { includeGroup("io.confluent") }
+    }
 }
 
 // client-v2 uses the maintained at.yawk.lz4 fork; kafka-clients declares the original
@@ -90,6 +93,10 @@ testing {
                 implementation(libs.kafka.connect.avro.converter)
                 implementation(libs.kafka.connect.json.schema.converter)
                 implementation(libs.kafka.connect.protobuf.converter)
+                // a worker gives converters its own kafka-clients, not Confluent's -ccs build
+                implementation("org.apache.kafka:kafka-clients") {
+                    version { strictly(libs.versions.kafkaSource.get()) }
+                }
             }
             targets.all {
                 testTask.configure {
