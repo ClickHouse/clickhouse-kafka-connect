@@ -1,6 +1,7 @@
 package com.clickhouse.kafka.connect.source.connect;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -16,6 +17,7 @@ import com.clickhouse.kafka.connect.source.model.UnitProgress;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.apache.kafka.connect.errors.ConnectException;
 import org.junit.jupiter.api.Test;
 
 class PlanAdoptionTest {
@@ -222,5 +224,30 @@ class PlanAdoptionTest {
                         PlanUnit.tile(2, KeyRange.all(), "isNaN(id)", 10));
         commitUnit(whole, 0);
         assertEquals(Optional.of(List.of(whole)), adoption.committed("202610", 0));
+    }
+
+    // an interrupt while waiting for a torn read to settle is no proof of edited offsets
+    @Test
+    void anInterruptWhileItSettlesIsNoIdentityConflict() {
+        Plan first = plan(0, range(null, "9"));
+        Plan second = plan(1, range("9", null));
+        commitUnit(first, 0);
+        commitSweepEntry(first, second);
+        PlanAdoption interrupted =
+                new PlanAdoption(
+                        TABLE,
+                        offsets,
+                        ms -> {
+                            throw new InterruptedException();
+                        });
+        try {
+            ConnectException e =
+                    assertThrows(ConnectException.class, () -> interrupted.committed("202610", 0));
+            assertFalse(e instanceof IdentityConflictException, e.toString());
+            assertTrue(e.getMessage().contains("interrupted"), e.getMessage());
+            assertTrue(Thread.currentThread().isInterrupted());
+        } finally {
+            Thread.interrupted();
+        }
     }
 }

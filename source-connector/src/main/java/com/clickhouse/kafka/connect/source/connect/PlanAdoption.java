@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import org.apache.kafka.connect.errors.ConnectException;
 import org.apache.kafka.connect.storage.OffsetStorageReader;
 
 /**
@@ -53,6 +54,8 @@ final class PlanAdoption {
      *
      * @throws IdentityConflictException if the sweep stays unsettled, so its committed units can't
      *     be matched to every plan of the sweep, or two plans are committed for one plan index
+     * @throws ConnectException if the thread is interrupted while it waits to read again; the
+     *     interrupt flag stays set
      */
     Optional<List<Plan>> committed(String partition, int sweep) {
         CommittedSweep read = read(partition, sweep);
@@ -61,7 +64,14 @@ final class PlanAdoption {
                 sleeper.sleep(SETTLE_PAUSE_MS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                break;
+                throw new ConnectException(
+                        "interrupted while partition "
+                                + partition
+                                + " sweep "
+                                + sweep
+                                + " was read again to settle: "
+                                + read.why(),
+                        e);
             }
             read = read(partition, sweep);
         }
