@@ -17,17 +17,16 @@ public final class ReadChecks {
     private ReadChecks() {}
 
     /**
-     * @param presentParts the parts the answering server had when the query started (none for a
-     *     fresh-part read, whose rows prove the part)
+     * @param presentParts the parts the answering server had when the query started, from its
+     *     marker rows; a fresh-part read has its part's own marker
      * @throws IncompleteReadException if a row lies outside its part's block range
-     * @throws IdentityConflictException if a row identity repeats, or a row isn't the unit's
+     * @throws IdentityConflictException if a row identity repeats, a row isn't the unit's, or the
+     *     server names a part that isn't a valid part name
      */
     public static ReadResult check(ReadUnit unit, List<ReadRow> rows, Set<String> presentParts) {
         Map<String, PartName> parts = new HashMap<>();
-        IntervalSet covered = IntervalSet.empty();
-        for (String part : presentParts) {
-            covered = covered.union(parts.computeIfAbsent(part, PartName::parse).blocks());
-        }
+        presentParts.forEach(part -> parts.computeIfAbsent(part, ReadChecks::partName));
+        IntervalSet required = unit.requiredBlocks();
         Set<RowId> seen = new HashSet<>();
         for (ReadRow row : rows) {
             RowId id = row.id();
@@ -35,18 +34,30 @@ public final class ReadChecks {
                 throw new IdentityConflictException(
                         row + " isn't in partition " + unit.partition());
             }
-            PartName part = parts.computeIfAbsent(row.part(), PartName::parse);
-            if (!part.blocks().contains(id.block())) {
+            PartName part = parts.computeIfAbsent(row.part(), ReadChecks::partName);
+            if (id.block() < part.minBlock() || id.block() > part.maxBlock()) {
                 throw new IncompleteReadException(row + " lies outside its part's block range");
             }
-            if (!unit.requiredBlocks().contains(id.block())) {
+            if (!required.contains(id.block())) {
                 throw new IdentityConflictException(row + " isn't a block of " + unit);
             }
             if (!seen.add(id)) {
                 throw new IdentityConflictException("row " + id + " came back twice in " + unit);
             }
+        }
+        // a part counts once, whether it sent a marker, rows, or both
+        IntervalSet covered = IntervalSet.empty();
+        for (PartName part : parts.values()) {
             covered = covered.union(part.blocks());
         }
-        return new ReadResult(rows, unit.requiredBlocks().minus(covered));
+        return new ReadResult(rows, required.minus(covered));
+    }
+
+    private static PartName partName(String name) {
+        try {
+            return PartName.parse(name);
+        } catch (IllegalArgumentException e) {
+            throw new IdentityConflictException("the server returned " + e.getMessage(), e);
+        }
     }
 }

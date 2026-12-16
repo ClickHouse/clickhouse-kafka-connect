@@ -42,6 +42,28 @@ class ReadChecksTest {
     }
 
     @Test
+    void malformedPartNameIsAnIdentityConflict() {
+        assertThrows(
+                IdentityConflictException.class,
+                () -> ReadChecks.check(TILE, List.of(row(3, 0, "not-a-part")), Set.of()));
+        assertThrows(
+                IdentityConflictException.class,
+                () -> ReadChecks.check(TILE, List.of(), Set.of("202610_x_y_0")));
+    }
+
+    @Test
+    void partThatSentManyRowsCountsOnce() {
+        List<ReadRow> rows = new java.util.ArrayList<>();
+        for (int offset = 0; offset < 1_000; offset++) {
+            rows.add(row(3, offset, "202610_1_10_1"));
+        }
+        ReadResult many = ReadChecks.check(TILE, rows, Set.of());
+        ReadResult one = ReadChecks.check(TILE, List.of(row(3, 0, "202610_1_10_1")), Set.of());
+        assertEquals(one.missing(), many.missing());
+        assertEquals(IntervalSet.of(12), many.missing());
+    }
+
+    @Test
     void missingBlocksAreReported() {
         ReadResult result = ReadChecks.check(TILE, List.of(), Set.of("202610_1_5_1"));
         assertFalse(result.isComplete());

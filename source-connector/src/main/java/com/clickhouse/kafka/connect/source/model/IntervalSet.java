@@ -77,12 +77,17 @@ public final class IntervalSet {
         return bounds.length == 0;
     }
 
+    /** Binary search over the ranges: O(log r). */
     public boolean contains(long value) {
-        for (int i = 0; i < bounds.length; i += 2) {
-            if (value < bounds[i]) {
-                return false;
-            }
-            if (value <= bounds[i + 1]) {
+        int lo = 0;
+        int hi = bounds.length / 2 - 1;
+        while (lo <= hi) {
+            int mid = (lo + hi) >>> 1;
+            if (value < bounds[2 * mid]) {
+                hi = mid - 1;
+            } else if (value > bounds[2 * mid + 1]) {
+                lo = mid + 1;
+            } else {
                 return true;
             }
         }

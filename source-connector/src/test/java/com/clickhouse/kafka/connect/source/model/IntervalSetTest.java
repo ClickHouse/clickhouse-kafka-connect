@@ -86,6 +86,23 @@ class IntervalSetTest {
     }
 
     @Test
+    void containsMatchesASetModel() {
+        Random random = new Random(42);
+        for (int round = 0; round < 1_000; round++) {
+            TreeSet<Long> model = randomSet(random);
+            IntervalSet set = fromModel(model);
+            for (long v = -1; v <= 510; v++) {
+                assertEquals(model.contains(v), set.contains(v), "value " + v + ", round " + round);
+            }
+        }
+        IntervalSet top = IntervalSet.range(Long.MAX_VALUE - 2, Long.MAX_VALUE - 1);
+        assertTrue(top.contains(Long.MAX_VALUE - 1));
+        assertFalse(top.contains(Long.MAX_VALUE));
+        assertFalse(top.contains(Long.MAX_VALUE - 3));
+        assertFalse(IntervalSet.empty().contains(0));
+    }
+
+    @Test
     void joinsRangesAtTheEdgesOfLong() {
         IntervalSet top = IntervalSet.range(Long.MAX_VALUE - 1, Long.MAX_VALUE);
         assertEquals(top, top.with(Long.MAX_VALUE));
