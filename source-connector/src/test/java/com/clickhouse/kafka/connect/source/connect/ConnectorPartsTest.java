@@ -198,4 +198,33 @@ class ConnectorPartsTest {
         handedOut(2);
         assertEquals(2, parts.planStatus().generation());
     }
+
+    // a sweep whose tiles all read no rows never commits; it mustn't be probed every interval
+    @Test
+    void aSweepWithNothingCommittedIsProbedLessAndLessOften() {
+        part(1);
+        Plan mine = handedOut(1).get(0);
+        int reads = offsets.reads;
+        int checks = 4 * PlanCheck.MAX_PROBE_GAP_CHECKS;
+        for (int i = 0; i < checks; i++) {
+            assertEquals(Optional.empty(), parts.reconfigurationReason());
+        }
+        int perProbe = 3; // the sweep entry, plan 0's units, the slots
+        assertTrue(offsets.reads - reads <= perProbe * 9, offsets.reads - reads + " reads");
+        Plan old =
+                Plan.of(
+                        "all",
+                        0,
+                        0,
+                        mine.closedSet(),
+                        mine.keyColumns(),
+                        List.of(PlanUnit.tile(0, KeyRange.all(), 1_000)),
+                        Map.of());
+        commitUnit(old, 0);
+        boolean found = false;
+        for (int i = 0; i < PlanCheck.MAX_PROBE_GAP_CHECKS && !found; i++) {
+            found = parts.reconfigurationReason().isPresent();
+        }
+        assertTrue(found, "a stale plan is still found within the longest gap");
+    }
 }

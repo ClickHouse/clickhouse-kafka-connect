@@ -28,18 +28,24 @@ import org.apache.kafka.connect.errors.ConnectException;
  * slot delivered into is planned again without those blocks, and an active partition no plan was
  * handed out for but whose snapshot has committed units is adopted (a slot task holds back on it,
  * see {@link ClosedSetCheck#unknownSweeps}). A sweep once seen committed as handed out can't change
- * any more (a committed plan is frozen) and isn't read again.
+ * any more (a committed plan is frozen) and isn't read again. A sweep that shows nothing committed
+ * is probed at checks 0, 1, 3, 7, … and then every {@link #MAX_PROBE_GAP_CHECKS}: its tiles may all
+ * be empty, so it may never commit, and the old generation that makes it stale commits early.
  */
 final class PlanCheck {
 
     /** The active parts are read from ClickHouse once per this many checks only. */
     static final int ACTIVE_PARTS_EVERY_CHECKS = 12;
 
+    /** The longest gap, in checks, between two probes of a sweep that shows nothing committed. */
+    static final int MAX_PROBE_GAP_CHECKS = 12;
+
     private final Map<String, List<Plan>> handedOut;
     private final PlanAdoption adoption;
     private final Function<String, List<SlotProgress>> delivered;
     private final Supplier<List<Part>> activeParts;
     private final Set<String> settled = ConcurrentHashMap.newKeySet();
+    private final Map<String, Probe> probes = new ConcurrentHashMap<>();
     private final AtomicInteger checks = new AtomicInteger();
 
     /**
@@ -79,16 +85,19 @@ final class PlanCheck {
      * @throws ConnectException if the active parts can't be read; the next check tries again
      */
     Optional<String> reconfigurationReason() {
+        int check = checks.getAndIncrement();
         for (Map.Entry<String, List<Plan>> e : handedOut.entrySet()) {
-            if (settled.contains(e.getKey())) {
+            Probe probe = probes.computeIfAbsent(e.getKey(), id -> new Probe());
+            if (settled.contains(e.getKey()) || check < probe.due) {
                 continue;
             }
             Optional<String> reason = reason(e.getKey(), e.getValue());
             if (reason.isPresent()) {
                 return reason;
             }
+            probe.backOff(check);
         }
-        if (checks.getAndIncrement() % ACTIVE_PARTS_EVERY_CHECKS == 0) {
+        if (check % ACTIVE_PARTS_EVERY_CHECKS == 0) {
             return unknownSweeps();
         }
         return Optional.empty();
@@ -158,6 +167,17 @@ final class PlanCheck {
                         + any.partition()
                         + " were delivered by their slots after they were planned into sweep "
                         + any.sweep());
+    }
+
+    // only the check's thread touches it
+    private static final class Probe {
+        int due;
+        int gap = 1;
+
+        void backOff(int check) {
+            due = check + gap;
+            gap = Math.min(2 * gap, MAX_PROBE_GAP_CHECKS);
+        }
     }
 
     private static List<String> hashes(List<Plan> plans) {
