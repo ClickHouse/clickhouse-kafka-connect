@@ -4,6 +4,7 @@ import com.clickhouse.kafka.connect.source.clickhouse.ClickHouseConnection;
 import com.clickhouse.kafka.connect.source.connect.record.RecordBuilder;
 import com.clickhouse.kafka.connect.source.model.MetadataSource;
 import com.clickhouse.kafka.connect.source.model.TableHistory;
+import com.clickhouse.kafka.connect.source.model.TableInfo;
 import com.clickhouse.kafka.connect.source.model.UnitSource;
 
 /** What a running task works with; closing it closes the connection. */
@@ -14,7 +15,7 @@ public final class TaskParts implements AutoCloseable {
     private final RecordBuilder records;
     private final MetadataSource metadata;
     private final TableHistory history;
-    private final String tableUuid;
+    private final TableInfo tableAtStart;
     private final String serverVersion;
 
     TaskParts(
@@ -23,14 +24,14 @@ public final class TaskParts implements AutoCloseable {
             RecordBuilder records,
             MetadataSource metadata,
             TableHistory history,
-            String tableUuid,
+            TableInfo tableAtStart,
             String serverVersion) {
         this.connection = connection;
         this.reads = reads;
         this.records = records;
         this.metadata = metadata;
         this.history = history;
-        this.tableUuid = tableUuid;
+        this.tableAtStart = tableAtStart;
         this.serverVersion = serverVersion;
     }
 
@@ -44,9 +45,9 @@ public final class TaskParts implements AutoCloseable {
         return serverVersion;
     }
 
-    /** The table's UUID as the task found it at start. */
-    String tableUuid() {
-        return tableUuid;
+    /** The table as the task checked it at start. */
+    TableInfo tableAtStart() {
+        return tableAtStart;
     }
 
     /** The table's parts, for the slots' new blocks. */

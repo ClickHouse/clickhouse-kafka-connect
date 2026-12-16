@@ -81,6 +81,7 @@ public final class TaskLoop {
     private final String controlTopic;
     private boolean startSent;
     private UnitPolicies policies;
+    private SlotBook book;
     private SweepCarry sweeps;
     private boolean stale;
     private final Set<WorkItem> postponed = new HashSet<>();
@@ -164,7 +165,7 @@ public final class TaskLoop {
                             + " after its transaction committed; that row"
                             + " is missing from the topic, so send the table again");
         }
-        guards.check();
+        guards.check(this::slotProgress, assignment.heldPlans());
         if (policies == null) {
             Optional<StartSet> start =
                     incremental ? startSet() : Optional.of(StartSet.of(Map.of()));
@@ -334,7 +335,7 @@ public final class TaskLoop {
         assignment.closedSets().forEach((p, blocks) -> closed.merge(p, blocks, IntervalSet::union));
         Function<String, IntervalSet> closedSets =
                 partition -> closed.getOrDefault(partition, IntervalSet.empty());
-        SlotBook book =
+        book =
                 new SlotBook(
                         (partition, slot) ->
                                 delivered.containsKey(partition)
@@ -348,7 +349,21 @@ public final class TaskLoop {
                 book,
                 clock::millis,
                 pollIntervalMs,
-                maxRows);
+                maxRows,
+                guards.fingerprintsSlots());
+    }
+
+    // as delivered so far, for the block-reuse check; nothing before the slots are loaded
+    private List<SlotProgress> slotProgress(List<Part> parts) {
+        if (book == null) {
+            return List.of();
+        }
+        List<SlotProgress> progress = new ArrayList<>();
+        parts.stream()
+                .map(Part::partitionId)
+                .distinct()
+                .forEach(p -> assignment.slots().forEach(s -> progress.add(book.progress(p, s))));
+        return progress;
     }
 
     private Optional<Work> next() {

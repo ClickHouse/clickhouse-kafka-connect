@@ -7,6 +7,8 @@ import java.util.Objects;
 /** The source table as {@code system.tables} describes it. */
 public final class TableInfo {
 
+    private static final String PLAIN_MERGE_TREE = "MergeTree";
+
     private final String engine;
     private final String engineFull;
     private final String sortingKey;
@@ -70,6 +72,15 @@ public final class TableInfo {
 
     public String uuid() {
         return uuid;
+    }
+
+    /**
+     * Whether a block number can be given out again: plain MergeTree numbers blocks in memory from
+     * the parts on disk when the table loads, so a part lost before it reached disk leaves its
+     * number free (hld-v4 §10). Replicated engines take numbers from Keeper and never reuse them.
+     */
+    public boolean reusesBlockNumbers() {
+        return PLAIN_MERGE_TREE.equals(engine);
     }
 
     @Override

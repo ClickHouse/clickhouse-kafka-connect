@@ -20,6 +20,7 @@ public final class RuntimeRules {
                 new EligibilityRule(tableChecks),
                 new TableIdentityRule(),
                 new AttachRule(),
-                new PartitionDropRule());
+                new PartitionDropRule(),
+                new BlockReuseRule());
     }
 }

@@ -1,7 +1,10 @@
 package com.clickhouse.kafka.connect.source.validation.rules.runtime;
 
 import com.clickhouse.kafka.connect.source.model.LoggedStatement;
+import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.PartEvent;
+import com.clickhouse.kafka.connect.source.model.Plan;
+import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.model.TableSnapshot;
 import java.util.List;
 import java.util.Objects;
@@ -21,6 +24,9 @@ public final class PollCycle {
     private final String attachSafeVersion;
     private final List<PartEvent> partEvents;
     private final List<LoggedStatement> statements;
+    private final List<Part> activeParts;
+    private final List<SlotProgress> slots;
+    private final List<Plan> plans;
 
     private PollCycle(Builder b) {
         this.database = Objects.requireNonNull(b.database, "database");
@@ -31,6 +37,9 @@ public final class PollCycle {
         this.attachSafeVersion = Objects.requireNonNull(b.attachSafeVersion, "attachSafeVersion");
         this.partEvents = List.copyOf(b.partEvents);
         this.statements = List.copyOf(b.statements);
+        this.activeParts = List.copyOf(b.activeParts);
+        this.slots = List.copyOf(b.slots);
+        this.plans = List.copyOf(b.plans);
     }
 
     /** A cycle of the table {@code database.tableName}. */
@@ -98,7 +107,22 @@ public final class PollCycle {
         return statements;
     }
 
-    /** Sets what a cycle reads; the logs default to nothing logged. */
+    /** The table's active parts; read only where block numbers can be reused. */
+    public List<Part> activeParts() {
+        return activeParts;
+    }
+
+    /** This task's slots' progress in the partitions of {@link #activeParts}. */
+    public List<SlotProgress> slots() {
+        return slots;
+    }
+
+    /** The plans this task holds, with the fingerprints of the parts each was made from. */
+    public List<Plan> plans() {
+        return plans;
+    }
+
+    /** Sets what a cycle reads; the logs and the blocks default to nothing. */
     public static final class Builder {
         private final String database;
         private final String tableName;
@@ -108,6 +132,9 @@ public final class PollCycle {
         private String attachSafeVersion;
         private List<PartEvent> partEvents = List.of();
         private List<LoggedStatement> statements = List.of();
+        private List<Part> activeParts = List.of();
+        private List<SlotProgress> slots = List.of();
+        private List<Plan> plans = List.of();
 
         private Builder(String database, String tableName) {
             this.database = database;
@@ -133,6 +160,13 @@ public final class PollCycle {
 
         public Builder statements(List<LoggedStatement> statements) {
             this.statements = statements;
+            return this;
+        }
+
+        public Builder blocks(List<Part> activeParts, List<SlotProgress> slots, List<Plan> plans) {
+            this.activeParts = activeParts;
+            this.slots = slots;
+            this.plans = plans;
             return this;
         }
 

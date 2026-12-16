@@ -9,10 +9,16 @@ import com.clickhouse.kafka.connect.source.clickhouse.ClickHouseServer;
 import com.clickhouse.kafka.connect.source.clickhouse.PartLogSource;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.error.ReasonCode;
+import com.clickhouse.kafka.connect.source.model.IntervalSet;
+import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.PartEvent;
+import com.clickhouse.kafka.connect.source.model.SlotProgress;
+import com.clickhouse.kafka.connect.source.model.Slots;
 import com.clickhouse.kafka.connect.source.validation.ValidatorKey;
 import com.clickhouse.kafka.connect.source.validation.Validators;
+import com.clickhouse.kafka.connect.source.validation.rule.Validator;
 import com.clickhouse.kafka.connect.source.validation.rule.Violation;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
@@ -169,5 +175,82 @@ class RuntimeRulesIT {
         sql("ALTER TABLE {db}.t2 DROP PARTITION 1");
         sql("TRUNCATE TABLE {db}.t2");
         assertEquals(Optional.empty(), check());
+    }
+
+    // slots that read every part as inserted of r, as the task records them
+    private List<SlotProgress> delivered(List<Part> parts) {
+        List<SlotProgress> slots = new ArrayList<>();
+        for (Part part : parts) {
+            slots.add(
+                    SlotProgress.empty(part.partitionId(), Slots.slotOf(part.minBlock()))
+                            .withBlock(part.minBlock(), IntervalSet.empty())
+                            .withFingerprint(part, parts));
+        }
+        return slots;
+    }
+
+    @Test
+    void aBlockNumberGivenOutAgainAfterItsPartWasLostStops() throws InterruptedException {
+        sql(
+                "CREATE TABLE {db}.r (id UInt64) ENGINE = MergeTree ORDER BY id SETTINGS"
+                        + " enable_block_number_column = 1, enable_block_offset_column = 1,"
+                        + " old_parts_lifetime = 1, cleanup_delay_period = 1,"
+                        + " cleanup_delay_period_random_add = 0,"
+                        + " cleanup_thread_preferred_points_per_iteration = 0");
+        for (int id = 1; id <= 3; id++) {
+            sql("INSERT INTO {db}.r VALUES (" + id + ")");
+        }
+        SourceConfig config = new SourceConfig(ClickHouseServer.props(database, "r"));
+        ClickHouseMetadata r = new ClickHouseMetadata(connection, config);
+        List<SlotProgress> slots = delivered(r.activeParts());
+        String uuid = r.eligibility().table().orElseThrow().uuid();
+        Validator<PollCycle> rules = Validators.builtIn().get(ValidatorKey.RUNTIME);
+        PollCycle.Builder before =
+                PollCycle.builder(database, "r")
+                        .table(r.eligibility(), uuid)
+                        .server(connection.serverVersion(), "26.8");
+        assertEquals(
+                Optional.empty(),
+                rules.firstViolation(before.blocks(r.activeParts(), slots, List.of()).build()));
+        // lose the highest part: drop it, let the cleanup remove it, reload the table, and the
+        // next insert gets its number (plain MergeTree numbers blocks from the parts on disk)
+        sql("ALTER TABLE {db}.r DROP PART 'all_3_3_0'");
+        awaitNoOutdatedParts("r");
+        sql("DETACH TABLE {db}.r");
+        sql("ATTACH TABLE {db}.r");
+        sql("INSERT INTO {db}.r VALUES (30)");
+        List<Part> now = r.activeParts();
+        assertTrue(now.stream().anyMatch(p -> p.name().equals("all_3_3_0")), now.toString());
+        Violation violation =
+                rules.firstViolation(
+                                PollCycle.builder(database, "r")
+                                        .table(r.eligibility(), uuid)
+                                        .server(connection.serverVersion(), "26.8")
+                                        .statements(history.statements(600))
+                                        .blocks(now, slots, List.of())
+                                        .build())
+                        .orElseThrow();
+        assertEquals("runtime.block-reuse", violation.ruleId(), violation.toString());
+        assertEquals(ReasonCode.REUSE, violation.reason());
+        assertTrue(violation.message().contains("block 3"), violation.message());
+    }
+
+    private void awaitNoOutdatedParts(String table) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + 60_000;
+        while (System.currentTimeMillis() < deadline) {
+            long parts =
+                    connection
+                            .query(
+                                    "SELECT count() AS n FROM system.parts WHERE database ="
+                                            + " {db:String} AND table = {t:String} AND NOT active",
+                                    java.util.Map.of("db", database, "t", table))
+                            .get(0)
+                            .getLong("n");
+            if (parts == 0) {
+                return;
+            }
+            Thread.sleep(500);
+        }
+        throw new AssertionError("outdated parts of " + table + " were never removed");
     }
 }

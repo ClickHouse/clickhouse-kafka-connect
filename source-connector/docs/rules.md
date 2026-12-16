@@ -92,6 +92,7 @@ Checked by each task at the start of a poll, at most once every `max(poll.interv
 | `runtime.table-identity` | the table's UUID is the one it had when the task started | EACH_POLL | STOP | `SETTINGS` (`IneligibleTableException`) |
 | `runtime.attach` | below `fail.on.attach.below.version`, no part was attached into the table since the last check (`system.query_log`, `system.part_log` on every replica) | EACH_POLL | STOP | `ATTACH` (`AttachedPartException`) |
 | `runtime.partition-drop` | no `TRUNCATE`, `DROP`, `DETACH`, `REPLACE` or `MOVE PARTITION` took partitions out of the table since the last check (`system.query_log`) | EACH_POLL | STOP | `PARTITION_DROP` (`DroppedPartitionException`) |
+| `runtime.block-reuse` | on plain MergeTree, every part as inserted at a block this task delivered is the part it read (`hash_of_all_files`, kept in the slot's `fp` and the plan's `fp`) | EACH_POLL | STOP | `REUSE` (`ReusedBlockNumberException`) |
 
 ## Query shapers
 

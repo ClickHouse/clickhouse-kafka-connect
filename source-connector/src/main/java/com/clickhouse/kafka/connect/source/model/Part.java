@@ -64,6 +64,11 @@ public final class Part {
         return level == 0 && minBlock == maxBlock;
     }
 
+    /** Fresh and never mutated: the part exactly as its insert wrote it. */
+    public boolean isAsInserted() {
+        return isFresh() && !PartName.parse(name).isMutated();
+    }
+
     @Override
     public boolean equals(Object o) {
         return o instanceof Part

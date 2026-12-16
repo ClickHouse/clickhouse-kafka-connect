@@ -2,7 +2,11 @@ package com.clickhouse.kafka.connect.source.connect;
 
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.model.MetadataSource;
+import com.clickhouse.kafka.connect.source.model.Part;
+import com.clickhouse.kafka.connect.source.model.Plan;
+import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.model.TableHistory;
+import com.clickhouse.kafka.connect.source.model.TableInfo;
 import com.clickhouse.kafka.connect.source.validation.Enforcer;
 import com.clickhouse.kafka.connect.source.validation.ValidatorKey;
 import com.clickhouse.kafka.connect.source.validation.Validators;
@@ -11,6 +15,7 @@ import com.clickhouse.kafka.connect.source.validation.rules.runtime.PollCycle;
 import dev.failsafe.FailsafeExecutor;
 import java.time.Clock;
 import java.util.List;
+import java.util.function.Function;
 
 /**
  * Runs the running checks ({@code EACH_POLL}) from the poll loop, at most once per interval: reads
@@ -40,7 +45,7 @@ final class RuntimeGuards {
     private final Validator<PollCycle> rules;
     private final MetadataSource metadata;
     private final TableHistory history;
-    private final String uuidAtStart;
+    private final TableInfo tableAtStart;
     private final String serverVersion;
     private final FailsafeExecutor<PollCycle> retries;
     private final Clock clock;
@@ -52,7 +57,7 @@ final class RuntimeGuards {
             Validator<PollCycle> rules,
             MetadataSource metadata,
             TableHistory history,
-            String uuidAtStart,
+            TableInfo tableAtStart,
             String serverVersion,
             FailsafeExecutor<PollCycle> retries,
             Clock clock) {
@@ -60,7 +65,7 @@ final class RuntimeGuards {
         this.rules = rules;
         this.metadata = metadata;
         this.history = history;
-        this.uuidAtStart = uuidAtStart;
+        this.tableAtStart = tableAtStart;
         this.serverVersion = serverVersion;
         this.retries = retries;
         this.clock = clock;
@@ -68,7 +73,7 @@ final class RuntimeGuards {
     }
 
     /**
-     * @param uuidAtStart the table's UUID when the task checked it at start
+     * @param tableAtStart the table as the task checked it at start
      * @param serverVersion {@code version()} of the server
      * @param retries retries temporary failures of the reads, as for unit reads
      */
@@ -77,7 +82,7 @@ final class RuntimeGuards {
             Validators validators,
             MetadataSource metadata,
             TableHistory history,
-            String uuidAtStart,
+            TableInfo tableAtStart,
             String serverVersion,
             FailsafeExecutor<PollCycle> retries,
             Clock clock) {
@@ -86,19 +91,26 @@ final class RuntimeGuards {
                 validators.get(ValidatorKey.RUNTIME),
                 metadata,
                 history,
-                uuidAtStart,
+                tableAtStart,
                 serverVersion,
                 retries,
                 clock);
     }
 
+    /** Whether slots keep part fingerprints, for the block-reuse check. */
+    boolean fingerprintsSlots() {
+        return tableAtStart.reusesBlockNumbers();
+    }
+
     /**
      * Runs a cycle when the last one is at least an interval old.
      *
+     * @param slotsIn this task's slots' progress in the partitions of the given parts
+     * @param plans the plans this task holds
      * @throws com.clickhouse.kafka.connect.source.error.SourceConnectorException for the first
      *     problem found
      */
-    void check() {
+    void check(Function<List<Part>, List<SlotProgress>> slotsIn, List<Plan> plans) {
         long now = clock.millis();
         if (lastCycle != Long.MIN_VALUE && now - lastCycle < intervalMs) {
             return;
@@ -108,21 +120,27 @@ final class RuntimeGuards {
                         ? FIRST_LOOKBACK_S
                         : (now - lastCycle) / MS_PER_S + OVERLAP_S;
         lastCycle = now;
-        PollCycle cycle = retries.get(() -> read(lookbackSeconds));
+        PollCycle cycle = retries.get(() -> read(lookbackSeconds, slotsIn, plans));
         Enforcer.running().enforce(rules.validate(cycle));
     }
 
-    // the part log is read only where ATTACH is checked: below the safe version
-    private PollCycle read(long lookbackSeconds) {
+    // the part log is read only where ATTACH is checked (below the safe version), the parts only
+    // where block numbers can be reused
+    private PollCycle read(
+            long lookbackSeconds,
+            Function<List<Part>, List<SlotProgress>> slotsIn,
+            List<Plan> plans) {
         String safeVersion = config.failOnAttachBelowVersion();
+        List<Part> parts = tableAtStart.reusesBlockNumbers() ? metadata.activeParts() : List.of();
         return PollCycle.builder(config.database(), config.table())
-                .table(metadata.eligibility(), uuidAtStart)
+                .table(metadata.eligibility(), tableAtStart.uuid())
                 .server(serverVersion, safeVersion)
                 .statements(history.statements(lookbackSeconds))
                 .partEvents(
                         PollCycle.attachChecked(serverVersion, safeVersion)
                                 ? history.partEvents(lookbackSeconds)
                                 : List.of())
+                .blocks(parts, parts.isEmpty() ? List.of() : slotsIn.apply(parts), plans)
                 .build();
     }
 }

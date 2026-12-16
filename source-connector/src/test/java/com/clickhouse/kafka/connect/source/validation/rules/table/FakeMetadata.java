@@ -62,6 +62,11 @@ public final class FakeMetadata implements MetadataSource {
                 NAME, table, databaseEngine, settings, List.of(), Set.of(), Set.of());
     }
 
+    /** The table as it is now, without counting a read. */
+    public TableInfo info() {
+        return table;
+    }
+
     /** The table is gone. */
     public void drop() {
         table = null;

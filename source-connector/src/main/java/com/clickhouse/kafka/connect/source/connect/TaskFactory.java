@@ -64,7 +64,7 @@ public final class TaskFactory {
                         ConnectorFactory.validators(),
                         parts.metadata(),
                         parts.history(),
-                        parts.tableUuid(),
+                        parts.tableAtStart(),
                         parts.serverVersion(),
                         ReadRetries.executor(
                                 config.transientRetryTimeoutMs(), SourceConnectorException.class),
@@ -117,7 +117,7 @@ public final class TaskFactory {
                     records,
                     metadata,
                     PartLogSource.open(connection, config),
-                    info.uuid(),
+                    info,
                     connection.serverVersion());
         } catch (RuntimeException e) {
             connection.close();

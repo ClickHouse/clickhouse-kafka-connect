@@ -18,6 +18,7 @@ import com.clickhouse.kafka.connect.source.error.DroppedRecordException;
 import com.clickhouse.kafka.connect.source.error.IdentityConflictException;
 import com.clickhouse.kafka.connect.source.error.IncompleteReadException;
 import com.clickhouse.kafka.connect.source.error.IneligibleTableException;
+import com.clickhouse.kafka.connect.source.error.ReusedBlockNumberException;
 import com.clickhouse.kafka.connect.source.model.Column;
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.KeyRange;
@@ -182,7 +183,7 @@ class TaskLoopTest {
                         Validators.builtIn(),
                         metadata,
                         history,
-                        FakeMetadata.UUID,
+                        metadata.info(),
                         serverVersion,
                         Failsafe.none(),
                         clock),
@@ -717,9 +718,31 @@ class TaskLoopTest {
         assertEquals(
                 OffsetCodec.encode(
                         SlotProgress.empty("all", Slots.slotOf(40))
-                                .withBlock(40, IntervalSet.empty())),
+                                .withBlock(40, IntervalSet.empty())
+                                .withFingerprint(part(40, 40, 0), metadata.parts)),
                 batch.get(1).sourceOffset());
         assertEquals(List.of(batch.get(1)), committedLast);
+    }
+
+    @Test
+    void aBlockNumberGivenOutAgainAfterItsPartWasLostStopsTheTask() throws InterruptedException {
+        metadata.parts.add(part(40, 40, 0));
+        TaskLoop loop = loop(slotsOnly(), u -> rows(u, 2));
+        assertNotNull(loop.poll());
+        // the part is lost and the next insert gets block 40 again, with other rows
+        metadata.parts.set(0, new Part("all_40_40_0", "all", 40, 40, 0, 2, "other"));
+        now += RuntimeGuards.MIN_INTERVAL_MS;
+        ReusedBlockNumberException stop =
+                assertThrows(ReusedBlockNumberException.class, loop::poll);
+        assertTrue(stop.getMessage().contains("block 40"), stop.getMessage());
+    }
+
+    @Test
+    void slotsOfAReplicatedTableKeepNoFingerprints() throws InterruptedException {
+        metadata.recreate("ReplicatedMergeTree", FakeMetadata.UUID);
+        metadata.parts.add(part(40, 40, 0));
+        List<SourceRecord> batch = loop(slotsOnly(), u -> rows(u, 2)).poll();
+        assertEquals("{}", batch.get(1).sourceOffset().get("fp"));
     }
 
     @Test
@@ -859,7 +882,7 @@ class TaskLoopTest {
                                         0, KeyRange.between(List.of(), false, List.of("5")), 1),
                                 PlanUnit.tile(
                                         1, KeyRange.between(List.of("5"), false, List.of()), 1)),
-                        Map.of());
+                        Map.of("all_1_1_0", "h"));
         // the connector reads no progress and plans again
         TaskAssignment replanned = TaskConfigs.decode(connector.taskConfigs(props, 1).get(0));
         // before fencing, the old generation commits a unit of its plan

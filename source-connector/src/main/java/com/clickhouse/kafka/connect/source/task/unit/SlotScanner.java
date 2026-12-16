@@ -1,6 +1,7 @@
 package com.clickhouse.kafka.connect.source.task.unit;
 
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
+import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.model.Slots;
@@ -16,6 +17,7 @@ final class SlotScanner {
 
     private final SlotSources sources;
     private List<SlotWork> work = List.of();
+    private List<Part> parts = List.of();
     private long scannedAt = Long.MIN_VALUE;
 
     SlotScanner(SlotSources sources) {
@@ -26,10 +28,11 @@ final class SlotScanner {
     Optional<SlotWork> next(boolean fresh) {
         long now = sources.clock.getAsLong();
         if (scannedAt == Long.MIN_VALUE || now - scannedAt >= sources.scanIntervalMs) {
+            parts = sources.activeParts.get();
             work =
                     SlotDiscovery.find(
                             sources.slots,
-                            sources.activeParts.get(),
+                            parts,
                             sources.closedSets,
                             (p, s) -> sources.book.progress(p, s));
             scannedAt = now;
@@ -56,7 +59,10 @@ final class SlotScanner {
         scannedAt = Long.MIN_VALUE;
     }
 
-    /** The unit's blocks added to its slot's progress; refuses a closed-set block (I-03). */
+    /**
+     * The unit's blocks added to its slot's progress, with the fingerprint of a part as inserted it
+     * read; refuses a closed-set block (I-03).
+     */
     SlotProgress delivered(SlotWork w) {
         SlotProgress progress = sources.book.progress(w.partition(), w.slot());
         IntervalSet closed = sources.closedSets.apply(w.partition());
@@ -65,7 +71,12 @@ final class SlotScanner {
                 progress = progress.withBlock(block, closed);
             }
         }
-        return progress;
+        if (!sources.fingerprints) {
+            return progress;
+        }
+        return w.partSource().isAsInserted()
+                ? progress.withFingerprint(w.partSource(), parts)
+                : progress.withFingerprints(parts);
     }
 
     long maxRows() {

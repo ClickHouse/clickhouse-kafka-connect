@@ -17,11 +17,14 @@ public final class SlotSources {
     final LongSupplier clock;
     final long scanIntervalMs;
     final long maxRows;
+    final boolean fingerprints;
 
     /**
      * @param closedSets the blocks every plan of a partition holds: the tiles own them
      * @param scanIntervalMs how often {@code system.parts} is read at most
      * @param maxRows W
+     * @param fingerprints whether slots keep the fingerprints of the parts they read: only where a
+     *     block number can be reused (plain MergeTree)
      */
     public SlotSources(
             List<Integer> slots,
@@ -30,8 +33,10 @@ public final class SlotSources {
             SlotBook book,
             LongSupplier clock,
             long scanIntervalMs,
-            long maxRows) {
+            long maxRows,
+            boolean fingerprints) {
         this.maxRows = maxRows;
+        this.fingerprints = fingerprints;
         this.slots = List.copyOf(slots);
         this.activeParts = activeParts;
         this.closedSets = closedSets;

@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.clickhouse.kafka.connect.source.error.IdentityConflictException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import org.junit.jupiter.api.Test;
@@ -87,5 +89,67 @@ class SlotProgressTest {
         assertEquals(
                 SlotProgress.empty("202611", 5).withBlock(5, IntervalSet.empty()),
                 SlotProgress.empty("202611", 5).withBlock(5, IntervalSet.empty()));
+    }
+
+    private static Part fresh(long block, String hash) {
+        return new Part("202611_" + block + "_" + block + "_0", "202611", block, block, 0, 1, hash);
+    }
+
+    private static Part part(String name, long min, long max, long level) {
+        return new Part(name, "202611", min, max, level, 10, "m");
+    }
+
+    @Test
+    void aFreshPartsFingerprintIsKeptWhileItIsActive() {
+        Part read = fresh(5, "h5");
+        SlotProgress slot5 =
+                SlotProgress.empty("202611", 5)
+                        .withBlock(5, IntervalSet.empty())
+                        .withFingerprint(read, List.of(read));
+        assertEquals(Map.of("202611_5_5_0", "h5"), slot5.fingerprints());
+        assertEquals(slot5.fingerprints(), slot5.withFingerprints(List.of(read)).fingerprints());
+    }
+
+    @Test
+    void aFingerprintGoesOnceAMergeOrAMutationHoldsItsBlock() {
+        Part read = fresh(5, "h5");
+        SlotProgress slot5 =
+                SlotProgress.empty("202611", 5)
+                        .withBlock(5, IntervalSet.empty())
+                        .withFingerprint(read, List.of(read));
+        assertEquals(
+                Map.of(),
+                slot5.withFingerprints(List.of(part("202611_1_9_1", 1, 9, 1))).fingerprints());
+        assertEquals(
+                Map.of(),
+                slot5.withFingerprints(List.of(part("202611_5_5_0_7", 5, 5, 0))).fingerprints());
+    }
+
+    @Test
+    void aFingerprintStaysWhileNoActivePartHoldsItsBlock() {
+        // a detached or reloading table shows no parts for a moment
+        Part read = fresh(5, "h5");
+        SlotProgress slot5 =
+                SlotProgress.empty("202611", 5)
+                        .withBlock(5, IntervalSet.empty())
+                        .withFingerprint(read, List.of(read));
+        assertEquals(slot5.fingerprints(), slot5.withFingerprints(List.of()).fingerprints());
+    }
+
+    @Test
+    void fingerprintsAreCappedToTheNewestBlocks() {
+        SlotProgress slot5 = SlotProgress.empty("202611", 5);
+        List<Part> active = new ArrayList<>();
+        for (long q = 0; q <= SlotProgress.MAX_FINGERPRINTS; q++) {
+            Part read = fresh(Slots.blockAt(5, q), "h" + q);
+            active.add(read);
+            slot5 =
+                    slot5.withBlock(read.minBlock(), IntervalSet.empty())
+                            .withFingerprint(read, active);
+        }
+        assertEquals(SlotProgress.MAX_FINGERPRINTS, slot5.fingerprints().size());
+        assertFalse(slot5.fingerprints().containsKey("202611_5_5_0"), "the lowest block went");
+        assertTrue(slot5.fingerprintsAreCapped());
+        assertEquals(Slots.blockAt(5, 1), slot5.lowestFingerprintedBlock().getAsLong());
     }
 }
