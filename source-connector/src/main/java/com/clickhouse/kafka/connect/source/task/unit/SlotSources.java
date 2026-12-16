@@ -16,10 +16,12 @@ public final class SlotSources {
     final SlotBook book;
     final LongSupplier clock;
     final long scanIntervalMs;
+    final long maxRows;
 
     /**
      * @param closedSets the blocks every plan of a partition holds: the tiles own them
      * @param scanIntervalMs how often {@code system.parts} is read at most
+     * @param maxRows W
      */
     public SlotSources(
             List<Integer> slots,
@@ -27,7 +29,9 @@ public final class SlotSources {
             Function<String, IntervalSet> closedSets,
             SlotBook book,
             LongSupplier clock,
-            long scanIntervalMs) {
+            long scanIntervalMs,
+            long maxRows) {
+        this.maxRows = maxRows;
         this.slots = List.copyOf(slots);
         this.activeParts = activeParts;
         this.closedSets = closedSets;

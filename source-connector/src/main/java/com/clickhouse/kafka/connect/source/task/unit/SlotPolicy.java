@@ -5,12 +5,16 @@ import com.clickhouse.kafka.connect.source.model.ReadUnit;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * New blocks of the task's slots, of one kind: fresh parts read by name, or blocks a merge took
  * first, read from the part holding them. Both share one scan of {@code system.parts}.
  */
 final class SlotPolicy implements UnitPolicy {
+
+    private static final Logger LOG = LoggerFactory.getLogger(SlotPolicy.class);
 
     private final UnitKind kind;
     private final SlotScanner scanner;
@@ -41,6 +45,15 @@ final class SlotPolicy implements UnitPolicy {
     @Override
     public ReadUnit readUnit(WorkItem item) {
         SlotWork w = work(item);
+        if (w.fresh() && w.partRows() > scanner.maxRows()) {
+            // not cut into key slices yet: one transaction above W, held in memory until commit
+            LOG.warn(
+                    "block {} of part {} has {} rows, read in one transaction above"
+                            + " max.rows.per.transaction",
+                    w.blocks(),
+                    w.part(),
+                    w.partRows());
+        }
         return w.fresh()
                 ? ReadUnit.freshPart(w.partition(), w.part(), w.blocks().ranges().get(0)[0])
                 : ReadUnit.mergedAway(w.partition(), w.part(), w.blocks());

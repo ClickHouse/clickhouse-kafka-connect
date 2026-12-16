@@ -59,6 +59,10 @@ final class SlotScanner {
         return progress;
     }
 
+    long maxRows() {
+        return sources.maxRows;
+    }
+
     void promote(SlotProgress progress) {
         sources.book.promote(progress);
     }

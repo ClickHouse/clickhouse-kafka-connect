@@ -67,6 +67,7 @@ public final class TaskLoop {
     private final Sleeper sleeper;
     private final long pollIntervalMs;
     private final long coverageTimeoutMs;
+    private final long maxRows;
 
     private UnitPolicies policies;
     private boolean stale;
@@ -96,6 +97,7 @@ public final class TaskLoop {
         this.sleeper = sleeper;
         this.pollIntervalMs = config.pollIntervalMs();
         this.coverageTimeoutMs = config.coverageTimeoutMs();
+        this.maxRows = config.maxRowsPerTransaction();
     }
 
     /**
@@ -167,7 +169,8 @@ public final class TaskLoop {
                 new SlotBook(
                         (partition, slot) -> OffsetStore.slot(offsets, table, partition, slot)),
                 clock::millis,
-                pollIntervalMs);
+                pollIntervalMs,
+                maxRows);
     }
 
     private Optional<Work> next() {
