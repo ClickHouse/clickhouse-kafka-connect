@@ -224,4 +224,21 @@ class ConfigRulesTest {
         props.put("transaction.boundary", " Connector ");
         assertEquals(Map.of(), errors(props, WORKER_3_9));
     }
+
+    // the control record (a STRING value, no key) goes through the transforms too
+    @Test
+    void incrementalModeRefusesEveryTransform() {
+        Map<String, String> props = valid();
+        props.put("mode", "incremental");
+        props.put("transforms", "a");
+        props.put("transforms.a.type", PKG + "InsertField$Value");
+        List<String> errors = errors(props, WORKER_3_9).get("transforms");
+        assertEquals(1, errors == null ? 0 : errors.size(), String.valueOf(errors));
+        assertTrue(errors.get(0).contains("snapshot_then_incremental"), errors.get(0));
+        props.put("mode", "snapshot_then_incremental");
+        assertEquals(Map.of(), errors(props, WORKER_3_9));
+        props.put("mode", "incremental");
+        props.remove("transforms");
+        assertEquals(Map.of(), errors(props, WORKER_3_9));
+    }
 }

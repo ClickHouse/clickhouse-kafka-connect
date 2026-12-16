@@ -1,5 +1,7 @@
 package com.clickhouse.kafka.connect.source.validation.rules.config;
 
+import com.clickhouse.kafka.connect.source.config.Mode;
+import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.config.SupportedConverter;
 import com.clickhouse.kafka.connect.source.error.ReasonCode;
 import com.clickhouse.kafka.connect.source.validation.rule.Checkpoint;
@@ -71,6 +73,31 @@ public final class ConfigRules {
                             s ->
                                     "on Kafka Connect below 4.0, set errors.retry.timeout=-1 (KAFKA-18073)");
 
+    // The control record (a STRING value, no key, no timestamp) passes through the transforms like
+    // any record: a field transform fails on it and a router sends it elsewhere, so the start set
+    // is never committed and the connector never starts.
+    static final Rule<ConnectorSettings> NO_TRANSFORMS_IN_INCREMENTAL =
+            Rule.<ConnectorSettings>id("config.incremental-without-transforms")
+                    .at(Checkpoint.ON_VALIDATE)
+                    .refuse(ReasonCode.SETTINGS)
+                    .describe("in `incremental` mode, no transform is configured")
+                    .when(
+                            s ->
+                                    Mode.INCREMENTAL
+                                                    .configValue()
+                                                    .equals(
+                                                            s.normalized(
+                                                                    SourceConfig.MODE,
+                                                                    Mode.SNAPSHOT_THEN_INCREMENTAL
+                                                                            .configValue()))
+                                            && !s.transforms().isEmpty())
+                    .message(
+                            s ->
+                                    "mode=incremental can't run transforms: its control record"
+                                            + " passes through them and they fail on it or route"
+                                            + " it away; remove the transforms, or use"
+                                            + " mode=snapshot_then_incremental");
+
     static final ConverterSettingRule VALUE_CONVERTER =
             new ConverterSettingRule(
                     "config.value-converter",
@@ -135,6 +162,8 @@ public final class ConfigRules {
                     TRANSFORM_ALLOWED.id(),
                     TRANSFORMS,
                     NO_IDENTITY_HEADERS.id(),
+                    TRANSFORMS,
+                    NO_TRANSFORMS_IN_INCREMENTAL.id(),
                     TRANSFORMS);
 
     private ConfigRules() {}
@@ -145,6 +174,7 @@ public final class ConfigRules {
                 CONNECTOR_BOUNDARY,
                 NO_TOLERANCE_ALL,
                 UNLIMITED_RETRY,
+                NO_TRANSFORMS_IN_INCREMENTAL,
                 VALUE_CONVERTER,
                 KEY_CONVERTER);
     }
