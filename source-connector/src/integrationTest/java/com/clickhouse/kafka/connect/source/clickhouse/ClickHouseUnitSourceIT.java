@@ -110,6 +110,27 @@ class ClickHouseUnitSourceIT {
     }
 
     @Test
+    void mergedAwayBlocksAreReadFromTheirHoldingPartOnly() throws InterruptedException {
+        sql(
+                "CREATE TABLE {db}.h (id UInt64, s String) ENGINE = MergeTree ORDER BY id"
+                        + BLOCK_SETTINGS);
+        sql("INSERT INTO {db}.h SELECT number, 'a' FROM numbers(0, 10)");
+        sql("INSERT INTO {db}.h SELECT number, 'b' FROM numbers(10, 10)");
+        sql("INSERT INTO {db}.h SELECT number, 'c' FROM numbers(20, 10)");
+        sql("OPTIMIZE TABLE {db}.h FINAL");
+        settle();
+        List<Part> active = parts("h");
+        assertEquals(1, active.size(), active.toString());
+        Part holding = active.get(0);
+        assertTrue(holding.level() > 0, holding.toString());
+        ReadResult result =
+                source("h").read(ReadUnit.mergedAway("all", holding.name(), IntervalSet.of(2)));
+        assertTrue(result.isComplete(), result.toString());
+        assertEquals(List.of(10L, 11L, 12L, 13L, 14L, 15L, 16L, 17L, 18L, 19L), ids(result));
+        assertTrue(result.rows().stream().allMatch(r -> r.id().block() == 2));
+    }
+
+    @Test
     void partsYoungerThanTheMarginAreNotCounted() throws InterruptedException {
         sql("CREATE TABLE {db}.y (id UInt64) ENGINE = MergeTree ORDER BY id" + BLOCK_SETTINGS);
         sql("SYSTEM STOP MERGES {db}.y");

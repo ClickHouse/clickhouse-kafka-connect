@@ -5,19 +5,29 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-class ReadUnitKindsTest {
+public class ReadUnitKindsTest {
 
     @Test
     void everyReadUnitKindHasADescription() {
         for (ReadUnit.Kind kind : ReadUnit.Kind.values()) {
-            ReadUnit unit =
-                    kind == ReadUnit.Kind.TILE
-                            ? ReadUnit.tile(
-                                    "all", IntervalSet.of(1), List.of(), KeyRange.all(), null)
-                            : ReadUnit.freshPart("all", "all_1_1_0", 1);
+            ReadUnit unit = unitOf(kind, "all");
             assertEquals(
                     kind, unit.kind(), "a new kind needs a case here and in every switch on it");
             unit.toString();
+        }
+    }
+
+    /** One unit of each kind; a new kind needs a case here. */
+    public static ReadUnit unitOf(ReadUnit.Kind kind, String partition) {
+        switch (kind) {
+            case TILE:
+                return ReadUnit.tile(partition, IntervalSet.of(1), List.of(), KeyRange.all(), null);
+            case FRESH_PART:
+                return ReadUnit.freshPart(partition, partition + "_1_1_0", 1);
+            case HOLDING_PART:
+                return ReadUnit.mergedAway(partition, partition + "_1_3_1", IntervalSet.of(2));
+            default:
+                throw new IllegalStateException("no example of " + kind);
         }
     }
 }

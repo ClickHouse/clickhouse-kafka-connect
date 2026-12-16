@@ -18,7 +18,9 @@ public final class ReadUnit {
 
     public enum Kind {
         TILE,
-        FRESH_PART
+        FRESH_PART,
+        /** Blocks a merge took before their slot read them, read from the part holding them. */
+        HOLDING_PART
     }
 
     private final Kind kind;
@@ -77,6 +79,21 @@ public final class ReadUnit {
                 part);
     }
 
+    /**
+     * @param blocks undelivered blocks of one slot, all inside {@code holdingPart}'s block range
+     */
+    public static ReadUnit mergedAway(String partition, String holdingPart, IntervalSet blocks) {
+        PartName name = PartName.parse(holdingPart);
+        if (!name.partition().equals(partition)
+                || blocks.isEmpty()
+                || !blocks.minus(name.blocks()).isEmpty()) {
+            throw new IllegalArgumentException(
+                    holdingPart + " doesn't hold blocks " + blocks + " of " + partition);
+        }
+        return new ReadUnit(
+                Kind.HOLDING_PART, partition, blocks, List.of(), KeyRange.all(), null, holdingPart);
+    }
+
     public Kind kind() {
         return kind;
     }
@@ -112,6 +129,8 @@ public final class ReadUnit {
                 return "tile " + range + " of " + partition + " over " + requiredBlocks;
             case FRESH_PART:
                 return "fresh part " + part;
+            case HOLDING_PART:
+                return "blocks " + requiredBlocks + " of " + part;
             default:
                 throw new IllegalStateException("unit kind " + kind + " has no description");
         }

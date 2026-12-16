@@ -64,6 +64,15 @@ final class UnitQuery {
                         .append(ReadSql.UNION_ALL)
                         .append(select.markers(ReadSql.MARKER_OF_PART));
                 break;
+            case HOLDING_PART:
+                params.put(ReadSql.PART_NAME, unit.part().orElseThrow());
+                // ClickHouse moves the block filter to PREWHERE itself
+                sql.append(ReadSql.IN_PART)
+                        .append(ReadSql.AND)
+                        .append(KeyPredicate.blocks(unit.requiredBlocks()))
+                        .append(ReadSql.UNION_ALL)
+                        .append(select.markers(ReadSql.MARKER_OF_PART));
+                break;
             case TILE:
                 sql.append(keyPredicate.sql(unit))
                         .append(ReadSql.UNION_ALL)

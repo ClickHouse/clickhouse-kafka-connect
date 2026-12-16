@@ -13,6 +13,7 @@ import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.KeyRange;
 import com.clickhouse.kafka.connect.source.model.ReadShape;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
+import com.clickhouse.kafka.connect.source.model.ReadUnitKindsTest;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -163,10 +164,7 @@ class UnitQueryTest {
     @Test
     void everyUnitKindHasAQuery() {
         for (ReadUnit.Kind kind : ReadUnit.Kind.values()) {
-            ReadUnit unit =
-                    kind == ReadUnit.Kind.TILE
-                            ? tile(KeyRange.all())
-                            : ReadUnit.freshPart("202610", "202610_1_1_0", 1);
+            ReadUnit unit = ReadUnitKindsTest.unitOf(kind, "202610");
             assertEquals(kind, unit.kind(), "a new kind needs a case here and in UnitQuery");
             assertTrue(QUERY.statement(unit).sql().contains(" UNION ALL "));
         }

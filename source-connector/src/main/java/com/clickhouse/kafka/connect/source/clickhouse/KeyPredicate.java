@@ -32,7 +32,7 @@ final class KeyPredicate {
         return sql.toString();
     }
 
-    private static String blocks(IntervalSet blocks) {
+    static String blocks(IntervalSet blocks) {
         List<String> ranges = new ArrayList<>();
         for (long[] range : blocks.ranges()) {
             ranges.add(

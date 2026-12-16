@@ -57,6 +57,14 @@ class UnitQuerySqlGoldenTest {
                                         "isNull(tenant)")));
         out.append("-- fresh part\n")
                 .append(sql(orders, ReadUnit.freshPart("202611", "202611_42_42_0", 42)));
+        out.append("-- merged-away blocks, from their holding part\n")
+                .append(
+                        sql(
+                                orders,
+                                ReadUnit.mergedAway(
+                                        "202611",
+                                        "202611_40_45_1",
+                                        IntervalSet.parse("41,43-44"))));
         UnitQuery shaped =
                 UnitQuery.of(
                         "d",
