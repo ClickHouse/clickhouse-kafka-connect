@@ -72,6 +72,12 @@ class RulesPageTest {
                 List.of(ValidatorKey.COLUMN));
         section(
                 out,
+                "Planning",
+                "Checked when the connector freezes each plan in the task configs: every problem is"
+                        + " listed and the connector doesn't start its tasks.",
+                List.of(ValidatorKey.PLAN));
+        section(
+                out,
                 "Plan input",
                 "Checked before each read, on the values the stored plan brings from the offsets"
                         + " topic: only the table's own sort key, plain literals and fixed forms"

@@ -40,6 +40,16 @@ Checked at start for each column; a column reports its first problem.
 | `column.mappable-type` | a sent column's type can be sent exactly | ON_START | REFUSE | `SETTINGS` (`IneligibleTableException`) |
 | `column.stable-sort-key-default` | a sort-key column with a non-deterministic default is stored in every part | ON_START | REFUSE | `SETTINGS` (`IneligibleTableException`) |
 
+## Planning
+
+Checked when the connector freezes each plan in the task configs: every problem is listed and the connector doesn't start its tasks.
+
+| Id | Checks | When | Does | Reason |
+|---|---|---|---|---|
+| `planning.closed-set-cap` | a partition's closed set has at most 1,000 block ranges | ON_TASK_CONFIGS | REFUSE | `SETTINGS` (`IneligibleTableException`) |
+| `planning.unit-row-limit` | every unit is planned to at most W rows | ON_TASK_CONFIGS | WARN | `WARNING` |
+| `planning.entry-size` | a plan's offset entry fits the 256 KiB offset value cap | ON_TASK_CONFIGS | REFUSE | `SETTINGS` (`IneligibleTableException`) |
+
 ## Plan input
 
 Checked before each read, on the values the stored plan brings from the offsets topic: only the table's own sort key, plain literals and fixed forms reach the SQL.

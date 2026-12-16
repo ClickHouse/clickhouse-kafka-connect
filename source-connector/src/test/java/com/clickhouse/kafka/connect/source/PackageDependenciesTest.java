@@ -54,6 +54,7 @@ class PackageDependenciesTest {
                     Map.entry("validation", Set.of("model", "error")),
                     Map.entry("validation.rule", Set.of("error")),
                     Map.entry("validation.rules.read", Set.of("validation.rule", "model", "error")),
+                    Map.entry("validation.rules.plan", Set.of("validation.rule", "model", "error")),
                     Map.entry(
                             "validation.rules.config",
                             Set.of("validation.rule", "config", "error")),

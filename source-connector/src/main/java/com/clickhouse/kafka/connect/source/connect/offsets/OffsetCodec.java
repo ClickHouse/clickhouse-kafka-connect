@@ -23,7 +23,9 @@ import java.util.function.Supplier;
 public final class OffsetCodec {
 
     static final long VERSION = 1L;
-    static final int MAX_VALUE_BYTES = 256 * 1024;
+
+    /** The largest value Connect may store for a key; above it the task stops. */
+    public static final int MAX_VALUE_BYTES = 256 * 1024;
 
     private static final String DONE = "done";
     private static final String PARTIAL = "partial";
@@ -165,7 +167,7 @@ public final class OffsetCodec {
     }
 
     /** The value's size once Connect writes it: UTF-8 JSON, with strings escaped. */
-    static long serializedBytes(Map<String, ?> value) {
+    public static long serializedBytes(Map<String, ?> value) {
         return PlanJson.utf8Length(value);
     }
 

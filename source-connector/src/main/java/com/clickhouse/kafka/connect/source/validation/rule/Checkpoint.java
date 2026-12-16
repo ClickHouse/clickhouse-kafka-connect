@@ -6,6 +6,7 @@ package com.clickhouse.kafka.connect.source.validation.rule;
 public enum Checkpoint {
     ON_VALIDATE,
     ON_START,
+    ON_TASK_CONFIGS,
     ON_TASK_START,
     ON_ALTER_OFFSETS,
     BEFORE_READ,

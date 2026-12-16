@@ -3,6 +3,7 @@ package com.clickhouse.kafka.connect.source.validation;
 import com.clickhouse.kafka.connect.source.validation.rule.Rule;
 import com.clickhouse.kafka.connect.source.validation.rule.Validator;
 import com.clickhouse.kafka.connect.source.validation.rules.config.ConfigRules;
+import com.clickhouse.kafka.connect.source.validation.rules.plan.PlanRules;
 import com.clickhouse.kafka.connect.source.validation.rules.read.ReadRules;
 import com.clickhouse.kafka.connect.source.validation.rules.table.TableRules;
 import java.util.Collections;
@@ -25,6 +26,7 @@ public final class Validators {
                 .register(ValidatorKey.TRANSFORM, ConfigRules.transform())
                 .register(ValidatorKey.TABLE, TableRules.table())
                 .register(ValidatorKey.COLUMN, TableRules.column())
+                .register(ValidatorKey.PLAN, PlanRules.plan())
                 .register(ValidatorKey.QUERY_INPUT, ReadRules.queryInput())
                 .register(ValidatorKey.RESULT, ReadRules.result())
                 .register(ValidatorKey.PART_NAME, ReadRules.partName())

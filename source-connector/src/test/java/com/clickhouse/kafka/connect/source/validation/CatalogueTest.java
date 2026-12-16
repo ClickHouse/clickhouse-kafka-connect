@@ -35,6 +35,7 @@ class CatalogueTest {
                         "transform",
                         "table",
                         "column",
+                        "plan",
                         "query-input",
                         "result",
                         "part-name",
