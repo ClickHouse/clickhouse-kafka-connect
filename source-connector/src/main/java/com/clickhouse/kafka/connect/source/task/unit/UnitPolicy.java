@@ -40,4 +40,14 @@ public interface UnitPolicy {
      * where they are now. By default the unit stays pending as it is.
      */
     default void abandon(WorkItem item) {}
+
+    /**
+     * The unit was read but can't be committed yet; nothing was delivered. It is read again after
+     * the policy's other pending units.
+     *
+     * @throws IllegalStateException if this kind's units are never held back
+     */
+    default void postpone(WorkItem item) {
+        throw new IllegalStateException(kind() + " units are never postponed: " + item);
+    }
 }

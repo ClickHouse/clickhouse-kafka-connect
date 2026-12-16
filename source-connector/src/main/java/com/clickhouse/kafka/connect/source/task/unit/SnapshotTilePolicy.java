@@ -67,6 +67,12 @@ final class SnapshotTilePolicy implements UnitPolicy {
         pending.removeFirst();
     }
 
+    @Override
+    public void postpone(WorkItem item) {
+        completed(item);
+        pending.addLast(item);
+    }
+
     private UnitRef tile(WorkItem item) {
         UnitRef tile = units.get(item);
         if (tile == null) {

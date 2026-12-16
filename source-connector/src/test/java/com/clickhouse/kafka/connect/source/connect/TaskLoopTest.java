@@ -332,6 +332,111 @@ class TaskLoopTest {
         assertTrue(reads.isEmpty());
     }
 
+    // a sweep of two plans, the first unit larger: one task holds both, largest first
+    private static final Plan FIRST = indexed(0, 10, "1");
+    private static final Plan SECOND = indexed(1, 5, "2");
+
+    private void commitSweepWhole(Plan... plans) {
+        List<StoredPlan> stored = new ArrayList<>();
+        for (Plan plan : plans) {
+            StoredPlan entry = StoredPlan.of(plan);
+            stored.add(entry);
+            offsets.commit(
+                    OffsetKeys.plan(TABLE, "all", 0, plan.index(), entry.hash()),
+                    OffsetCodec.encode(entry));
+        }
+        offsets.commit(OffsetKeys.sweep(TABLE, "all", 0), OffsetCodec.encodeSweep(stored));
+    }
+
+    @Test
+    void firstTileOfAMultiPlanSweepCarriesEveryPlanAndTheSweepEntry() throws InterruptedException {
+        TaskLoop loop =
+                loop(TaskAssigner.assign(List.of(FIRST, SECOND), 1).get(0), u -> rows(u, 5));
+        List<SourceRecord> batch = loop.poll();
+        StoredPlan first = StoredPlan.of(FIRST);
+        StoredPlan second = StoredPlan.of(SECOND);
+        assertEquals(
+                OffsetKeys.plan(TABLE, "all", 0, 0, first.hash()), batch.get(0).sourcePartition());
+        assertEquals(OffsetCodec.encode(first), batch.get(0).sourceOffset());
+        assertEquals(
+                OffsetKeys.plan(TABLE, "all", 0, 1, second.hash()), batch.get(1).sourcePartition());
+        assertEquals(OffsetCodec.encode(second), batch.get(1).sourceOffset());
+        assertEquals(OffsetKeys.sweep(TABLE, "all", 0), batch.get(2).sourcePartition());
+        assertEquals(OffsetCodec.encodeSweep(List.of(first, second)), batch.get(2).sourceOffset());
+        assertEquals(OffsetKeys.unit(TABLE, "all", 0, 0, 0), batch.get(3).sourcePartition());
+        assertEquals(OffsetCodec.partial(), batch.get(3).sourceOffset());
+        assertEquals(
+                OffsetCodec.encode(UnitProgress.done(first.hash(), 5)),
+                batch.get(4).sourceOffset());
+    }
+
+    @Test
+    void laterTilesOfTheSweepCarryOnlyTheirPlan() throws InterruptedException {
+        TaskLoop loop =
+                loop(TaskAssigner.assign(List.of(FIRST, SECOND), 1).get(0), u -> rows(u, 5));
+        loop.poll();
+        List<SourceRecord> batch = loop.poll();
+        String second = StoredPlan.of(SECOND).hash();
+        assertEquals(OffsetKeys.plan(TABLE, "all", 0, 1, second), batch.get(0).sourcePartition());
+        for (SourceRecord record : batch.subList(1, 5)) {
+            assertEquals(OffsetKeys.unit(TABLE, "all", 0, 1, 0), record.sourcePartition());
+        }
+    }
+
+    @Test
+    void aSweepCommittedWholeBeforeIsNotCarriedAgain() throws InterruptedException {
+        commitSweepWhole(FIRST, SECOND);
+        TaskLoop loop =
+                loop(TaskAssigner.assign(List.of(FIRST, SECOND), 1).get(0), u -> rows(u, 2));
+        List<SourceRecord> batch = loop.poll();
+        assertEquals(2, batch.size());
+        assertEquals(
+                OffsetKeys.plan(TABLE, "all", 0, 0, StoredPlan.of(FIRST).hash()),
+                batch.get(0).sourcePartition());
+    }
+
+    // three records can't carry two plans, the sweep entry and the unit's own value
+    @Test
+    void aTileTooSmallToCarryGoesAfterTheOthersAndWaitsForTheSweep() throws InterruptedException {
+        Plan big = indexed(0, 10, "1");
+        Plan small = indexed(1, 50, "2");
+        TaskLoop loop =
+                loop(
+                        TaskAssigner.assign(List.of(big, small), 1).get(0),
+                        u -> rows(u, reads.size() == 1 ? 3 : 5));
+        assertNull(loop.poll(), "the larger estimate came first but read 3 rows");
+        assertTrue(committedLast.isEmpty());
+        List<SourceRecord> carrier = loop.poll();
+        assertEquals(OffsetKeys.sweep(TABLE, "all", 0), carrier.get(2).sourcePartition());
+        assertEquals(OffsetKeys.unit(TABLE, "all", 0, 0, 0), carrier.get(4).sourcePartition());
+        assertEquals(5, loop.poll().size(), "read again after the sweep was carried");
+        assertEquals(3, reads.size());
+    }
+
+    @Test
+    void aTileTooSmallToCarryIsSentOnceAnotherTaskCommittedTheSweep() throws InterruptedException {
+        TaskAssignment holdsOnlyTheSecond = TaskAssigner.assign(List.of(FIRST, SECOND), 2).get(1);
+        TaskLoop loop = loop(holdsOnlyTheSecond, u -> rows(u, 2));
+        assertNull(loop.poll());
+        assertNull(loop.poll());
+        assertTrue(committedLast.isEmpty());
+        commitSweepWhole(FIRST, SECOND);
+        List<SourceRecord> batch = loop.poll();
+        assertEquals(2, batch.size());
+        assertEquals(
+                OffsetKeys.plan(TABLE, "all", 0, 1, StoredPlan.of(SECOND).hash()),
+                batch.get(0).sourcePartition());
+    }
+
+    @Test
+    void aCommittedSweepEntryThatDiffersIsStale() throws InterruptedException {
+        commitSweepWhole(FIRST, indexed(1, 5, "3"));
+        TaskLoop loop =
+                loop(TaskAssigner.assign(List.of(FIRST, SECOND), 1).get(0), u -> rows(u, 5));
+        assertNull(loop.poll());
+        assertTrue(reads.isEmpty());
+    }
+
     private static Part part(long min, long max, int level) {
         return new Part("all_" + min + "_" + max + "_" + level, "all", min, max, level, 2, "h");
     }

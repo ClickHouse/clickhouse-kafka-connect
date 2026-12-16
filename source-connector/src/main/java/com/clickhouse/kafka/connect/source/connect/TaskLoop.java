@@ -12,6 +12,7 @@ import com.clickhouse.kafka.connect.source.error.IncompleteReadException;
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.MetadataSource;
 import com.clickhouse.kafka.connect.source.model.Part;
+import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.ReadResult;
 import com.clickhouse.kafka.connect.source.model.ReadRow;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
@@ -77,6 +78,7 @@ public final class TaskLoop {
     private final String controlTopic;
     private boolean startSent;
     private UnitPolicies policies;
+    private SweepCarry sweeps;
     private boolean stale;
     private volatile String dropped;
 
@@ -143,12 +145,35 @@ public final class TaskLoop {
             return null;
         }
         ReadResult result = read.get();
-        List<SourceRecord> batch = build(result, policy.commit(item, result));
+        Commit commit = policy.commit(item, result);
+        List<Plan> carry =
+                commit.kind() == Commit.Kind.TILE ? sweeps.toCarry(commit.plan()) : List.of();
+        UnitOffsets unitOffsets = new UnitOffsets(table, commit, carry);
+        int rows = result.rows().size();
+        if (rows > 0 && rows < unitOffsets.recordsNeeded()) {
+            if (!sweeps.committedSince(commit.plan())) {
+                LOG.info(
+                        "{} read {} rows, too few to carry the {} plans of its sweep; it waits"
+                                + " until a larger unit, or another task, commits them",
+                        item,
+                        rows,
+                        carry.size());
+                policy.postpone(item);
+                sleeper.sleep(pollIntervalMs);
+                return null;
+            }
+            carry = List.of();
+            unitOffsets = new UnitOffsets(table, commit, carry);
+        }
+        List<SourceRecord> batch = build(result, unitOffsets);
         if (!batch.isEmpty()) {
             transactions.commitTransaction(batch.get(batch.size() - 1));
         }
         // a unit without rows commits nothing; a restart reads it again, which is harmless
         policy.completed(item);
+        if (!batch.isEmpty() && !carry.isEmpty()) {
+            sweeps.carried(commit.plan());
+        }
         return batch.isEmpty() ? null : batch;
     }
 
@@ -185,6 +210,7 @@ public final class TaskLoop {
 
     private void start(StartSet startSet) {
         OffsetsView view = OffsetStore.read(offsets, table, assignment);
+        sweeps = new SweepCarry(table, assignment, view, offsets);
         if (!view.mismatches().isEmpty()) {
             stale = true;
             LOG.warn(
@@ -275,9 +301,8 @@ public final class TaskLoop {
         }
     }
 
-    private List<SourceRecord> build(ReadResult result, Commit commit) {
+    private List<SourceRecord> build(ReadResult result, UnitOffsets unitOffsets) {
         List<ReadRow> rows = result.rows();
-        UnitOffsets unitOffsets = new UnitOffsets(table, commit);
         long readAt = clock.millis();
         List<SourceRecord> batch = new ArrayList<>(rows.size());
         for (int i = 0; i < rows.size(); i++) {

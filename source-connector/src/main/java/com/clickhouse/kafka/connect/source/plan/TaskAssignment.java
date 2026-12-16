@@ -3,6 +3,7 @@ package com.clickhouse.kafka.connect.source.plan;
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.Plan;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -88,6 +89,31 @@ public final class TaskAssignment {
     /** Every plan of the sweeps of its units, its own included. */
     public List<Plan> sweepPlans() {
         return sweepPlans;
+    }
+
+    /**
+     * Every plan of {@code plan}'s sweep, by plan index.
+     *
+     * @throws IllegalArgumentException if the plan isn't one of this task's, or its sweep's plans
+     *     aren't numbered 0, 1, …
+     */
+    public List<Plan> sweepOf(Plan plan) {
+        List<Plan> sweep = new ArrayList<>();
+        for (Plan other : sweepPlans) {
+            if (other.partition().equals(plan.partition()) && other.sweep() == plan.sweep()) {
+                sweep.add(other);
+            }
+        }
+        sweep.sort(Comparator.comparingInt(Plan::index));
+        for (int i = 0; i < sweep.size(); i++) {
+            if (sweep.get(i).index() != i) {
+                throw new IllegalArgumentException("plans " + sweep + " aren't numbered from 0");
+            }
+        }
+        if (!sweep.contains(plan)) {
+            throw new IllegalArgumentException(plan + " isn't a plan of " + this);
+        }
+        return sweep;
     }
 
     /** The plans of its units, in the order the units first name them. */

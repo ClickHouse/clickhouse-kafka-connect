@@ -11,7 +11,9 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import org.apache.kafka.connect.storage.OffsetStorageReader;
 
 /**
@@ -53,6 +55,72 @@ public final class OffsetStore {
     }
 
     /**
+     * Whether a sweep of several plans is committed whole: its sweep entry names exactly these
+     * plans, and every plan entry is committed. Then any unit of it may commit without carrying
+     * them.
+     *
+     * @param sweep every plan of one partition's sweep, by plan index
+     * @throws com.clickhouse.kafka.connect.source.error.SourceConnectorException if an entry is
+     *     unreadable
+     */
+    public static boolean sweepCommitted(
+            OffsetStorageReader reader, String table, List<Plan> sweep) {
+        Optional<List<String>> named = sweepEntry(reader, table, sweep.get(0));
+        return named.isPresent()
+                && named.get().equals(hashes(sweep))
+                && planEntriesCommitted(reader, table, sweep);
+    }
+
+    /**
+     * The plan hashes a partition's sweep entry names, if one is committed.
+     *
+     * @throws com.clickhouse.kafka.connect.source.error.SourceConnectorException if it is
+     *     unreadable
+     */
+    public static Optional<List<String>> sweepEntry(
+            OffsetStorageReader reader, String table, String partition, int sweep) {
+        Map<String, Object> key = OffsetKeys.sweep(table, partition, sweep);
+        Map<String, Object> value = reader.offset(key);
+        return value == null ? Optional.empty() : Optional.of(OffsetCodec.decodeSweep(key, value));
+    }
+
+    private static Optional<List<String>> sweepEntry(
+            OffsetStorageReader reader, String table, Plan plan) {
+        return sweepEntry(reader, table, plan.partition(), plan.sweep());
+    }
+
+    private static boolean planEntriesCommitted(
+            OffsetStorageReader reader, String table, List<Plan> sweep) {
+        List<Map<String, Object>> keys = new ArrayList<>();
+        for (Plan plan : sweep) {
+            keys.add(
+                    OffsetKeys.plan(
+                            table,
+                            plan.partition(),
+                            plan.sweep(),
+                            plan.index(),
+                            StoredPlan.of(plan).hash()));
+        }
+        Map<Map<String, Object>, Map<String, Object>> found = reader.offsets(keys);
+        for (Map<String, Object> key : keys) {
+            Map<String, Object> value = found.get(key);
+            if (value == null) {
+                return false;
+            }
+            OffsetCodec.decodePlan(key, value);
+        }
+        return true;
+    }
+
+    private static List<String> hashes(List<Plan> plans) {
+        List<String> hashes = new ArrayList<>();
+        for (Plan plan : plans) {
+            hashes.add(StoredPlan.of(plan).hash());
+        }
+        return hashes;
+    }
+
+    /**
      * @throws com.clickhouse.kafka.connect.source.error.SourceConnectorException if an offset is
      *     unreadable, or a committed partial value says a transaction ended mid-unit
      */
@@ -65,8 +133,24 @@ public final class OffsetStore {
         }
         Set<UnitRef> done = new HashSet<>();
         List<String> mismatches = new ArrayList<>();
+        Set<String> wholeSweeps = new HashSet<>();
         for (Map<Integer, Plan> sweep : sweeps.values()) {
             Plan any = sweep.values().iterator().next();
+            List<Plan> plans = new ArrayList<>(new TreeMap<>(sweep).values());
+            Optional<List<String>> named = sweepEntry(reader, table, any);
+            if (named.isPresent() && !named.get().equals(hashes(plans))) {
+                mismatches.add(
+                        "the sweep entry of partition "
+                                + any.partition()
+                                + " sweep "
+                                + any.sweep()
+                                + " names plans "
+                                + named.get()
+                                + ", this task's are "
+                                + hashes(plans));
+            } else if (named.isPresent() && planEntriesCommitted(reader, table, plans)) {
+                wholeSweeps.add(OffsetsView.sweepId(any.partition(), any.sweep()));
+            }
             // every plan index of the sweep: another plan's commits matter as much as our own
             for (int index = 0; index < Plan.MAX_PLANS_PER_SWEEP; index++) {
                 Plan plan = sweep.get(index);
@@ -103,6 +187,6 @@ public final class OffsetStore {
                 }
             }
         }
-        return new OffsetsView(done, mismatches);
+        return new OffsetsView(done, mismatches, wholeSweeps);
     }
 }

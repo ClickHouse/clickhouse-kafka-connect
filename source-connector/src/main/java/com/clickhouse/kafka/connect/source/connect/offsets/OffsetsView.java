@@ -9,10 +9,21 @@ public final class OffsetsView {
 
     private final Set<UnitRef> done;
     private final List<String> mismatches;
+    private final Set<String> wholeSweeps;
 
-    OffsetsView(Set<UnitRef> done, List<String> mismatches) {
+    OffsetsView(Set<UnitRef> done, List<String> mismatches, Set<String> wholeSweeps) {
         this.done = Set.copyOf(done);
         this.mismatches = List.copyOf(mismatches);
+        this.wholeSweeps = Set.copyOf(wholeSweeps);
+    }
+
+    static String sweepId(String partition, int sweep) {
+        return partition + "/" + sweep;
+    }
+
+    /** Whether the sweep entry and every plan entry of the partition's sweep are committed. */
+    public boolean sweepCommitted(String partition, int sweep) {
+        return wholeSweeps.contains(sweepId(partition, sweep));
     }
 
     public boolean done(UnitRef unit) {
