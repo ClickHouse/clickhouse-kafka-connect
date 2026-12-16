@@ -1,28 +1,17 @@
 package com.clickhouse.kafka.connect.source.model;
 
 import java.util.List;
-import java.util.Optional;
-import java.util.Set;
 
-/** What the connector needs to know about the source table, without reading its rows. */
+/** Reads the source table's metadata; the ClickHouse adapter implements it. */
 public interface MetadataSource {
 
-    Optional<TableInfo> table();
+    /** The block settings the table rules check. */
+    List<String> BLOCK_SETTINGS =
+            List.of("enable_block_number_column", "enable_block_offset_column");
 
-    String databaseEngine();
+    /** Everything the table rules check, read at once; a missing table is a snapshot too. */
+    TableSnapshot snapshot();
 
-    List<Column> columns();
-
+    /** The table's active parts, by partition and first block. */
     List<Part> activeParts();
-
-    /** The table's own value of a MergeTree setting, else the server default. */
-    Optional<String> mergeTreeSetting(String name);
-
-    /**
-     * Active merged parts that don't store both {@code _block_number} and {@code _block_offset}.
-     */
-    Set<String> partsWithoutBlockColumns();
-
-    /** Columns that some active part doesn't store, so ClickHouse computes them on every read. */
-    Set<String> columnsMissingFromSomeParts();
 }

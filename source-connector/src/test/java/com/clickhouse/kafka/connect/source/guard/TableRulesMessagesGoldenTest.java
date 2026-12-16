@@ -7,9 +7,7 @@ import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 
 /** Every table refusal message, exactly: moving the checks into rules must not change them. */
-class EligibilityMessagesGoldenTest {
-
-    private static final String TABLE = "shop.orders";
+class TableRulesMessagesGoldenTest {
 
     private static String problems(String name, Consumer<FakeMetadata> setUp) {
         FakeMetadata metadata = new FakeMetadata();
@@ -17,7 +15,7 @@ class EligibilityMessagesGoldenTest {
         return "-- "
                 + name
                 + "\n"
-                + String.join("\n", Eligibility.problems(TABLE, metadata))
+                + String.join("\n", TableRules.problems(metadata.snapshot()))
                 + "\n";
     }
 

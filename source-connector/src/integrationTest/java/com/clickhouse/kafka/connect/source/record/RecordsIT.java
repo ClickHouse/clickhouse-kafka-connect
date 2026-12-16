@@ -65,13 +65,17 @@ class RecordsIT {
         }
         SourceConfig config = new SourceConfig(props);
         ClickHouseMetadata metadata = new ClickHouseMetadata(connection, config);
-        ReadShape shape = ReadShape.of(metadata.columns());
+        ReadShape shape = ReadShape.of(metadata.snapshot().columns());
         IntervalSet blocks = IntervalSet.empty();
         for (Part part : metadata.activeParts()) {
             blocks = blocks.union(IntervalSet.range(part.minBlock(), part.maxBlock()));
         }
         List<ReadRow> rows =
-                ClickHouseUnitSource.open(connection, config, shape, metadata.table().orElseThrow())
+                ClickHouseUnitSource.open(
+                                connection,
+                                config,
+                                shape,
+                                metadata.snapshot().table().orElseThrow())
                         .read(ReadUnit.tile("all", blocks, List.of("id"), KeyRange.all(), null))
                         .rows();
         RecordBuilder builder = new RecordBuilder(config, shape);

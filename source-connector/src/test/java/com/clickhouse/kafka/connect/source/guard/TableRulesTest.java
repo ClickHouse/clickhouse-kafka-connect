@@ -12,13 +12,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-class EligibilityTest {
+class TableRulesTest {
 
-    private static final String TABLE = "shop.orders";
     private final FakeMetadata metadata = new FakeMetadata();
 
     private List<String> problems() {
-        return Eligibility.problems(TABLE, metadata);
+        return TableRules.problems(metadata.snapshot());
     }
 
     private void assertOneProblemContaining(String text) {
@@ -198,7 +197,8 @@ class EligibilityTest {
     void requireEligibleThrowsIneligibleTable() {
         metadata.settings.clear();
         assertThrows(
-                IneligibleTableException.class, () -> Eligibility.requireEligible(TABLE, metadata));
+                IneligibleTableException.class,
+                () -> TableRules.requireEligible(metadata.snapshot()));
     }
 
     @ParameterizedTest

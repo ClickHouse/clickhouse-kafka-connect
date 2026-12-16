@@ -125,10 +125,6 @@ public final class ClickHouseUnitSource implements UnitSource {
     }
 
     private static boolean knowsSetting(ClickHouseConnection connection, String setting) {
-        return !connection
-                .query(
-                        "SELECT 1 FROM system.settings WHERE name = {name:String}",
-                        Map.of("name", setting))
-                .isEmpty();
+        return !connection.query(MetadataSql.SETTING_EXISTS, Map.of("name", setting)).isEmpty();
     }
 }

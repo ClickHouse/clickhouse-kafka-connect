@@ -53,8 +53,8 @@ class ClickHouseUnitSourceIT {
         return ClickHouseUnitSource.open(
                 connection,
                 config,
-                ReadShape.of(metadata.columns()),
-                metadata.table().orElseThrow());
+                ReadShape.of(metadata.snapshot().columns()),
+                metadata.snapshot().table().orElseThrow());
     }
 
     private List<Part> parts(String table) {
@@ -241,8 +241,12 @@ class ClickHouseUnitSourceIT {
                     ClickHouseUnitSource.open(
                             capped,
                             config,
-                            ReadShape.of(new ClickHouseMetadata(capped, config).columns()),
-                            new ClickHouseMetadata(connection, config).table().orElseThrow());
+                            ReadShape.of(
+                                    new ClickHouseMetadata(capped, config).snapshot().columns()),
+                            new ClickHouseMetadata(connection, config)
+                                    .snapshot()
+                                    .table()
+                                    .orElseThrow());
             ReadUnit tile = ReadUnit.tile("all", closed, List.of("id"), KeyRange.all(), null);
             try {
                 ReadResult result = source.read(tile);
@@ -273,8 +277,12 @@ class ClickHouseUnitSourceIT {
                     ClickHouseUnitSource.open(
                             limited,
                             config,
-                            ReadShape.of(new ClickHouseMetadata(limited, config).columns()),
-                            new ClickHouseMetadata(connection, config).table().orElseThrow());
+                            ReadShape.of(
+                                    new ClickHouseMetadata(limited, config).snapshot().columns()),
+                            new ClickHouseMetadata(connection, config)
+                                    .snapshot()
+                                    .table()
+                                    .orElseThrow());
             ReadResult result =
                     source.read(ReadUnit.tile("all", closed, List.of("id"), KeyRange.all(), null));
             assertTrue(result.isComplete());
@@ -435,8 +443,12 @@ class ClickHouseUnitSourceIT {
                     ClickHouseUnitSource.open(
                             streamer,
                             config,
-                            ReadShape.of(new ClickHouseMetadata(streamer, config).columns()),
-                            new ClickHouseMetadata(connection, config).table().orElseThrow());
+                            ReadShape.of(
+                                    new ClickHouseMetadata(streamer, config).snapshot().columns()),
+                            new ClickHouseMetadata(connection, config)
+                                    .snapshot()
+                                    .table()
+                                    .orElseThrow());
             ReadUnit tile =
                     ReadUnit.tile("all", closedSet("big"), List.of("id"), KeyRange.all(), null);
             // wait_end_of_query: the server finishes the query before it sends the result, so

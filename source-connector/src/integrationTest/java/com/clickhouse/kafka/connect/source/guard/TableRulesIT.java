@@ -12,7 +12,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-class EligibilityIT {
+class TableRulesIT {
 
     private static final String BLOCK_SETTINGS =
             " SETTINGS enable_block_number_column = 1, enable_block_offset_column = 1";
@@ -40,7 +40,7 @@ class EligibilityIT {
         ClickHouseMetadata metadata =
                 new ClickHouseMetadata(
                         connection, new SourceConfig(ClickHouseServer.props(database, table)));
-        return Eligibility.problems(database + "." + table, metadata);
+        return TableRules.problems(metadata.snapshot());
     }
 
     @Test

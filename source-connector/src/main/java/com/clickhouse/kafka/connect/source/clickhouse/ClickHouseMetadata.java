@@ -6,10 +6,14 @@ import com.clickhouse.kafka.connect.source.model.Column;
 import com.clickhouse.kafka.connect.source.model.MetadataSource;
 import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.TableInfo;
+import com.clickhouse.kafka.connect.source.model.TableSnapshot;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -20,100 +24,59 @@ public final class ClickHouseMetadata implements MetadataSource {
     private static final Pattern SETTINGS = Pattern.compile("\\bSETTINGS\\b(.*)$");
 
     private final ClickHouseConnection connection;
+    private final String name;
     private final Map<String, Object> table;
 
     public ClickHouseMetadata(ClickHouseConnection connection, SourceConfig config) {
         this.connection = connection;
+        this.name = config.database() + "." + config.table();
         this.table = Map.of("db", config.database(), "table", config.table());
     }
 
+    /**
+     * Four or five queries: the table, its database, setting defaults if needed, columns, parts.
+     */
     @Override
-    public Optional<TableInfo> table() {
-        return connection
-                .query(
-                        "SELECT engine, engine_full, sorting_key, toString(uuid) AS uuid"
-                                + " FROM system.tables"
-                                + " WHERE database = {db:String} AND name = {table:String}",
-                        table)
-                .stream()
-                .findFirst()
-                .map(
-                        r ->
-                                new TableInfo(
-                                        r.getString("engine"),
-                                        r.getString("engine_full"),
-                                        r.getString("sorting_key"),
-                                        r.getString("uuid")));
-    }
-
-    @Override
-    public String databaseEngine() {
-        return connection
-                .query("SELECT engine FROM system.databases WHERE name = {db:String}", table)
-                .get(0)
-                .getString("engine");
-    }
-
-    @Override
-    public List<Column> columns() {
-        return connection
-                .query(
-                        "SELECT name, type, default_kind, default_expression,"
-                                + " toUInt8(is_in_sorting_key) AS in_sorting_key FROM system.columns"
-                                + " WHERE database = {db:String} AND table = {table:String}"
-                                + " ORDER BY position",
-                        table)
-                .stream()
-                .map(
-                        r ->
-                                new Column(
-                                        r.getString("name"),
-                                        r.getString("type"),
-                                        r.getString("default_kind"),
-                                        r.getString("default_expression"),
-                                        r.getInteger("in_sorting_key") == 1))
-                .collect(Collectors.toList());
+    public TableSnapshot snapshot() {
+        Optional<TableInfo> info =
+                rows(MetadataSql.TABLE, table, ClickHouseMetadata::tableInfo).stream().findFirst();
+        if (info.isEmpty()) {
+            return TableSnapshot.missing(name);
+        }
+        String databaseEngine =
+                rows(MetadataSql.DATABASE_ENGINE, table, r -> r.getString("engine")).stream()
+                        .findFirst()
+                        .orElse("");
+        List<Column> columns = rows(MetadataSql.COLUMNS, table, ClickHouseMetadata::column);
+        GenericRecord parts = connection.query(MetadataSql.PARTS_COLUMNS, table).get(0);
+        return TableSnapshot.of(
+                name,
+                info.get(),
+                databaseEngine,
+                blockSettings(info.get().engineFull()),
+                columns,
+                Set.of(parts.getStringArray("legacy")),
+                Set.of(parts.getStringArray("missing")));
     }
 
     @Override
     public List<Part> activeParts() {
-        return connection
-                .query(
-                        "SELECT name, partition_id, min_block_number, max_block_number,"
-                                + " toInt64(level) AS level, toInt64(rows) AS rows,"
-                                + " hash_of_all_files FROM system.parts"
-                                + " WHERE database = {db:String} AND table = {table:String}"
-                                + " AND active ORDER BY partition_id, min_block_number",
-                        table)
-                .stream()
-                .map(ClickHouseMetadata::part)
-                .collect(Collectors.toList());
+        return rows(MetadataSql.ACTIVE_PARTS, table, ClickHouseMetadata::part);
     }
 
-    private static Part part(GenericRecord r) {
-        return new Part(
-                r.getString("name"),
-                r.getString("partition_id"),
-                r.getLong("min_block_number"),
-                r.getLong("max_block_number"),
-                r.getLong("level"),
-                r.getLong("rows"),
-                r.getString("hash_of_all_files"));
-    }
-
-    @Override
-    public Optional<String> mergeTreeSetting(String name) {
-        Optional<String> own = table().flatMap(t -> settingIn(t.engineFull(), name));
-        if (own.isPresent()) {
-            return own;
+    // The table's own value, else the server default (one query for every setting it doesn't set).
+    private Map<String, String> blockSettings(String engineFull) {
+        Map<String, String> settings = new HashMap<>();
+        List<String> defaulted = new ArrayList<>();
+        for (String setting : BLOCK_SETTINGS) {
+            settingIn(engineFull, setting)
+                    .ifPresentOrElse(v -> settings.put(setting, v), () -> defaulted.add(setting));
         }
-        return connection
-                .query(
-                        "SELECT value FROM system.merge_tree_settings WHERE name = {name:String}",
-                        Map.of("name", name))
-                .stream()
-                .findFirst()
-                .map(r -> r.getString("value"));
+        if (!defaulted.isEmpty()) {
+            rows(MetadataSql.SETTING_DEFAULTS, Map.of("names", defaulted), r -> r)
+                    .forEach(r -> settings.put(r.getString("name"), r.getString("value")));
+        }
+        return settings;
     }
 
     // engine_full ends with "SETTINGS a = 1, b = 0"
@@ -128,34 +91,36 @@ public final class ClickHouseMetadata implements MetadataSource {
         return value.find() ? Optional.of(value.group(1).trim()) : Optional.empty();
     }
 
-    @Override
-    public Set<String> partsWithoutBlockColumns() {
-        // one query: a merge between two reads would make a new part look legacy
-        return connection
-                .query(
-                        "SELECT part_name FROM system.parts_columns"
-                                + " WHERE database = {db:String} AND table = {table:String}"
-                                + " AND active AND level > 0 GROUP BY part_name"
-                                + " HAVING countIf(column IN ('_block_number', '_block_offset')) < 2",
-                        table)
-                .stream()
-                .map(r -> r.getString("part_name"))
-                .collect(Collectors.toSet());
+    private <T> List<T> rows(
+            String sql, Map<String, Object> params, Function<GenericRecord, T> mapper) {
+        return connection.query(sql, params).stream().map(mapper).collect(Collectors.toList());
     }
 
-    @Override
-    public Set<String> columnsMissingFromSomeParts() {
-        // one query, so a merge can't change the parts between two reads
-        return connection
-                .query(
-                        "SELECT column FROM system.parts_columns"
-                                + " WHERE database = {db:String} AND table = {table:String} AND active"
-                                + " GROUP BY column HAVING uniqExact(name) < ("
-                                + "SELECT uniqExact(name) FROM system.parts_columns"
-                                + " WHERE database = {db:String} AND table = {table:String} AND active)",
-                        table)
-                .stream()
-                .map(r -> r.getString("column"))
-                .collect(Collectors.toSet());
+    private static TableInfo tableInfo(GenericRecord r) {
+        return new TableInfo(
+                r.getString("engine"),
+                r.getString("engine_full"),
+                r.getString("sorting_key"),
+                r.getString("uuid"));
+    }
+
+    private static Column column(GenericRecord r) {
+        return new Column(
+                r.getString("name"),
+                r.getString("type"),
+                r.getString("default_kind"),
+                r.getString("default_expression"),
+                r.getInteger("in_sorting_key") == 1);
+    }
+
+    private static Part part(GenericRecord r) {
+        return new Part(
+                r.getString("name"),
+                r.getString("partition_id"),
+                r.getLong("min_block_number"),
+                r.getLong("max_block_number"),
+                r.getLong("level"),
+                r.getLong("rows"),
+                r.getString("hash_of_all_files"));
     }
 }

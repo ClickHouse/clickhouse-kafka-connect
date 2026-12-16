@@ -9,6 +9,7 @@ import com.clickhouse.kafka.connect.source.model.Column;
 import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.TableInfo;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
@@ -50,12 +51,12 @@ class ClickHouseMetadataIT {
                 "CREATE TABLE {db}.orders (id UInt64, ts DateTime) ENGINE = MergeTree"
                         + " ORDER BY (id, ts)"
                         + BLOCK_SETTINGS);
-        TableInfo table = metadata("orders").table().orElseThrow();
+        TableInfo table = metadata("orders").snapshot().table().orElseThrow();
         assertEquals("MergeTree", table.engine());
         assertEquals("id, ts", table.sortingKey());
         assertFalse(table.uuid().isEmpty());
-        assertTrue(metadata("missing").table().isEmpty());
-        assertEquals("Atomic", metadata("orders").databaseEngine());
+        assertTrue(metadata("missing").snapshot().table().isEmpty());
+        assertEquals("Atomic", metadata("orders").snapshot().databaseEngine());
     }
 
     @Test
@@ -63,7 +64,7 @@ class ClickHouseMetadataIT {
         sql(
                 "CREATE TABLE {db}.t (id UInt64, created DateTime DEFAULT now(), note String)"
                         + " ENGINE = MergeTree ORDER BY id");
-        List<Column> columns = metadata("t").columns();
+        List<Column> columns = metadata("t").snapshot().columns();
         assertEquals(
                 List.of("id", "created", "note"),
                 columns.stream().map(Column::name).collect(Collectors.toList()));
@@ -102,11 +103,11 @@ class ClickHouseMetadataIT {
         sql("CREATE TABLE {db}.on (id UInt64) ENGINE = MergeTree ORDER BY id" + BLOCK_SETTINGS);
         sql("CREATE TABLE {db}.off (id UInt64) ENGINE = MergeTree ORDER BY id");
         assertEquals(
-                "1", metadata("on").mergeTreeSetting("enable_block_number_column").orElseThrow());
+                "1", metadata("on").snapshot().setting("enable_block_number_column").orElseThrow());
         assertEquals(
-                "1", metadata("on").mergeTreeSetting("enable_block_offset_column").orElseThrow());
+                "1", metadata("on").snapshot().setting("enable_block_offset_column").orElseThrow());
         String serverDefault =
-                metadata("off").mergeTreeSetting("enable_block_number_column").orElseThrow();
+                metadata("off").snapshot().setting("enable_block_number_column").orElseThrow();
         assertTrue(Set.of("0", "1").contains(serverDefault), serverDefault);
     }
 
@@ -123,11 +124,11 @@ class ClickHouseMetadataIT {
                         + " enable_block_offset_column = 1");
         sql("INSERT INTO {db}.t SELECT number FROM numbers(20, 10)");
 
-        Set<String> legacy = metadata("t").partsWithoutBlockColumns();
+        Set<String> legacy = metadata("t").snapshot().legacyParts();
         assertEquals(1, legacy.size(), legacy.toString());
 
         sql("OPTIMIZE TABLE {db}.t FINAL");
-        assertEquals(Set.of(), metadata("t").partsWithoutBlockColumns());
+        assertEquals(Set.of(), metadata("t").snapshot().legacyParts());
     }
 
     @Test
@@ -137,9 +138,9 @@ class ClickHouseMetadataIT {
                         + BLOCK_SETTINGS);
         sql("INSERT INTO {db}.`my-table.v2` VALUES (1)");
         ClickHouseMetadata metadata = metadata("my-table.v2");
-        assertEquals("MergeTree", metadata.table().orElseThrow().engine());
+        assertEquals("MergeTree", metadata.snapshot().table().orElseThrow().engine());
         assertEquals(1, metadata.activeParts().size());
-        assertEquals(1, metadata.columns().size());
+        assertEquals(1, metadata.snapshot().columns().size());
     }
 
     @Test
@@ -148,9 +149,9 @@ class ClickHouseMetadataIT {
         sql("INSERT INTO {db}.t VALUES (1)");
         sql("ALTER TABLE {db}.t ADD COLUMN r UInt32 DEFAULT rand()");
         sql("INSERT INTO {db}.t (id) VALUES (2)");
-        assertEquals(Set.of("r"), metadata("t").columnsMissingFromSomeParts());
+        assertEquals(Set.of("r"), metadata("t").snapshot().columnsMissingFromSomeParts());
         sql("ALTER TABLE {db}.t MATERIALIZE COLUMN r SETTINGS mutations_sync = 2");
-        assertEquals(Set.of(), metadata("t").columnsMissingFromSomeParts());
+        assertEquals(Set.of(), metadata("t").snapshot().columnsMissingFromSomeParts());
     }
 
     @Test
@@ -159,9 +160,36 @@ class ClickHouseMetadataIT {
                 "CREATE TABLE {db}.t (id UInt64, ts DateTime, note String) ENGINE = MergeTree"
                         + " ORDER BY (toDate(ts), id)"
                         + BLOCK_SETTINGS);
-        List<Column> columns = metadata("t").columns();
+        List<Column> columns = metadata("t").snapshot().columns();
         assertEquals(
                 List.of(true, true, false),
                 columns.stream().map(Column::inSortingKey).collect(Collectors.toList()));
+    }
+
+    @Test
+    void snapshotTakesAtMostFiveQueries() {
+        sql("CREATE TABLE {db}.t (id UInt64) ENGINE = MergeTree ORDER BY id");
+        ClickHouseMetadata metadata = metadata("t");
+        String start = now();
+        metadata.snapshot();
+        String end = now();
+        connection.execute("SYSTEM FLUSH LOGS");
+        long queries =
+                connection
+                        .query(
+                                "SELECT count() AS n FROM system.query_log"
+                                        + " WHERE type = 'QueryFinish' AND query_kind = 'Select'"
+                                        + " AND event_time_microseconds"
+                                        + " BETWEEN toDateTime64({start:String}, 6)"
+                                        + " AND toDateTime64({end:String}, 6)"
+                                        + " AND query NOT LIKE '%now64%'",
+                                Map.of("start", start, "end", end))
+                        .get(0)
+                        .getLong("n");
+        assertTrue(queries > 0 && queries <= 5, queries + " queries");
+    }
+
+    private String now() {
+        return connection.query("SELECT toString(now64(6)) AS t", Map.of()).get(0).getString("t");
     }
 }
