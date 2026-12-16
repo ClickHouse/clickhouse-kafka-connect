@@ -101,6 +101,59 @@ final class RowIdentityChecker {
         return counts;
     }
 
+    /**
+     * A topic's committed records, counted by identity as they arrive: each {@link #update} reads
+     * only what was committed since the last one.
+     */
+    static final class TopicTally implements AutoCloseable {
+        private final KafkaConsumer<byte[], byte[]> consumer;
+        private final List<TopicPartition> partitions;
+        private final Map<String, Integer> counts = new HashMap<>();
+        private long records;
+
+        TopicTally(String bootstrap, String topic) {
+            Properties props = new Properties();
+            props.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrap);
+            props.put(ConsumerConfig.ISOLATION_LEVEL_CONFIG, "read_committed");
+            props.put(ConsumerConfig.MAX_POLL_RECORDS_CONFIG, 10_000);
+            props.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, ByteArrayDeserializer.class);
+            props.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, ByteArrayDeserializer.class);
+            consumer = new KafkaConsumer<>(props);
+            partitions =
+                    consumer.partitionsFor(topic, Duration.ofSeconds(30)).stream()
+                            .map(p -> new TopicPartition(topic, p.partition()))
+                            .collect(Collectors.toList());
+            consumer.assign(partitions);
+            consumer.seekToBeginning(partitions);
+        }
+
+        /** Reads up to the records committed now; returns how many records were read in all. */
+        long update() {
+            Map<TopicPartition, Long> end = consumer.endOffsets(partitions);
+            while (!reached(consumer, end)) {
+                for (ConsumerRecord<byte[], byte[]> record : consumer.poll(Duration.ofSeconds(1))) {
+                    Header id = record.headers().lastHeader("ch.id");
+                    String identity =
+                            id == null
+                                    ? "<no ch.id>"
+                                    : new String(id.value(), StandardCharsets.UTF_8);
+                    counts.merge(identity, 1, Integer::sum);
+                    records++;
+                }
+            }
+            return records;
+        }
+
+        Map<String, Integer> counts() {
+            return counts;
+        }
+
+        @Override
+        public void close() {
+            consumer.close();
+        }
+    }
+
     private static boolean reached(
             KafkaConsumer<byte[], byte[]> consumer, Map<TopicPartition, Long> end) {
         for (Map.Entry<TopicPartition, Long> e : end.entrySet()) {

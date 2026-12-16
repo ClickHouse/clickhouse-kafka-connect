@@ -101,6 +101,8 @@ testing {
             targets.all {
                 testTask.configure {
                     shouldRunAfter(tasks.test)
+                    // the many-task gate counts millions of row identities in memory
+                    maxHeapSize = "3g"
                     // the exactly-once tests run the connector in a real Connect worker
                     dependsOn(tasks.shadowJar)
                     systemProperty(
