@@ -2,6 +2,7 @@ package com.clickhouse.kafka.connect.source.connect;
 
 import com.clickhouse.kafka.connect.source.config.Mode;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
+import com.clickhouse.kafka.connect.source.connect.offsets.OffsetCodec;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetKeys;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetStore;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetsView;
@@ -10,10 +11,12 @@ import com.clickhouse.kafka.connect.source.error.DroppedRecordException;
 import com.clickhouse.kafka.connect.source.error.IncompleteReadException;
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.MetadataSource;
+import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.ReadResult;
 import com.clickhouse.kafka.connect.source.model.ReadRow;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
+import com.clickhouse.kafka.connect.source.model.StartSet;
 import com.clickhouse.kafka.connect.source.model.UnitSource;
 import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
 import com.clickhouse.kafka.connect.source.plan.UnitRef;
@@ -69,6 +72,9 @@ public final class TaskLoop {
     private final long coverageTimeoutMs;
     private final long maxRows;
 
+    private final boolean incremental;
+    private final String controlTopic;
+    private boolean startSent;
     private UnitPolicies policies;
     private boolean stale;
     private volatile String dropped;
@@ -90,6 +96,8 @@ public final class TaskLoop {
         this.records = records;
         this.metadata = metadata;
         this.slots = config.mode() != Mode.SNAPSHOT && !assignment.slots().isEmpty();
+        this.incremental = config.mode() == Mode.INCREMENTAL;
+        this.controlTopic = config.topic() + StartRecord.CONTROL_TOPIC_SUFFIX;
         this.offsets = offsets;
         this.transactions = transactions;
         this.retries = retries;
@@ -113,7 +121,12 @@ public final class TaskLoop {
                             + " is missing from the topic, so send the table again");
         }
         if (policies == null) {
-            start();
+            Optional<StartSet> start =
+                    incremental ? startSet() : Optional.of(StartSet.of(Map.of()));
+            if (start.isEmpty()) {
+                return startEntry();
+            }
+            start(start.get());
         }
         Optional<Work> next = stale ? Optional.empty() : next();
         if (next.isEmpty()) {
@@ -138,7 +151,32 @@ public final class TaskLoop {
     }
 
     // after fencing: the offsets are final, so done tiles are skipped and a stale plan is found
-    private void start() {
+    // incremental: nothing is sent until the start entry is committed; task 0 sends it once
+    private Optional<StartSet> startSet() {
+        Map<String, Object> key = OffsetKeys.start(table);
+        Map<String, Object> value = offsets.offset(key);
+        return value == null ? Optional.empty() : Optional.of(OffsetCodec.decodeStart(key, value));
+    }
+
+    private List<SourceRecord> startEntry() throws InterruptedException {
+        if (assignment.taskId() != 0 || startSent) {
+            sleeper.sleep(pollIntervalMs);
+            return null;
+        }
+        Map<String, IntervalSet> present = new HashMap<>();
+        for (Part part : metadata.activeParts()) {
+            present.merge(
+                    part.partitionId(),
+                    IntervalSet.range(part.minBlock(), part.maxBlock()),
+                    IntervalSet::union);
+        }
+        SourceRecord record = StartRecord.of(table, controlTopic, StartSet.of(present));
+        transactions.commitTransaction(record);
+        startSent = true;
+        return List.of(record);
+    }
+
+    private void start(StartSet startSet) {
         OffsetsView view = OffsetStore.read(offsets, table, assignment);
         if (!view.mismatches().isEmpty()) {
             stale = true;
@@ -153,12 +191,12 @@ public final class TaskLoop {
                         .collect(Collectors.toList());
         policies =
                 UnitPolicies.forTask(
-                        pending, slots ? Optional.of(slotSources()) : Optional.empty());
+                        pending, slots ? Optional.of(slotSources(startSet)) : Optional.empty());
     }
 
-    // every plan's closed set belongs to the tiles; the rest of a partition to its slots
-    private SlotSources slotSources() {
-        Map<String, IntervalSet> closed = new HashMap<>();
+    // every plan's closed set belongs to the tiles, the start set to nobody, the rest to slots
+    private SlotSources slotSources(StartSet startSet) {
+        Map<String, IntervalSet> closed = new HashMap<>(startSet.blocksByPartition());
         for (Plan plan : assignment.sweepPlans()) {
             closed.merge(plan.partition(), plan.closedSet(), IntervalSet::union);
         }

@@ -27,6 +27,7 @@ import com.clickhouse.kafka.connect.source.model.ReadUnit;
 import com.clickhouse.kafka.connect.source.model.RowId;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.model.Slots;
+import com.clickhouse.kafka.connect.source.model.StartSet;
 import com.clickhouse.kafka.connect.source.model.UnitProgress;
 import com.clickhouse.kafka.connect.source.model.UnitSource;
 import com.clickhouse.kafka.connect.source.plan.TaskAssigner;
@@ -140,6 +141,16 @@ class TaskLoopTest {
         return loop(TaskAssigner.assign(List.of(plan), 1).get(0), source);
     }
 
+    private static final SourceConfig INCREMENTAL = config("incremental");
+
+    private static SourceConfig config(String mode) {
+        Map<String, String> props = new HashMap<>(CONFIG.originalsStrings());
+        props.put("mode", mode);
+        return new SourceConfig(props);
+    }
+
+    private SourceConfig current = CONFIG;
+
     private TaskLoop loop(TaskAssignment assignment, Function<ReadUnit, ReadResult> source) {
         UnitSource reader =
                 unit -> {
@@ -148,9 +159,9 @@ class TaskLoopTest {
                 };
         RecordBuilder records =
                 new RecordBuilder(
-                        CONFIG, SHAPE, ConverterChain.builtIn(BuiltInConverters.of(CONFIG)));
+                        current, SHAPE, ConverterChain.builtIn(BuiltInConverters.of(current)));
         return new TaskLoop(
-                CONFIG,
+                current,
                 assignment,
                 reader,
                 records,
@@ -394,5 +405,50 @@ class TaskLoopTest {
         return units.stream()
                 .map(u -> u.part().orElseThrow())
                 .collect(java.util.stream.Collectors.toList());
+    }
+
+    private TaskAssignment incrementalTask(int task, int tasks) {
+        current = INCREMENTAL;
+        return TaskAssigner.assign(List.of(), tasks, true).get(task);
+    }
+
+    @Test
+    void incrementalEmitsNothingBeforeTheStartEntry() throws InterruptedException {
+        metadata.parts.add(part(40, 40, 0));
+        TaskLoop loop = loop(incrementalTask(1, 2), u -> rows(u, 2));
+        assertNull(loop.poll());
+        assertNull(loop.poll());
+        assertTrue(reads.isEmpty());
+    }
+
+    @Test
+    void taskZeroRecordsTheStartSetFirstAndSkipsIt() throws InterruptedException {
+        metadata.parts.add(part(40, 40, 0));
+        TaskLoop loop = loop(incrementalTask(0, 1), u -> rows(u, 2));
+        List<SourceRecord> first = loop.poll();
+        assertEquals(1, first.size());
+        SourceRecord control = first.get(0);
+        assertEquals("orders.control", control.topic());
+        assertEquals(OffsetKeys.start(TABLE), control.sourcePartition());
+        StartSet start = OffsetCodec.decodeStart(control.sourcePartition(), control.sourceOffset());
+        assertEquals(IntervalSet.of(40), start.blocks("all"));
+        assertEquals(List.of(control), committedLast);
+        assertNull(loop.poll(), "nothing until the entry is committed");
+        offsets.commit(OffsetKeys.start(TABLE), OffsetCodec.encode(start));
+        metadata.parts.add(part(41, 41, 0));
+        now += 10_000;
+        List<SourceRecord> batch = loop.poll();
+        assertEquals(2, batch.size());
+        assertEquals(List.of("all_41_41_0"), parts(reads), "block 40 was there at the start");
+    }
+
+    @Test
+    void B10EmptyStartSetDeliversLaterInserts() throws InterruptedException {
+        // the table was empty at the first start, then a restart: the empty start set is recorded
+        offsets.commit(OffsetKeys.start(TABLE), OffsetCodec.encode(StartSet.of(Map.of())));
+        metadata.parts.add(part(41, 41, 0));
+        TaskLoop loop = loop(incrementalTask(0, 1), u -> rows(u, 2));
+        assertEquals(2, loop.poll().size());
+        assertEquals(List.of("all_41_41_0"), parts(reads));
     }
 }
