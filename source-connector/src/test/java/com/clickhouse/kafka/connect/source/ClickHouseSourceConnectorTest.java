@@ -68,10 +68,9 @@ class ClickHouseSourceConnectorTest {
                             public <T> Map<Map<String, T>, Map<String, Object>> offsets(
                                     Collection<Map<String, T>> partitions) {
                                 Map<Map<String, T>, Map<String, Object>> found = new HashMap<>();
+                                // like Connect's: every key, null when nothing is committed
                                 for (Map<String, T> key : partitions) {
-                                    if (committed.containsKey(key)) {
-                                        found.put(key, committed.get(key));
-                                    }
+                                    found.put(key, committed.get(key));
                                 }
                                 return found;
                             }
