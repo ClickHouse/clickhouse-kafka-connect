@@ -1,5 +1,6 @@
 package com.clickhouse.kafka.connect.source.validation.rules.config;
 
+import com.clickhouse.kafka.connect.source.config.SupportedConverter;
 import com.clickhouse.kafka.connect.source.error.ReasonCode;
 import com.clickhouse.kafka.connect.source.validation.rule.Checkpoint;
 import com.clickhouse.kafka.connect.source.validation.rule.Rule;
@@ -72,12 +73,16 @@ public final class ConfigRules {
 
     static final ConverterSettingRule VALUE_CONVERTER =
             new ConverterSettingRule(
-                    "config.value-converter", "value.converter", "column", "", s -> true);
+                    "config.value-converter",
+                    SupportedConverter.VALUE_CONVERTER,
+                    "column",
+                    "",
+                    s -> true);
 
     static final ConverterSettingRule KEY_CONVERTER =
             new ConverterSettingRule(
                     "config.key-converter",
-                    "key.converter",
+                    SupportedConverter.KEY_CONVERTER,
                     "key column",
                     "with `record.key.columns`, ",
                     ConnectorSettings::hasKeyColumns);

@@ -15,6 +15,11 @@ public enum SupportedConverter {
     AVRO("io.confluent.connect.avro.AvroConverter"),
     PROTOBUF("io.confluent.connect.protobuf.ProtobufConverter");
 
+    /** Kafka Connect's settings that choose a connector's own converters. */
+    public static final String VALUE_CONVERTER = "value.converter";
+
+    public static final String KEY_CONVERTER = "key.converter";
+
     private static final String SUFFIX = "Converter";
 
     private final String className;

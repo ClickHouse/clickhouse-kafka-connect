@@ -1,6 +1,7 @@
 package com.clickhouse.kafka.connect.source.validation.rules.table;
 
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
+import com.clickhouse.kafka.connect.source.config.SupportedConverter;
 import com.clickhouse.kafka.connect.source.convert.ConverterChain;
 import java.util.HashSet;
 import java.util.Map;
@@ -14,9 +15,6 @@ import java.util.Set;
  * own defaults aren't visible to a connector, and the settings rules refuse to start without them.
  */
 public final class RecordFormat {
-
-    static final String VALUE_CONVERTER = "value.converter";
-    static final String KEY_CONVERTER = "key.converter";
 
     private final ConverterChain converters;
     private final Optional<RecordConverter> valueConverter;
@@ -42,8 +40,8 @@ public final class RecordFormat {
         Map<String, Object> props = config.originals();
         return new RecordFormat(
                 converters,
-                RecordConverter.of(VALUE_CONVERTER, props),
-                RecordConverter.of(KEY_CONVERTER, props),
+                RecordConverter.of(SupportedConverter.VALUE_CONVERTER, props),
+                RecordConverter.of(SupportedConverter.KEY_CONVERTER, props),
                 new HashSet<>(config.recordKeyColumns()));
     }
 

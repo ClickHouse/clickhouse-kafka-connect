@@ -61,14 +61,14 @@ class ConverterCapabilityRuleTest {
     }
 
     @Test
-    void withoutItsOwnValueConverterTheConnectorChecksNothing() {
+    void withoutItsOwnValueConverterTheColumnsAreLeftToTheSettingsRule() {
         column("f", "Float64");
         column("a", "Array(Array(Int32))");
         assertEquals(List.of(), problems());
     }
 
     @Test
-    void anUnknownValueConverterIsNotChecked() {
+    void anUnknownValueConverterIsLeftToTheSettingsRule() {
         converter("com.acme.connect.CustomConverter");
         column("f", "Float64");
         assertEquals(List.of(), problems());
