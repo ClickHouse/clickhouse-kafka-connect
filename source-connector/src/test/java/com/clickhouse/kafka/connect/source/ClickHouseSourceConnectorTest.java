@@ -16,6 +16,8 @@ import java.util.Map;
 import org.apache.kafka.common.config.Config;
 import org.apache.kafka.common.config.ConfigValue;
 import org.apache.kafka.connect.errors.ConnectException;
+import org.apache.kafka.connect.source.ConnectorTransactionBoundaries;
+import org.apache.kafka.connect.source.ExactlyOnceSupport;
 import org.apache.kafka.connect.source.SourceConnector;
 import org.junit.jupiter.api.Test;
 
@@ -134,5 +136,27 @@ class ClickHouseSourceConnectorTest {
     @Test
     void startAcceptsSafeSettings() {
         connector.start(safeProps());
+    }
+
+    @Test
+    void declaresExactlyOnceSupport() {
+        assertEquals(ExactlyOnceSupport.SUPPORTED, connector.exactlyOnceSupport(safeProps()));
+    }
+
+    @Test
+    void definesBoundariesOnlyWithConnectorBoundary() {
+        Map<String, String> props = safeProps();
+        props.put("transaction.boundary", " Connector ");
+        assertEquals(
+                ConnectorTransactionBoundaries.SUPPORTED,
+                connector.canDefineTransactionBoundaries(props));
+        props.put("transaction.boundary", "poll");
+        assertEquals(
+                ConnectorTransactionBoundaries.UNSUPPORTED,
+                connector.canDefineTransactionBoundaries(props));
+        props.remove("transaction.boundary");
+        assertEquals(
+                ConnectorTransactionBoundaries.UNSUPPORTED,
+                connector.canDefineTransactionBoundaries(props));
     }
 }

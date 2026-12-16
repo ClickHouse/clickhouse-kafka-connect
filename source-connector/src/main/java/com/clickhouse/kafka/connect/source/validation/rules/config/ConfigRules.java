@@ -36,7 +36,7 @@ public final class ConfigRules {
                     .at(Checkpoint.ON_VALIDATE)
                     .refuse(ReasonCode.SETTINGS)
                     .describe("`transaction.boundary` is `connector`")
-                    .when(s -> !"connector".equals(s.normalized("transaction.boundary", "poll")))
+                    .when(s -> !s.connectorBoundary())
                     .message(
                             s ->
                                     "transaction.boundary must be \"connector\": the connector"
@@ -117,6 +117,11 @@ public final class ConfigRules {
     /** Each transform reports its first problem. */
     public static Validator<Transform> transform() {
         return Validator.first(TRANSFORM_ALLOWED, NO_IDENTITY_HEADERS);
+    }
+
+    /** Whether the settings let the connector end each transaction itself, as it must. */
+    public static boolean definesTransactionBoundaries(Map<String, String> props) {
+        return new ConnectorSettings(props, "").connectorBoundary();
     }
 
     /** The setting {@code validate()} shows a config rule's problem against. */

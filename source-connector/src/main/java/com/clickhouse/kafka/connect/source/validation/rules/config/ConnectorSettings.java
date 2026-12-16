@@ -33,6 +33,11 @@ public final class ConnectorSettings {
                 .collect(Collectors.toUnmodifiableList());
     }
 
+    // Connect's own default is poll
+    boolean connectorBoundary() {
+        return "connector".equals(normalized("transaction.boundary", "poll"));
+    }
+
     String get(String key, String defaultValue) {
         return props.getOrDefault(key, defaultValue);
     }
