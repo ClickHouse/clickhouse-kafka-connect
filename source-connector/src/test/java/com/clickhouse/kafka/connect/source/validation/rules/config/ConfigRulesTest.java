@@ -241,4 +241,28 @@ class ConfigRulesTest {
         props.remove("transforms");
         assertEquals(Map.of(), errors(props, WORKER_3_9));
     }
+
+    @Test
+    void tlsSettingsNeedAnHttpsUrl() {
+        Map<String, String> props = valid();
+        props.put("clickhouse.url", "http://ch.example.com:8123");
+        props.put("clickhouse.ssl", "true");
+        List<String> errors = errors(props, WORKER_3_9).get("clickhouse.url");
+        assertEquals(1, errors == null ? 0 : errors.size(), String.valueOf(errors));
+        assertTrue(errors.get(0).contains("https://"), errors.get(0));
+        props.remove("clickhouse.ssl");
+        props.put("clickhouse.ssl.truststore.location", "/etc/ch/trust.p12");
+        assertEquals(1, errors(props, WORKER_3_9).get("clickhouse.url").size());
+        props.put("clickhouse.url", "https://ch.example.com:8443");
+        props.put("clickhouse.ssl", "true");
+        assertEquals(Map.of(), errors(props, WORKER_3_9));
+    }
+
+    @Test
+    void plainHttpWithoutTlsSettingsPasses() {
+        Map<String, String> props = valid();
+        props.put("clickhouse.url", "http://ch.example.com:8123");
+        props.put("clickhouse.ssl", "false");
+        assertEquals(Map.of(), errors(props, WORKER_3_9));
+    }
 }

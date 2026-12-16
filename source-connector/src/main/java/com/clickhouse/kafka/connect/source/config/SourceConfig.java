@@ -11,6 +11,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.regex.Pattern;
 import org.apache.kafka.common.config.AbstractConfig;
 import org.apache.kafka.common.config.ConfigDef;
@@ -32,6 +33,10 @@ public final class SourceConfig extends AbstractConfig {
     public static final String TABLE = "clickhouse.table";
     public static final String CLUSTER = "clickhouse.cluster";
     public static final String SOCKET_TIMEOUT_MS = "clickhouse.socket.timeout.ms";
+    public static final String SSL = "clickhouse.ssl";
+    public static final String TRUST_STORE_LOCATION = "clickhouse.ssl.truststore.location";
+    public static final String TRUST_STORE_PASSWORD = "clickhouse.ssl.truststore.password";
+    public static final String TRUST_STORE_TYPE = "clickhouse.ssl.truststore.type";
 
     public static final String TOPIC = "topic";
     public static final String TOPIC_PREFIX = "topic.prefix";
@@ -91,12 +96,31 @@ public final class SourceConfig extends AbstractConfig {
         return getLong(SOCKET_TIMEOUT_MS);
     }
 
-    /** The configured topic, or {@code <topic.prefix>.<database>.<table>}. */
+    /** Whether TLS is required: the URL must then be {@code https://}. */
+    public boolean ssl() {
+        return getBoolean(SSL);
+    }
+
+    /** The trust store the server certificate is checked against; empty means the JVM's. */
+    public Optional<String> trustStoreLocation() {
+        return Optional.ofNullable(getString(TRUST_STORE_LOCATION));
+    }
+
+    public String trustStorePassword() {
+        return getPassword(TRUST_STORE_PASSWORD).value();
+    }
+
+    /** The trust store's type; empty means the JVM's default type. */
+    public String trustStoreType() {
+        return getString(TRUST_STORE_TYPE);
+    }
+
     /** Prefix of the default topic and of the schema names; may be empty. */
     public String topicPrefix() {
         return getString(TOPIC_PREFIX);
     }
 
+    /** The configured topic, or {@code <topic.prefix>.<database>.<table>}. */
     public String topic() {
         String topic = getString(TOPIC);
         if (topic != null) {
@@ -227,6 +251,37 @@ public final class SourceConfig extends AbstractConfig {
                         Range.atLeast(1_000),
                         LOW,
                         "HTTP socket read timeout.");
+        new Group(def, "TLS")
+                .define(
+                        SSL,
+                        Type.BOOLEAN,
+                        false,
+                        null,
+                        MEDIUM,
+                        "Require TLS: an http:// URL is then refused. An https:// URL always"
+                                + " uses TLS, with full certificate and hostname checks.")
+                .define(
+                        TRUST_STORE_LOCATION,
+                        Type.STRING,
+                        null,
+                        null,
+                        MEDIUM,
+                        "Trust store file the server certificate is checked against, for a"
+                                + " private CA. Unset: the JVM's default trust store.")
+                .define(
+                        TRUST_STORE_PASSWORD,
+                        Type.PASSWORD,
+                        "",
+                        null,
+                        MEDIUM,
+                        "Password of the trust store, if it has one.")
+                .define(
+                        TRUST_STORE_TYPE,
+                        Type.STRING,
+                        "",
+                        null,
+                        LOW,
+                        "Trust store type, e.g. JKS or PKCS12. Empty: the JVM's default type.");
         new Group(def, "Kafka")
                 .define(
                         TOPIC,

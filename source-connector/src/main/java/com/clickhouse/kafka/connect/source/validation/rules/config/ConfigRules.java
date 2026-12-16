@@ -98,6 +98,22 @@ public final class ConfigRules {
                                             + " it away; remove the transforms, or use"
                                             + " mode=snapshot_then_incremental");
 
+    // The URL's scheme alone decides whether the client encrypts; TLS settings on an http:// URL
+    // would be ignored, and the connection would run in plain text.
+    static final Rule<ConnectorSettings> TLS_NEEDS_HTTPS =
+            Rule.<ConnectorSettings>id("config.tls-needs-https")
+                    .at(Checkpoint.ON_VALIDATE)
+                    .refuse(ReasonCode.SETTINGS)
+                    .describe(
+                            "with `clickhouse.ssl` or a trust store, `clickhouse.url` is"
+                                    + " `https://`")
+                    .when(ConnectorSettings::tlsWithoutHttps)
+                    .message(
+                            s ->
+                                    "clickhouse.ssl and the trust store need an https:// URL: an"
+                                            + " http:// URL connects in plain text; set"
+                                            + " clickhouse.url to https://…");
+
     static final ConverterSettingRule VALUE_CONVERTER =
             new ConverterSettingRule(
                     "config.value-converter",
@@ -164,7 +180,9 @@ public final class ConfigRules {
                     NO_IDENTITY_HEADERS.id(),
                     TRANSFORMS,
                     NO_TRANSFORMS_IN_INCREMENTAL.id(),
-                    TRANSFORMS);
+                    TRANSFORMS,
+                    TLS_NEEDS_HTTPS.id(),
+                    SourceConfig.URL);
 
     private ConfigRules() {}
 
@@ -175,6 +193,7 @@ public final class ConfigRules {
                 NO_TOLERANCE_ALL,
                 UNLIMITED_RETRY,
                 NO_TRANSFORMS_IN_INCREMENTAL,
+                TLS_NEEDS_HTTPS,
                 VALUE_CONVERTER,
                 KEY_CONVERTER);
     }

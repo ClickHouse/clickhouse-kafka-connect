@@ -40,6 +40,17 @@ public final class ConnectorSettings {
                 .anyMatch(c -> !c.isBlank());
     }
 
+    // a missing or malformed URL is reported by the config itself
+    boolean tlsWithoutHttps() {
+        // Connect passes null values through
+        String url = String.valueOf(props.get(SourceConfig.URL)).trim().toLowerCase(Locale.ROOT);
+        String trustStore = props.get(SourceConfig.TRUST_STORE_LOCATION);
+        boolean tls =
+                "true".equalsIgnoreCase(String.valueOf(props.get(SourceConfig.SSL)).trim())
+                        || (trustStore != null && !trustStore.isBlank());
+        return tls && url.startsWith("http://");
+    }
+
     // Connect's own default is poll
     boolean connectorBoundary() {
         return "connector".equals(normalized("transaction.boundary", "poll"));

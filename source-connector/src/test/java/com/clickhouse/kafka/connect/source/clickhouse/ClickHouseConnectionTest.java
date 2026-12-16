@@ -1,11 +1,21 @@
 package com.clickhouse.kafka.connect.source.clickhouse;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.clickhouse.client.api.Client;
+import com.clickhouse.kafka.connect.source.config.SourceConfig;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.KeyStore;
+import java.util.HashMap;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class ClickHouseConnectionTest {
 
@@ -77,5 +87,40 @@ class ClickHouseConnectionTest {
         boolean[] closed = {false};
         assertEquals("rows", ClickHouseConnection.closing(() -> closed[0] = true, () -> "rows"));
         assertTrue(closed[0]);
+    }
+
+    @Test
+    void theTrustStoreReachesTheClient(@TempDir Path dir) throws Exception {
+        Path store = dir.resolve("trust.p12");
+        KeyStore empty = KeyStore.getInstance("PKCS12");
+        empty.load(null, null);
+        try (OutputStream out = Files.newOutputStream(store)) {
+            empty.store(out, "changeit".toCharArray());
+        }
+        Map<String, String> props = new HashMap<>();
+        props.put("clickhouse.url", "https://ch.example.com:8443");
+        props.put("clickhouse.database", "shop");
+        props.put("clickhouse.table", "orders");
+        props.put("clickhouse.ssl", "true");
+        props.put("clickhouse.ssl.truststore.location", store.toString());
+        props.put("clickhouse.ssl.truststore.password", "changeit");
+        props.put("clickhouse.ssl.truststore.type", "PKCS12");
+        try (Client client = ClickHouseConnection.builder(new SourceConfig(props)).build()) {
+            Map<String, String> settings = client.getConfiguration();
+            assertEquals(store.toString(), settings.get("trust_store"));
+            assertEquals("PKCS12", settings.get("key_store_type"));
+            assertEquals("STRICT", settings.getOrDefault("ssl_mode", "STRICT"));
+        }
+    }
+
+    @Test
+    void withoutATrustStoreTheClientUsesTheJvmDefault() {
+        Map<String, String> props = new HashMap<>();
+        props.put("clickhouse.url", "https://ch.example.com:8443");
+        props.put("clickhouse.database", "shop");
+        props.put("clickhouse.table", "orders");
+        try (Client client = ClickHouseConnection.builder(new SourceConfig(props)).build()) {
+            assertFalse(client.getConfiguration().containsKey("trust_store"));
+        }
     }
 }

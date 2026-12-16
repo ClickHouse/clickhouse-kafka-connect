@@ -38,7 +38,13 @@ public final class ClickHouseConnection implements AutoCloseable {
     }
 
     public static ClickHouseConnection open(SourceConfig config) {
-        Client client =
+        return new ClickHouseConnection(builder(config).build());
+    }
+
+    // The URL's scheme decides whether TLS is used; the client's default SSL mode (STRICT)
+    // checks the certificate chain and the hostname, and is never relaxed here.
+    static Client.Builder builder(SourceConfig config) {
+        Client.Builder builder =
                 new Client.Builder()
                         .addEndpoint(config.url())
                         .setUsername(config.user())
@@ -49,9 +55,14 @@ public final class ClickHouseConnection implements AutoCloseable {
                         .setMaxRetries(0)
                         .retryOnFailures(ClientFaultCause.None)
                         .compressServerResponse(true)
-                        .setClientName("clickhouse-kafka-connect-source")
-                        .build();
-        return new ClickHouseConnection(client);
+                        .setClientName("clickhouse-kafka-connect-source");
+        config.trustStoreLocation()
+                .ifPresent(
+                        location ->
+                                builder.setSSLTrustStore(location)
+                                        .setSSLTrustStorePassword(config.trustStorePassword())
+                                        .setSSLTrustStoreType(config.trustStoreType()));
+        return builder;
     }
 
     /** Runs a small read and returns all its rows. */

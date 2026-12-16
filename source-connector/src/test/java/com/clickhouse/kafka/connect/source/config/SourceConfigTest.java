@@ -54,7 +54,10 @@ class SourceConfigTest {
         "schema.type.labels, debezium",
         "bigint.mode, decimal",
         "map.mode, strict",
-        "reader.threads, 2"
+        "reader.threads, 2",
+        "clickhouse.ssl, false",
+        "clickhouse.ssl.truststore.location, null",
+        "clickhouse.ssl.truststore.type, ''"
     })
     void defaults(String key, String expected) {
         assertEquals(expected, String.valueOf(new SourceConfig(required()).values().get(key)));
@@ -128,6 +131,29 @@ class SourceConfigTest {
         assertEquals(
                 List.of("id", "tenant"),
                 with("record.key.columns", "id, tenant").recordKeyColumns());
+    }
+
+    @Test
+    void trustStoreSettingsAreReadAndItsPasswordIsHidden() {
+        Map<String, String> props = required();
+        props.put("clickhouse.ssl", "true");
+        props.put("clickhouse.ssl.truststore.location", "/etc/ch/trust.p12");
+        props.put("clickhouse.ssl.truststore.password", "s3cret");
+        props.put("clickhouse.ssl.truststore.type", "PKCS12");
+        SourceConfig config = new SourceConfig(props);
+        assertTrue(config.ssl());
+        assertEquals("/etc/ch/trust.p12", config.trustStoreLocation().orElseThrow());
+        assertEquals("s3cret", config.trustStorePassword());
+        assertEquals("PKCS12", config.trustStoreType());
+        assertFalse(config.values().toString().contains("s3cret"));
+    }
+
+    @Test
+    void noTrustStoreMeansTheJvmDefault() {
+        SourceConfig config = new SourceConfig(required());
+        assertFalse(config.ssl());
+        assertTrue(config.trustStoreLocation().isEmpty());
+        assertEquals("", config.trustStorePassword());
     }
 
     @Test

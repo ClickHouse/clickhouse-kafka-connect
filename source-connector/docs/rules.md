@@ -15,6 +15,7 @@ Checked by `validate()`, where each problem shows against its setting, and again
 | `config.errors-tolerance` | `errors.tolerance` isn't `all` | ON_VALIDATE | REFUSE | `SETTINGS` (`IneligibleTableException`) |
 | `config.errors-retry-timeout` | below Kafka Connect 4.0, `errors.retry.timeout` is `-1` | ON_VALIDATE | REFUSE | `SETTINGS` (`IneligibleTableException`) |
 | `config.incremental-without-transforms` | in `incremental` mode, no transform is configured | ON_VALIDATE | REFUSE | `SETTINGS` (`IneligibleTableException`) |
+| `config.tls-needs-https` | with `clickhouse.ssl` or a trust store, `clickhouse.url` is `https://` | ON_VALIDATE | REFUSE | `SETTINGS` (`IneligibleTableException`) |
 | `config.value-converter` | `value.converter` is set on the connector, to the JSON, JSON Schema, Avro or Protobuf converter | ON_VALIDATE | REFUSE | `SETTINGS` (`IneligibleTableException`) |
 | `config.key-converter` | with `record.key.columns`, `key.converter` is set on the connector, to the JSON, JSON Schema, Avro or Protobuf converter | ON_VALIDATE | REFUSE | `SETTINGS` (`IneligibleTableException`) |
 | `config.transform-allowed` | each transform changes records but never drops or reorders them, or changes their column types | ON_VALIDATE | REFUSE | `SETTINGS` (`IneligibleTableException`) |
