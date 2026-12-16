@@ -97,6 +97,8 @@ testing {
 
 tasks.test {
     useJUnitPlatform()
+    // the rules page is checked against the code, so a change to it reruns the tests
+    inputs.file("docs/rules.md")
     // `./gradlew test --tests <sink test>` from the root also runs this task; no match here is fine.
     filter.isFailOnNoMatchingTests = false
     testLogging {
