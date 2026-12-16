@@ -25,6 +25,25 @@ public final class OffsetStore {
 
     private OffsetStore() {}
 
+    /**
+     * The committed offsets of {@code keys}, in one read; a key without one is absent. Connect's
+     * reader returns every key it was asked for, with a null value when nothing is committed
+     * (connect-runtime 3.9.1, {@code OffsetStorageReaderImpl.offsets}), so its map is never read
+     * any other way.
+     */
+    public static Map<Map<String, Object>, Map<String, Object>> committed(
+            OffsetStorageReader reader, List<Map<String, Object>> keys) {
+        Map<Map<String, Object>, Map<String, Object>> committed = new HashMap<>();
+        reader.offsets(keys)
+                .forEach(
+                        (key, value) -> {
+                            if (value != null) {
+                                committed.put(key, value);
+                            }
+                        });
+        return committed;
+    }
+
     /** A slot's committed progress in a partition, or its empty progress if none is committed. */
     public static SlotProgress slot(
             OffsetStorageReader reader, String table, String partition, int slot) {
@@ -42,7 +61,7 @@ public final class OffsetStore {
         for (int slot = 0; slot < Slots.COUNT; slot++) {
             keys.add(OffsetKeys.slot(table, partition, slot));
         }
-        Map<Map<String, Object>, Map<String, Object>> found = reader.offsets(keys);
+        Map<Map<String, Object>, Map<String, Object>> found = committed(reader, keys);
         List<SlotProgress> slots = new ArrayList<>();
         for (int slot = 0; slot < Slots.COUNT; slot++) {
             Map<String, Object> value = found.get(keys.get(slot));
@@ -82,7 +101,7 @@ public final class OffsetStore {
         for (int unit = 0; unit < Plan.MAX_UNITS; unit++) {
             keys.add(OffsetKeys.unit(table, partition, sweep, 0, unit));
         }
-        return !reader.offsets(keys).isEmpty();
+        return !committed(reader, keys).isEmpty();
     }
 
     /**
@@ -115,7 +134,7 @@ public final class OffsetStore {
                             plan.index(),
                             StoredPlan.of(plan).hash()));
         }
-        Map<Map<String, Object>, Map<String, Object>> found = reader.offsets(keys);
+        Map<Map<String, Object>, Map<String, Object>> found = committed(reader, keys);
         for (Map<String, Object> key : keys) {
             Map<String, Object> value = found.get(key);
             if (value == null) {
@@ -173,7 +192,7 @@ public final class OffsetStore {
                 for (int unit = 0; unit < Plan.MAX_UNITS; unit++) {
                     keys.add(OffsetKeys.unit(table, any.partition(), any.sweep(), index, unit));
                 }
-                Map<Map<String, Object>, Map<String, Object>> found = reader.offsets(keys);
+                Map<Map<String, Object>, Map<String, Object>> found = committed(reader, keys);
                 for (int unit = 0; unit < keys.size(); unit++) {
                     Map<String, Object> value = found.get(keys.get(unit));
                     if (value == null) {

@@ -150,7 +150,7 @@ final class PlanAdoption {
                 keys.add(OffsetKeys.unit(table, partition, sweep, index, unit));
             }
         }
-        Map<Map<String, Object>, Map<String, Object>> found = offsets.offsets(keys);
+        Map<Map<String, Object>, Map<String, Object>> found = OffsetStore.committed(offsets, keys);
         Map<Integer, String> hashes = new TreeMap<>();
         for (Map<String, Object> key : keys) {
             Map<String, Object> value = found.get(key);

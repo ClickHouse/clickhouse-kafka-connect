@@ -638,6 +638,16 @@ class TaskLoopTest {
         assertTrue(reads.isEmpty(), "block 40 may lie in that sweep's closed set");
     }
 
+    // Connect's reader answers every key it's asked for, null when nothing is committed
+    @Test
+    void anActivePartitionWithNothingCommittedMissingFromTheConfigIsNotStale()
+            throws InterruptedException {
+        metadata.parts.add(part(40, 40, 0));
+        TaskLoop loop = loop(TaskAssigner.assign(List.of(), 1, true).get(0), u -> rows(u, 2));
+        assertEquals(2, loop.poll().size());
+        assertEquals(List.of("all_40_40_0"), parts(reads));
+    }
+
     // tasks.max 4 → 2: slot 5 moves from task 1 to task 1 of 2, with its delivered set
     @Test
     void aSlotMovedToAnotherTaskContinuesAfterItsDeliveredBlocks() throws InterruptedException {

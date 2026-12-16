@@ -5,7 +5,11 @@ import java.util.HashMap;
 import java.util.Map;
 import org.apache.kafka.connect.storage.OffsetStorageReader;
 
-/** The committed offsets, as Connect's reader hands them out. */
+/**
+ * The committed offsets, as Connect's reader hands them out: {@code offsets()} returns an entry for
+ * every key asked for, with a null value when nothing is committed under it (connect-runtime 3.9.1,
+ * {@code OffsetStorageReaderImpl.offsets}).
+ */
 final class FakeOffsets implements OffsetStorageReader {
 
     final Map<Map<String, ?>, Map<String, Object>> committed = new HashMap<>();
@@ -27,9 +31,7 @@ final class FakeOffsets implements OffsetStorageReader {
         reads++;
         Map<Map<String, T>, Map<String, Object>> found = new HashMap<>();
         for (Map<String, T> key : partitions) {
-            if (committed.containsKey(key)) {
-                found.put(key, committed.get(key));
-            }
+            found.put(key, committed.get(key));
         }
         return found;
     }
