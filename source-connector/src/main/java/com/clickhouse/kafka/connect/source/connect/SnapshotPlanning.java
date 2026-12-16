@@ -31,17 +31,21 @@ final class SnapshotPlanning {
     private final Validators validators;
     private final long maxRows;
     private final Function<String, List<SlotProgress>> delivered;
+    private final Function<String, Optional<List<Plan>>> handedOut;
 
     /**
      * @param delivered every slot's committed progress in a partition
+     * @param handedOut the snapshot plans of a partition the last task configs held
      */
     SnapshotPlanning(
             MetadataSource metadata,
             PlanAdoption adoption,
             Validators validators,
             long maxRows,
-            Function<String, List<SlotProgress>> delivered) {
+            Function<String, List<SlotProgress>> delivered,
+            Function<String, Optional<List<Plan>>> handedOut) {
         this.delivered = delivered;
+        this.handedOut = handedOut;
         this.metadata = metadata;
         this.adoption = adoption;
         this.validators = validators;
@@ -61,6 +65,11 @@ final class SnapshotPlanning {
             Optional<List<Plan>> committed = adoption.committed(closed.partition(), SNAPSHOT);
             if (committed.isPresent()) {
                 plans.addAll(committed.get());
+                continue;
+            }
+            Optional<List<Plan>> previous = stillValid(handedOut.apply(closed.partition()));
+            if (previous.isPresent()) {
+                plans.addAll(previous.get());
                 continue;
             }
             IntervalSet closedSet = undelivered(closed);
@@ -88,6 +97,17 @@ final class SnapshotPlanning {
         }
         Enforcer.atStart().enforce(ValidationReport.of(problems));
         return plans;
+    }
+
+    // The old generation may be committing the plan it holds right now: hand it out again rather
+    // than a new cut, unless a slot delivered one of its blocks since.
+    private Optional<List<Plan>> stillValid(Optional<List<Plan>> previous) {
+        return previous.filter(
+                plans ->
+                        ClosedSetCheck.overlap(
+                                        plans.get(0).closedSet(),
+                                        delivered.apply(plans.get(0).partition()))
+                                .isEmpty());
     }
 
     // A partition planned again before any of its tiles committed: the slots may have delivered

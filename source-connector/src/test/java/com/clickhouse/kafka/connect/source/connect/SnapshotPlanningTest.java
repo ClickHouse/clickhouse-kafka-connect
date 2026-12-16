@@ -46,7 +46,8 @@ class SnapshotPlanningTest {
                         new PlanAdoption(TABLE, offsets, ms -> {}),
                         ConnectorFactory.validators(),
                         1_000,
-                        partition -> OffsetStore.slots(offsets, TABLE, partition))
+                        partition -> OffsetStore.slots(offsets, TABLE, partition),
+                        partition -> Optional.empty())
                 .plans();
     }
 

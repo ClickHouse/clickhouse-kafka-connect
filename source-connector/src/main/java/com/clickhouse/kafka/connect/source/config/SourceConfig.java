@@ -343,7 +343,8 @@ public final class SourceConfig extends AbstractConfig {
                         5_000L,
                         Range.atLeast(1_000),
                         LOW,
-                        "How often the connector checks for a backlog.");
+                        "How often the connector checks the tasks' plans against the committed"
+                                + " offsets, and for a backlog.");
         new Group(def, "Records")
                 .define(
                         RECORD_KEY_COLUMNS,

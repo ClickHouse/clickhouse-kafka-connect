@@ -3,6 +3,7 @@ package com.clickhouse.kafka.connect.source;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.connect.ConnectorFactory;
 import com.clickhouse.kafka.connect.source.connect.ConnectorParts;
+import com.clickhouse.kafka.connect.source.connect.PlanWatch;
 import com.clickhouse.kafka.connect.source.validation.Checkpoints;
 import com.clickhouse.kafka.connect.source.validation.Enforcer;
 import com.clickhouse.kafka.connect.source.validation.rules.config.ConfigRules;
@@ -32,6 +33,7 @@ public final class ClickHouseSourceConnector extends SourceConnector {
     private final BiFunction<SourceConfig, OffsetStorageReader, ConnectorParts> factory;
     private Map<String, String> props;
     private ConnectorParts parts;
+    private PlanWatch watch;
 
     public ClickHouseSourceConnector() {
         this(ConnectorFactory::create);
@@ -55,6 +57,13 @@ public final class ClickHouseSourceConnector extends SourceConnector {
         // Connect may hand null values on; the tasks get the same settings
         this.props = new HashMap<>(props);
         this.parts = factory.apply(config, context().offsetStorageReader());
+        ConnectorParts started = parts;
+        this.watch =
+                PlanWatch.every(
+                        config.catchUpCheckIntervalMs(),
+                        started::reconfigurationReason,
+                        started::generation,
+                        context()::requestTaskReconfiguration);
     }
 
     @Override
@@ -69,6 +78,10 @@ public final class ClickHouseSourceConnector extends SourceConnector {
 
     @Override
     public void stop() {
+        if (watch != null) {
+            watch.close();
+            watch = null;
+        }
         if (parts != null) {
             try {
                 parts.close();

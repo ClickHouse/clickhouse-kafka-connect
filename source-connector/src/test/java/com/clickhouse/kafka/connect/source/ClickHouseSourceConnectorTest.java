@@ -2,16 +2,24 @@ package com.clickhouse.kafka.connect.source;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.clickhouse.kafka.connect.source.connect.ConnectorParts;
 import com.clickhouse.kafka.connect.source.connect.TaskConfigs;
+import com.clickhouse.kafka.connect.source.connect.offsets.OffsetCodec;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetKeys;
+import com.clickhouse.kafka.connect.source.connect.offsets.StoredPlan;
 import com.clickhouse.kafka.connect.source.error.IneligibleTableException;
+import com.clickhouse.kafka.connect.source.model.IntervalSet;
+import com.clickhouse.kafka.connect.source.model.KeyRange;
 import com.clickhouse.kafka.connect.source.model.Mark;
 import com.clickhouse.kafka.connect.source.model.Part;
+import com.clickhouse.kafka.connect.source.model.Plan;
+import com.clickhouse.kafka.connect.source.model.PlanUnit;
+import com.clickhouse.kafka.connect.source.model.UnitProgress;
 import com.clickhouse.kafka.connect.source.validation.rules.table.FakeMetadata;
 import java.io.IOException;
 import java.io.InputStream;
@@ -22,6 +30,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.kafka.common.config.Config;
 import org.apache.kafka.common.config.ConfigValue;
 import org.apache.kafka.connect.errors.ConnectException;
@@ -30,6 +40,7 @@ import org.apache.kafka.connect.source.ExactlyOnceSupport;
 import org.apache.kafka.connect.source.SourceConnector;
 import org.apache.kafka.connect.source.SourceConnectorContext;
 import org.apache.kafka.connect.storage.OffsetStorageReader;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 class ClickHouseSourceConnectorTest {
@@ -39,6 +50,9 @@ class ClickHouseSourceConnectorTest {
             new ClickHouseSourceConnector(
                     (config, offsets) -> ConnectorParts.of(config, metadata, offsets, () -> {}));
 
+    private final Map<Map<String, ?>, Map<String, Object>> committed = new ConcurrentHashMap<>();
+    private final AtomicInteger reconfigurations = new AtomicInteger();
+
     ClickHouseSourceConnectorTest() {
         connector.initialize(
                 new SourceConnectorContext() {
@@ -47,23 +61,80 @@ class ClickHouseSourceConnectorTest {
                         return new OffsetStorageReader() {
                             @Override
                             public <T> Map<String, Object> offset(Map<String, T> partition) {
-                                return null;
+                                return committed.get(partition);
                             }
 
                             @Override
                             public <T> Map<Map<String, T>, Map<String, Object>> offsets(
                                     Collection<Map<String, T>> partitions) {
-                                return Map.of();
+                                Map<Map<String, T>, Map<String, Object>> found = new HashMap<>();
+                                for (Map<String, T> key : partitions) {
+                                    if (committed.containsKey(key)) {
+                                        found.put(key, committed.get(key));
+                                    }
+                                }
+                                return found;
                             }
                         };
                     }
 
                     @Override
-                    public void requestTaskReconfiguration() {}
+                    public void requestTaskReconfiguration() {
+                        reconfigurations.incrementAndGet();
+                    }
 
                     @Override
                     public void raiseError(Exception e) {}
                 });
+    }
+
+    @AfterEach
+    void stopConnector() {
+        connector.stop();
+    }
+
+    private static boolean checkThreadRunning() {
+        return Thread.getAllStackTraces().keySet().stream()
+                .anyMatch(t -> t.getName().equals("clickhouse-source-plan-check") && t.isAlive());
+    }
+
+    // the old generation committed another plan of the partition after the configs were made
+    @Test
+    void theConnectorRequestsAReconfigurationWhenAPlanIsStale() throws InterruptedException {
+        metadata.parts.add(new Part("all_1_1_0", "all", 1, 1, 0, 100, "h"));
+        metadata.marks.add(new Mark("all_1_1_0", 100, Optional.of(List.of("1"))));
+        Map<String, String> props = safeProps();
+        props.put("catchup.check.interval.ms", "1000");
+        connector.start(props);
+        connector.taskConfigs(1);
+        Plan old =
+                Plan.of(
+                        "all",
+                        0,
+                        0,
+                        IntervalSet.of(1),
+                        List.of(List.of("id", "UInt64")),
+                        List.of(PlanUnit.tile(0, KeyRange.all(), 100)),
+                        Map.of());
+        StoredPlan stored = StoredPlan.of(old);
+        committed.put(
+                OffsetKeys.unit("shop.orders", "all", 0, 0, 0),
+                OffsetCodec.encode(UnitProgress.done(stored.hash(), 1), stored));
+        long deadline = System.nanoTime() + 10_000_000_000L;
+        while (reconfigurations.get() == 0) {
+            assertTrue(System.nanoTime() < deadline, "no reconfiguration requested");
+            Thread.sleep(50);
+        }
+        List<Map<String, String>> configs = connector.taskConfigs(1);
+        assertEquals(List.of(old), TaskConfigs.decode(configs.get(0)).sweepPlans());
+    }
+
+    @Test
+    void stopEndsTheCheck() {
+        connector.start(safeProps());
+        assertTrue(checkThreadRunning());
+        connector.stop();
+        assertFalse(checkThreadRunning());
     }
 
     @Test

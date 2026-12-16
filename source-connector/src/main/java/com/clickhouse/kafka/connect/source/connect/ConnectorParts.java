@@ -7,6 +7,7 @@ import com.clickhouse.kafka.connect.source.connect.offsets.OffsetKeys;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetStore;
 import com.clickhouse.kafka.connect.source.model.MetadataSource;
 import com.clickhouse.kafka.connect.source.model.Plan;
+import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.plan.TaskAssigner;
 import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
 import com.clickhouse.kafka.connect.source.validation.Checkpoints;
@@ -16,16 +17,23 @@ import com.clickhouse.kafka.connect.source.validation.rules.table.RecordFormat;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.kafka.connect.storage.OffsetStorageReader;
 
 /** What a started connector works with; closing it closes the connection. */
 public final class ConnectorParts implements AutoCloseable {
+
+    private static final int SNAPSHOT = 0;
 
     private final SourceConfig config;
     private final MetadataSource metadata;
     private final OffsetStorageReader offsets;
     private final Validators validators;
     private final Runnable closeConnection;
+    private final PlanAdoption adoption;
+    private volatile PlanCheck check;
+    private final AtomicInteger generation = new AtomicInteger();
 
     private ConnectorParts(
             SourceConfig config,
@@ -38,6 +46,8 @@ public final class ConnectorParts implements AutoCloseable {
         this.offsets = offsets;
         this.validators = validators;
         this.closeConnection = closeConnection;
+        this.adoption = new PlanAdoption(table(), offsets, Thread::sleep);
+        this.check = new PlanCheck(List.of(), adoption, this::delivered);
     }
 
     /** Checks the table, which may have changed since {@code validate()}. */
@@ -52,28 +62,54 @@ public final class ConnectorParts implements AutoCloseable {
         return new ConnectorParts(config, metadata, offsets, validators, closeConnection);
     }
 
-    /** One config per task: the connector's settings plus its units and their plans. */
+    /**
+     * One config per task: the connector's settings plus its units and their plans. A sweep with
+     * nothing committed gets the plan handed out last, if no slot delivered into it since.
+     */
     public List<Map<String, String>> taskConfigs(Map<String, String> props, int maxTasks) {
         boolean slots = config.mode() != Mode.SNAPSHOT;
+        PlanCheck last = check;
         List<Plan> plans =
                 config.mode() == Mode.INCREMENTAL
                         ? List.of()
                         : new SnapshotPlanning(
                                         metadata,
-                                        new PlanAdoption(table(), offsets, Thread::sleep),
+                                        adoption,
                                         validators,
                                         config.maxRowsPerTransaction(),
-                                        partition ->
-                                                slots
-                                                        ? OffsetStore.slots(
-                                                                offsets, table(), partition)
-                                                        : List.of())
+                                        this::delivered,
+                                        partition -> last.handedOut(partition, SNAPSHOT))
                                 .plans();
         List<Map<String, String>> configs = new ArrayList<>();
         for (TaskAssignment task : TaskAssigner.assign(plans, maxTasks, slots)) {
             configs.add(TaskConfigs.encode(props, task));
         }
+        check = new PlanCheck(plans, adoption, this::delivered);
+        generation.incrementAndGet();
         return configs;
+    }
+
+    /** How many times task configs were handed out. */
+    public int generation() {
+        return generation.get();
+    }
+
+    /**
+     * Why the tasks need new configs, if they do: a sweep was committed under other plans than
+     * those handed out, or a slot delivered a block of a closed set nothing has committed yet.
+     * Reads only the offsets.
+     *
+     * @throws com.clickhouse.kafka.connect.source.error.SourceConnectorException if an offset is
+     *     unreadable
+     */
+    public Optional<String> reconfigurationReason() {
+        return check.reconfigurationReason();
+    }
+
+    private List<SlotProgress> delivered(String partition) {
+        return config.mode() == Mode.SNAPSHOT
+                ? List.of()
+                : OffsetStore.slots(offsets, table(), partition);
     }
 
     /**

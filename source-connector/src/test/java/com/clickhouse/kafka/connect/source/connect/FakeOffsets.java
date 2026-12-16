@@ -9,6 +9,7 @@ import org.apache.kafka.connect.storage.OffsetStorageReader;
 final class FakeOffsets implements OffsetStorageReader {
 
     final Map<Map<String, ?>, Map<String, Object>> committed = new HashMap<>();
+    int reads;
 
     void commit(Map<String, ?> key, Map<String, Object> value) {
         committed.put(key, value);
@@ -16,12 +17,14 @@ final class FakeOffsets implements OffsetStorageReader {
 
     @Override
     public <T> Map<String, Object> offset(Map<String, T> partition) {
+        reads++;
         return committed.get(partition);
     }
 
     @Override
     public <T> Map<Map<String, T>, Map<String, Object>> offsets(
             Collection<Map<String, T>> partitions) {
+        reads++;
         Map<Map<String, T>, Map<String, Object>> found = new HashMap<>();
         for (Map<String, T> key : partitions) {
             if (committed.containsKey(key)) {

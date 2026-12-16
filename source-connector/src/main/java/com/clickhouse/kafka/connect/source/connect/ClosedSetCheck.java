@@ -73,7 +73,8 @@ final class ClosedSetCheck {
         return stale.isEmpty() ? Optional.empty() : Optional.of(String.join("; ", stale));
     }
 
-    private static IntervalSet overlap(IntervalSet closedSet, List<SlotProgress> slots) {
+    /** The blocks of {@code closedSet} that any of the slots delivered. */
+    static IntervalSet overlap(IntervalSet closedSet, List<SlotProgress> slots) {
         IntervalSet overlap = IntervalSet.empty();
         for (SlotProgress slot : slots) {
             overlap = overlap.union(slot.deliveredWithin(closedSet));
