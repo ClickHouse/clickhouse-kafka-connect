@@ -45,6 +45,15 @@ final class SweepCarry {
         return isWhole(plan) || assignment.carriedSweep(plan).isPresent();
     }
 
+    /**
+     * Whether {@code plan}'s sweep still needs a unit to carry its entries: it is named by a sweep
+     * entry, isn't committed whole, and no batch of this task carried it yet. Its tiles are then
+     * read one at a time.
+     */
+    boolean awaitsCarrier(Plan plan) {
+        return !isWhole(plan);
+    }
+
     /** Every plan of {@code plan}'s sweep, when a unit of it must carry them; else none. */
     List<Plan> toCarry(Plan plan) {
         Optional<List<Plan>> sweep = assignment.carriedSweep(plan);

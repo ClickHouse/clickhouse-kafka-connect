@@ -22,6 +22,7 @@ import com.clickhouse.kafka.connect.source.model.TaskEvents;
 import com.clickhouse.kafka.connect.source.model.UnitSource;
 import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
 import com.clickhouse.kafka.connect.source.plan.UnitRef;
+import com.clickhouse.kafka.connect.source.task.ReaderPool;
 import com.clickhouse.kafka.connect.source.task.unit.Commit;
 import com.clickhouse.kafka.connect.source.task.unit.Coverage;
 import com.clickhouse.kafka.connect.source.task.unit.SlotBook;
@@ -40,6 +41,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import org.apache.kafka.connect.source.SourceRecord;
 import org.apache.kafka.connect.source.TransactionContext;
@@ -48,10 +50,17 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * One task's poll loop (hld-v4 §6 D4): each {@code poll()} reads one unit whole, proves its
- * coverage, and hands its records to Connect as one transaction, ended at its last record. Progress
- * lives in memory and in the offsets the records carry; nothing is promoted until the batch is
- * returned.
+ * One task's poll loop (hld-v4 §6 D4, §8.3): up to {@code reader.threads} units are read at once,
+ * each whole and with its coverage proven, and each {@code poll()} hands the oldest one's records
+ * to Connect as one transaction, ended at its last record; units are committed one at a time, in
+ * the order they were picked. Progress lives in memory and in the offsets the records carry;
+ * nothing is promoted until the batch is returned, and a failure anywhere cancels the reads in
+ * flight and gives their units back to their policies.
+ *
+ * <p>At most {@code reader.threads} units are held at once, the one being sent included (the pool
+ * is filled only when {@code poll()} is called, after Connect committed the previous batch), so a
+ * task holds about {@code reader.threads} × W rows. A unit known to hold more than W rows is read
+ * alone.
  */
 public final class TaskLoop {
 
@@ -87,6 +96,9 @@ public final class TaskLoop {
     private boolean stale;
     private final Set<WorkItem> postponed = new HashSet<>();
     private final Set<String> loggedSweeps = new HashSet<>();
+    private final ReaderPool<Work, Optional<ReadResult>> pool;
+    // the unit taken from the pool and not yet completed, abandoned or postponed
+    private Work handling;
     private volatile String dropped;
 
     public TaskLoop(
@@ -153,13 +165,40 @@ public final class TaskLoop {
         this.pollIntervalMs = config.pollIntervalMs();
         this.coverageTimeoutMs = config.coverageTimeoutMs();
         this.maxRows = config.maxRowsPerTransaction();
+        this.pool =
+                ReaderPool.open(
+                        config.readerThreads(),
+                        "clickhouse-source-reader-" + table + "-" + assignment.taskId());
     }
 
     /**
      * @return the records of one unit, or {@code null} when there's nothing to send
-     * @throws com.clickhouse.kafka.connect.source.error.SourceConnectorException to stop the task
+     * @throws com.clickhouse.kafka.connect.source.error.SourceConnectorException to stop the task,
+     *     also when a reader failed; the reads in flight are cancelled and nothing they read is
+     *     sent or remembered
      */
     public List<SourceRecord> poll() throws InterruptedException {
+        if (pool.isClosed()) {
+            return null;
+        }
+        try {
+            return pollOnce();
+        } catch (Throwable t) {
+            try {
+                rollBack();
+            } catch (RuntimeException | Error e) {
+                t.addSuppressed(e);
+            }
+            throw t;
+        }
+    }
+
+    /** Cancels the reads in flight; a {@code poll()} waiting for one returns {@code null}. */
+    public void stop() {
+        pool.close();
+    }
+
+    private List<SourceRecord> pollOnce() throws InterruptedException {
         if (dropped != null) {
             throw new DroppedRecordException(
                     "a transform or converter dropped "
@@ -176,26 +215,69 @@ public final class TaskLoop {
             }
             start(start.get());
         }
-        Optional<Work> next = stale ? Optional.empty() : next();
-        if (next.isEmpty()) {
+        if (!stale) {
+            fill();
+        }
+        if (pool.isEmpty()) {
             sleeper.sleep(pollIntervalMs);
             return null;
         }
-        UnitPolicy policy = next.get().policy;
-        WorkItem item = next.get().item;
-        Optional<ReadResult> read = readCovered(policy, item);
+        Optional<ReaderPool.Done<Work, Optional<ReadResult>>> done = pool.take();
+        if (done.isEmpty()) {
+            return null; // stopped
+        }
+        handling = done.get().pick();
+        return send(handling.policy, handling.item, done.get().result());
+    }
+
+    // Picks by priority until every reader has a unit. A unit read alone (known to exceed W, or a
+    // postponed tile) waits until the pool is empty, and nothing is picked while it is read.
+    private void fill() {
+        while (!pool.isFull() && pool.picks().stream().noneMatch(w -> w.alone)) {
+            Optional<Work> next = next();
+            if (next.isEmpty()) {
+                return;
+            }
+            Work work = next.get();
+            if (work.alone && !pool.isEmpty()) {
+                work.release();
+                return;
+            }
+            Coverage coverage = work.policy.coverage();
+            Supplier<ReadUnit> units = work.policy.readUnits(work.item);
+            if (!pool.submit(work, () -> readCovered(coverage, units))) {
+                work.release(); // stopped
+                return;
+            }
+        }
+    }
+
+    // Nothing read but not returned is used: the units in flight and the one being sent go back.
+    private void rollBack() {
+        for (Work work : pool.discard()) {
+            work.release();
+        }
+        if (handling != null) {
+            handling.release();
+            handling = null;
+        }
+    }
+
+    private List<SourceRecord> send(UnitPolicy policy, WorkItem item, Optional<ReadResult> read)
+            throws InterruptedException {
         if (read.isEmpty()) {
             policy.abandon(item);
+            handling = null;
             sleeper.sleep(COVERAGE_RETRY_MS);
             return null;
         }
         ReadResult result = read.get();
         events.unitRead(item.kind().name(), result.rows().size());
-        Commit commit = policy.commit(item, result);
+        int rows = result.rows().size();
+        Commit commit = policy.commit(item, rows);
         List<Plan> carry =
                 commit.kind() == Commit.Kind.TILE ? sweeps.toCarry(commit.plan()) : List.of();
         UnitOffsets unitOffsets = new UnitOffsets(table, commit, carry);
-        int rows = result.rows().size();
         boolean tooFew = rows > 0 && rows < unitOffsets.recordsNeeded();
         boolean waitsForCarrier =
                 rows > 0 && commit.kind() == Commit.Kind.TILE && !sweeps.mayCommit(commit.plan());
@@ -214,6 +296,7 @@ public final class TaskLoop {
         }
         // a unit without rows commits nothing; a restart reads it again, which is harmless
         policy.completed(item);
+        handling = null;
         if (commit.kind() == Commit.Kind.TILE) {
             events.tileDone();
         }
@@ -244,11 +327,18 @@ public final class TaskLoop {
                     plans);
         }
         policy.postpone(item);
+        handling = null;
         postponed.add(item);
-        Optional<Work> next = next();
-        if (next.isEmpty() || postponed.contains(next.get().item)) {
+        if (pool.isEmpty() && onlyPostponedLeft()) {
             sleeper.sleep(pollIntervalMs);
         }
+    }
+
+    // looks at the next pick and gives it back
+    private boolean onlyPostponedLeft() {
+        Optional<Work> next = next();
+        next.ifPresent(Work::release);
+        return next.isEmpty() || postponed.contains(next.get().item);
     }
 
     /** Connect reports a record that a transform dropped (no metadata). */
@@ -322,7 +412,8 @@ public final class TaskLoop {
                 UnitPolicies.forTask(
                         pending,
                         metadata::activeParts,
-                        slots ? Optional.of(slotSources(startSet, delivered)) : Optional.empty());
+                        slots ? Optional.of(slotSources(startSet, delivered)) : Optional.empty(),
+                        sweeps::awaitsCarrier);
     }
 
     private void staleBecause(String what, Object why) {
@@ -368,11 +459,14 @@ public final class TaskLoop {
         return progress;
     }
 
+    // hands the unit out; it goes back with Work.release unless it is read and sent
     private Optional<Work> next() {
         for (UnitPolicy policy : policies.byPriority()) {
             Optional<WorkItem> item = policy.next();
             if (item.isPresent()) {
-                return Optional.of(new Work(policy, item.get()));
+                WorkItem picked = item.get();
+                boolean alone = postponed.contains(picked) || policy.expectedRows(picked) > maxRows;
+                return Optional.of(new Work(policy, picked, alone));
             }
         }
         return Optional.empty();
@@ -381,17 +475,17 @@ public final class TaskLoop {
     // Coverage is retried, never assumed: a block counts only when a read's own parts cover it.
     // A part read by name that is missing won't come back under that name, so its unit is given
     // up instead (empty), and its blocks are found again in the part that holds them now. A tile
-    // that names its parts names them anew at each attempt.
-    private Optional<ReadResult> readCovered(UnitPolicy policy, WorkItem item)
+    // that names its parts names them anew at each attempt. Runs on a reader thread.
+    private Optional<ReadResult> readCovered(Coverage coverage, Supplier<ReadUnit> units)
             throws InterruptedException {
         long deadline = clock.millis() + coverageTimeoutMs;
         while (true) {
-            ReadUnit unit = policy.readUnit(item);
+            ReadUnit unit = units.get();
             ReadResult result = retries.get(() -> reads.read(unit));
             if (result.isComplete()) {
                 return Optional.of(result);
             }
-            if (policy.coverage() == Coverage.OWN_PART) {
+            if (coverage == Coverage.OWN_PART) {
                 LOG.info(
                         "{} isn't there any more (blocks {} not covered); its blocks are looked"
                                 + " for again",
@@ -431,10 +525,17 @@ public final class TaskLoop {
     private static final class Work {
         final UnitPolicy policy;
         final WorkItem item;
+        // read with no other unit in flight
+        final boolean alone;
 
-        Work(UnitPolicy policy, WorkItem item) {
+        Work(UnitPolicy policy, WorkItem item, boolean alone) {
             this.policy = policy;
             this.item = item;
+            this.alone = alone;
+        }
+
+        void release() {
+            policy.release(item);
         }
     }
 }

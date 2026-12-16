@@ -3,7 +3,6 @@ package com.clickhouse.kafka.connect.source.task.unit;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import com.clickhouse.kafka.connect.source.model.ReadResult;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
 import java.util.EnumMap;
 import java.util.List;
@@ -32,12 +31,15 @@ class UnitPoliciesTest {
             }
 
             @Override
-            public Commit commit(WorkItem item, ReadResult result) {
+            public Commit commit(WorkItem item, int rows) {
                 throw new UnsupportedOperationException();
             }
 
             @Override
             public void completed(WorkItem item) {}
+
+            @Override
+            public void release(WorkItem item) {}
         };
     }
 

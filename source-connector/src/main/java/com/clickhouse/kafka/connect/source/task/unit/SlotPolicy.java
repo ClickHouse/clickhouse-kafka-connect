@@ -1,6 +1,5 @@
 package com.clickhouse.kafka.connect.source.task.unit;
 
-import com.clickhouse.kafka.connect.source.model.ReadResult;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
 import java.util.HashMap;
 import java.util.Map;
@@ -38,6 +37,7 @@ final class SlotPolicy implements UnitPolicy {
                         w -> {
                             WorkItem item = new WorkItem(kind, w.toString());
                             items.put(item, w);
+                            scanner.claim(w);
                             return item;
                         });
     }
@@ -60,7 +60,14 @@ final class SlotPolicy implements UnitPolicy {
     }
 
     @Override
-    public Commit commit(WorkItem item, ReadResult result) {
+    public long expectedRows(WorkItem item) {
+        SlotWork w = work(item);
+        return w.fresh() ? w.partRows() : 0;
+    }
+
+    // computed when the read is returned, on the slot's progress as delivered by then
+    @Override
+    public Commit commit(WorkItem item, int rows) {
         Commit commit = Commit.slot(scanner.delivered(work(item)));
         commits.put(item, commit);
         return commit;
@@ -72,16 +79,23 @@ final class SlotPolicy implements UnitPolicy {
         if (commit == null) {
             throw new IllegalStateException(item + " completed without a commit");
         }
-        items.remove(item);
         scanner.promote(commit.slotProgress());
+        scanner.unclaim(items.remove(item));
     }
 
     // the part went away (a merge, a drop): its blocks are found again in the parts there now
     @Override
     public void abandon(WorkItem item) {
+        release(item);
+        scanner.rescan();
+    }
+
+    @Override
+    public void release(WorkItem item) {
         commits.remove(item);
-        if (items.remove(item) != null) {
-            scanner.rescan();
+        SlotWork w = items.remove(item);
+        if (w != null) {
+            scanner.unclaim(w);
         }
     }
 

@@ -26,7 +26,7 @@ public final class ClickHouseSourceTask extends SourceTask {
 
     private SourceMetrics metrics;
     private TaskParts parts;
-    private TaskLoop loop;
+    private volatile TaskLoop loop;
 
     @Override
     public String version() {
@@ -73,8 +73,12 @@ public final class ClickHouseSourceTask extends SourceTask {
         }
     }
 
+    // the reads in flight are cancelled before their connection closes
     @Override
     public void stop() {
+        if (loop != null) {
+            loop.stop();
+        }
         if (parts != null) {
             try {
                 parts.close();

@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 
 class CatchUpTilePolicyTest {
@@ -45,16 +46,19 @@ class CatchUpTilePolicyTest {
                         part("p", 30, 30, 0),
                         part("q", 10, 19, 1)));
         CatchUpTilePolicy policy =
-                new CatchUpTilePolicy(List.of(new UnitRef(ROUND, 0)), () -> List.copyOf(parts));
+                new CatchUpTilePolicy(
+                        List.of(new UnitRef(ROUND, 0)), () -> List.copyOf(parts), plan -> false);
         WorkItem item = policy.next().orElseThrow();
-        ReadUnit unit = policy.readUnit(item);
+        // what a reader thread reads at each attempt
+        Supplier<ReadUnit> attempts = policy.readUnits(item);
+        ReadUnit unit = attempts.get();
         assertEquals(ReadUnit.Kind.HINTED_TILE, unit.kind());
         assertEquals(IntervalSet.parse("10-19,30"), unit.requiredBlocks());
         assertEquals(List.of("p_10_15_1", "p_16_25_1", "p_30_30_0"), unit.hintedParts());
         // a merge since: the next attempt names the part that holds the blocks now
         parts.removeIf(p -> p.partitionId().equals("p") && p.minBlock() >= 10);
         parts.add(part("p", 10, 30, 2));
-        assertEquals(List.of("p_10_30_2"), policy.readUnit(item).hintedParts());
+        assertEquals(List.of("p_10_30_2"), attempts.get().hintedParts());
     }
 
     @Test
@@ -72,7 +76,8 @@ class CatchUpTilePolicyTest {
                 UnitPolicies.forTask(
                         List.of(new UnitRef(ROUND, 0), new UnitRef(snapshot, 0)),
                         List::of,
-                        Optional.empty());
+                        Optional.empty(),
+                        plan -> false);
         assertEquals(
                 ReadUnit.Kind.TILE,
                 policies.of(UnitKind.SNAPSHOT_TILE)

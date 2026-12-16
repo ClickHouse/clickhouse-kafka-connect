@@ -2,11 +2,11 @@ package com.clickhouse.kafka.connect.source.task.unit;
 
 import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.PlanUnit;
-import com.clickhouse.kafka.connect.source.model.ReadResult;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
 import com.clickhouse.kafka.connect.source.plan.UnitRef;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /** The tiles of the frozen snapshot plans, in the order the connector assigned them. */
@@ -14,8 +14,11 @@ final class SnapshotTilePolicy implements UnitPolicy {
 
     private final TileQueue tiles;
 
-    SnapshotTilePolicy(List<UnitRef> pendingTiles) {
-        this.tiles = new TileQueue(UnitKind.SNAPSHOT_TILE, pendingTiles);
+    /**
+     * @param awaitsCarrier whether a plan's sweep still needs a unit to carry its entries
+     */
+    SnapshotTilePolicy(List<UnitRef> pendingTiles, Predicate<Plan> awaitsCarrier) {
+        this.tiles = new TileQueue(UnitKind.SNAPSHOT_TILE, pendingTiles, awaitsCarrier);
     }
 
     @Override
@@ -42,9 +45,14 @@ final class SnapshotTilePolicy implements UnitPolicy {
     }
 
     @Override
-    public Commit commit(WorkItem item, ReadResult result) {
+    public Commit commit(WorkItem item, int rows) {
         UnitRef tile = tiles.tile(item);
-        return Commit.tile(tile.plan(), tile.unit(), result.rows().size());
+        return Commit.tile(tile.plan(), tile.unit(), rows);
+    }
+
+    @Override
+    public long expectedRows(WorkItem item) {
+        return tiles.tile(item).estimatedRows();
     }
 
     @Override
@@ -55,6 +63,11 @@ final class SnapshotTilePolicy implements UnitPolicy {
     @Override
     public void postpone(WorkItem item) {
         tiles.postpone(item);
+    }
+
+    @Override
+    public void release(WorkItem item) {
+        tiles.release(item);
     }
 
     /** The plan's key expressions, as its key ranges compare them. */

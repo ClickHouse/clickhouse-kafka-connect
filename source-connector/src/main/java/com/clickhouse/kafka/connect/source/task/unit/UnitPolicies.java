@@ -10,6 +10,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /** The task's policies, one per kind it reads. */
@@ -32,11 +33,14 @@ public final class UnitPolicies {
      * fresh first and merged-away last.
      *
      * @param activeParts the table's active parts, which a round's tiles are read from
+     * @param awaitsCarrier whether a plan's sweep still needs a unit to carry its entries: its
+     *     tiles are then handed out one at a time
      */
     public static UnitPolicies forTask(
             List<UnitRef> pendingTiles,
             Supplier<List<Part>> activeParts,
-            Optional<SlotSources> slots) {
+            Optional<SlotSources> slots,
+            Predicate<Plan> awaitsCarrier) {
         List<UnitRef> snapshot = new ArrayList<>();
         List<UnitRef> rounds = new ArrayList<>();
         for (UnitRef tile : pendingTiles) {
@@ -45,8 +49,8 @@ public final class UnitPolicies {
         List<UnitPolicy> policies =
                 new ArrayList<>(
                         List.of(
-                                new SnapshotTilePolicy(snapshot),
-                                new CatchUpTilePolicy(rounds, activeParts)));
+                                new SnapshotTilePolicy(snapshot, awaitsCarrier),
+                                new CatchUpTilePolicy(rounds, activeParts, awaitsCarrier)));
         slots.ifPresent(
                 sources -> {
                     SlotScanner scanner = new SlotScanner(sources);
@@ -54,11 +58,6 @@ public final class UnitPolicies {
                     policies.add(new SlotPolicy(UnitKind.INCREMENTAL_MERGED_AWAY, scanner));
                 });
         return of(policies);
-    }
-
-    /** The policies of a task in {@code snapshot} mode: its tiles not yet delivered. */
-    public static UnitPolicies snapshot(List<UnitRef> pendingTiles) {
-        return of(List.of(new SnapshotTilePolicy(pendingTiles)));
     }
 
     /**

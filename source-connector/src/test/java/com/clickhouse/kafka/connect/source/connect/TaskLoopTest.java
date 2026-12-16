@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
@@ -44,16 +45,24 @@ import com.clickhouse.kafka.connect.source.validation.Validators;
 import com.clickhouse.kafka.connect.source.validation.rules.table.FakeMetadata;
 import dev.failsafe.Failsafe;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import org.apache.kafka.connect.errors.DataException;
 import org.apache.kafka.connect.source.SourceRecord;
 import org.apache.kafka.connect.source.TransactionContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 class TaskLoopTest {
@@ -67,7 +76,9 @@ class TaskLoopTest {
                             "clickhouse.database", "shop",
                             "clickhouse.table", "orders",
                             "topic", "orders",
-                            "coverage.timeout.ms", "5000"));
+                            "coverage.timeout.ms", "5000",
+                            // one reader, so the fakes see one read at a time
+                            "reader.threads", "1"));
 
     private static final ReadShape SHAPE =
             ReadShape.of(List.of(new Column("id", "Int64", "", "", true)));
@@ -77,9 +88,10 @@ class TaskLoopTest {
     private final FakeHistory history = new FakeHistory();
     private String serverVersion = "26.8.1.1";
     private final List<SourceRecord> committedLast = new ArrayList<>();
-    private final List<ReadUnit> reads = new ArrayList<>();
+    private final List<ReadUnit> reads = Collections.synchronizedList(new ArrayList<>());
+    private final List<TaskLoop> loops = new ArrayList<>();
     private final RecordedEvents events = new RecordedEvents();
-    private long now = 1_000_000;
+    private volatile long now = 1_000_000;
 
     private final Clock clock =
             new Clock() {
@@ -172,27 +184,35 @@ class TaskLoopTest {
         RecordBuilder records =
                 new RecordBuilder(
                         current, SHAPE, ConverterChain.builtIn(BuiltInConverters.of(current)));
-        return new TaskLoop(
-                current,
-                assignment,
-                reader,
-                records,
-                metadata,
-                offsets,
-                RuntimeGuards.of(
+        TaskLoop loop =
+                new TaskLoop(
                         current,
-                        Validators.builtIn(),
+                        assignment,
+                        reader,
+                        records,
                         metadata,
-                        history,
-                        metadata.info(),
-                        serverVersion,
+                        offsets,
+                        RuntimeGuards.of(
+                                current,
+                                Validators.builtIn(),
+                                metadata,
+                                history,
+                                metadata.info(),
+                                serverVersion,
+                                Failsafe.none(),
+                                clock),
+                        transactions,
                         Failsafe.none(),
-                        clock),
-                transactions,
-                Failsafe.none(),
-                clock,
-                ms -> now += ms,
-                events);
+                        clock,
+                        ms -> now += ms,
+                        events);
+        loops.add(loop);
+        return loop;
+    }
+
+    @AfterEach
+    void stopLoops() {
+        loops.forEach(TaskLoop::stop);
     }
 
     @Test
@@ -1091,5 +1111,308 @@ class TaskLoopTest {
         TaskLoop loop = loop(incrementalTask(0, 1), u -> rows(u, 2));
         assertEquals(2, loop.poll().size());
         assertEquals(List.of("all_41_41_0"), parts(reads));
+    }
+
+    // --- several readers (reader.threads above 1) ---
+
+    private static final Duration LIMIT = Duration.ofSeconds(20);
+
+    private static SourceConfig readers(SourceConfig base, int threads) {
+        Map<String, String> props = new HashMap<>(base.originalsStrings());
+        props.put("reader.threads", Integer.toString(threads));
+        return new SourceConfig(props);
+    }
+
+    // which tile of the plan a read is for
+    private static int tileOf(Plan plan, ReadUnit unit) {
+        for (PlanUnit planUnit : plan.units()) {
+            if (planUnit.range().equals(unit.range())) {
+                return planUnit.index();
+            }
+        }
+        throw new AssertionError(unit + " isn't a tile of " + plan);
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            if (!latch.await(10, TimeUnit.SECONDS)) {
+                throw new AssertionError("the other reads never ran");
+            }
+        } catch (InterruptedException e) {
+            throw new IllegalStateException("cancelled", e);
+        }
+    }
+
+    // a read that waits until it is cancelled
+    private static ReadResult blockedUntilCancelled(CountDownLatch cancelled) {
+        try {
+            new CountDownLatch(1).await();
+            throw new AssertionError("unreachable");
+        } catch (InterruptedException e) {
+            cancelled.countDown();
+            throw new IllegalStateException("cancelled", e);
+        }
+    }
+
+    private static List<Map<String, ?>> partitions(List<SourceRecord> records) {
+        List<Map<String, ?>> keys = new ArrayList<>();
+        records.forEach(r -> keys.add(r.sourcePartition()));
+        return keys;
+    }
+
+    @Test
+    void unitsReadAtOnceAreSentOneTransactionEachInTheOrderTheyWerePicked() {
+        current = readers(CONFIG, 4);
+        Plan plan = tiles(0, 4);
+        CountDownLatch othersRead = new CountDownLatch(3);
+        TaskLoop loop =
+                loop(
+                        plan,
+                        u -> {
+                            int tile = tileOf(plan, u);
+                            if (tile == 0) {
+                                await(othersRead); // the first pick finishes last
+                            } else {
+                                othersRead.countDown();
+                            }
+                            return rows(u, tile + 1);
+                        });
+        assertTimeoutPreemptively(
+                LIMIT,
+                () -> {
+                    List<Integer> sizes = new ArrayList<>();
+                    for (int poll = 0; poll < 4; poll++) {
+                        sizes.add(loop.poll().size());
+                    }
+                    assertEquals(List.of(1, 2, 3, 4), sizes);
+                });
+        List<Map<String, ?>> units = new ArrayList<>();
+        for (int unit = 0; unit < 4; unit++) {
+            units.add(OffsetKeys.unit(TABLE, "all", 0, 0, unit));
+        }
+        assertEquals(units, partitions(committedLast), "one commit per unit, in pick order");
+        assertEquals(4, reads.size());
+    }
+
+    @Test
+    void oneFailingReaderStopsTheTaskAndTheReadsInFlightAreCancelled() {
+        current = readers(CONFIG, 4);
+        Plan plan = tiles(0, 4);
+        CountDownLatch cancelled = new CountDownLatch(1);
+        AtomicBoolean broken = new AtomicBoolean(true);
+        TaskLoop loop =
+                loop(
+                        plan,
+                        u -> {
+                            int tile = tileOf(plan, u);
+                            if (broken.get() && tile == 0) {
+                                return blockedUntilCancelled(cancelled);
+                            }
+                            if (broken.get() && tile == 2) {
+                                throw new IncompleteReadException("tile 2 broke");
+                            }
+                            return rows(u, 2);
+                        });
+        assertTimeoutPreemptively(
+                LIMIT,
+                () -> {
+                    IncompleteReadException stop =
+                            assertThrows(IncompleteReadException.class, loop::poll);
+                    assertTrue(stop.getMessage().contains("tile 2 broke"), stop.getMessage());
+                    assertTrue(cancelled.await(10, TimeUnit.SECONDS), "tile 0 was cancelled");
+                });
+        assertTrue(committedLast.isEmpty(), "nothing read before the failure is sent");
+        // nothing was remembered: every tile is read and sent again, from the first
+        broken.set(false);
+        assertTimeoutPreemptively(
+                LIMIT,
+                () -> {
+                    for (int poll = 0; poll < 4; poll++) {
+                        assertEquals(2, loop.poll().size());
+                    }
+                });
+        assertEquals(
+                OffsetKeys.unit(TABLE, "all", 0, 0, 0), committedLast.get(0).sourcePartition());
+        assertEquals(4, committedLast.size());
+    }
+
+    // I-14: a slot's blocks count as delivered only once their batch was returned
+    @Test
+    void aFailedBatchLeavesTheSlotBlocksOfEveryUnitInFlightUndelivered() {
+        current = readers(CONFIG, 4);
+        assertEquals(Slots.slotOf(40), Slots.slotOf(55));
+        metadata.parts.add(part(40, 40, 0));
+        metadata.parts.add(part(41, 41, 0));
+        metadata.parts.add(part(55, 55, 0));
+        AtomicBoolean broken = new AtomicBoolean(true);
+        TaskLoop loop =
+                loop(
+                        slotsOnly(),
+                        u -> {
+                            if (broken.get() && u.part().orElseThrow().equals("all_55_55_0")) {
+                                return new ReadResult(
+                                        List.of(
+                                                new ReadRow(
+                                                        RowId.of("all", 55, 0),
+                                                        "all_55_55_0",
+                                                        List.of("not a number"))),
+                                        IntervalSet.empty());
+                            }
+                            return rows(u, 2);
+                        });
+        assertTimeoutPreemptively(
+                LIMIT,
+                () -> {
+                    boolean failed = false;
+                    for (int poll = 0; poll < 3 && !failed; poll++) {
+                        try {
+                            loop.poll();
+                        } catch (DataException e) {
+                            failed = true;
+                        }
+                    }
+                    assertTrue(failed);
+                    broken.set(false);
+                    for (int poll = 0; poll < 5; poll++) {
+                        loop.poll();
+                    }
+                });
+        assertEquals(3, committedLast.size(), "each unit committed once: " + committedLast);
+        SourceRecord slot10 =
+                committedLast.stream()
+                        .filter(
+                                r ->
+                                        r.sourcePartition()
+                                                .equals(
+                                                        OffsetKeys.slot(
+                                                                TABLE, "all", Slots.slotOf(55))))
+                        .reduce((a, b) -> b)
+                        .orElseThrow();
+        assertEquals(
+                Slots.toPositions(Slots.slotOf(40), IntervalSet.parse("40,55")),
+                OffsetCodec.decodeSlot(
+                                OffsetKeys.slot(TABLE, "all", Slots.slotOf(40)),
+                                slot10.sourceOffset())
+                        .positions());
+    }
+
+    @Test
+    void stopCancelsTheReadsInFlightAndAPollWaitingForOneSendsNothing() throws Exception {
+        current = readers(CONFIG, 2);
+        CountDownLatch cancelled = new CountDownLatch(2);
+        CountDownLatch started = new CountDownLatch(2);
+        TaskLoop loop =
+                loop(
+                        tiles(0, 2),
+                        u -> {
+                            started.countDown();
+                            return blockedUntilCancelled(cancelled);
+                        });
+        AtomicReference<List<SourceRecord>> polled = new AtomicReference<>(List.of());
+        Thread poller =
+                new Thread(
+                        () -> {
+                            try {
+                                polled.set(loop.poll());
+                            } catch (InterruptedException e) {
+                                throw new AssertionError(e);
+                            }
+                        });
+        poller.start();
+        assertTrue(started.await(10, TimeUnit.SECONDS));
+        loop.stop();
+        poller.join(10_000);
+        assertNull(polled.get(), "the poll waiting for a read returns nothing");
+        assertTrue(cancelled.await(10, TimeUnit.SECONDS), "both reads were cancelled");
+        assertNull(loop.poll());
+        assertEquals(2, reads.size(), "nothing is read after stop");
+        assertTrue(committedLast.isEmpty());
+    }
+
+    // R25: a sweep's first tile committed carries its plans, so until then one tile is read at once
+    @Test
+    void aSweepWaitingForItsCarrierIsReadOneTileAtATime() throws InterruptedException {
+        current = readers(CONFIG, 4);
+        Plan first = tiles(0, 3);
+        Plan second = tiles(1, 3);
+        TaskLoop loop = loop(Assignments.of(List.of(first, second), 1).get(0), u -> rows(u, 5));
+        List<SourceRecord> carrier = loop.poll();
+        assertEquals(1, reads.size(), "one tile until the sweep is carried");
+        assertEquals(OffsetKeys.sweep(TABLE, "all", 0), carrier.get(2).sourcePartition());
+        assertEquals(5, loop.poll().size());
+        assertEquals(5, reads.size(), "then four at once");
+        for (int poll = 0; poll < 4; poll++) {
+            assertEquals(5, loop.poll().size());
+        }
+        assertEquals(6, committedLast.size());
+    }
+
+    @Test
+    void aUnitKnownToExceedTheRowCapIsReadAlone() {
+        Map<String, String> props = new HashMap<>(readers(CONFIG, 4).originalsStrings());
+        props.put("max.rows.per.transaction", "1000");
+        current = new SourceConfig(props);
+        String huge = "all_41_41_0";
+        metadata.parts.add(part(40, 40, 0));
+        metadata.parts.add(new Part(huge, "all", 41, 41, 0, 5_000, "h"));
+        metadata.parts.add(part(42, 42, 0));
+        metadata.parts.add(part(43, 43, 0));
+        AtomicInteger inFlight = new AtomicInteger();
+        AtomicBoolean hugeInFlight = new AtomicBoolean();
+        List<String> overlaps = Collections.synchronizedList(new ArrayList<>());
+        TaskLoop loop =
+                loop(
+                        slotsOnly(),
+                        u -> {
+                            String part = u.part().orElseThrow();
+                            boolean isHuge = part.equals(huge);
+                            int reading = inFlight.incrementAndGet();
+                            if (isHuge) {
+                                hugeInFlight.set(true);
+                            }
+                            if ((isHuge && reading > 1) || (!isHuge && hugeInFlight.get())) {
+                                overlaps.add(part);
+                            }
+                            try {
+                                Thread.sleep(50);
+                            } catch (InterruptedException e) {
+                                throw new IllegalStateException(e);
+                            }
+                            if (isHuge) {
+                                hugeInFlight.set(false);
+                            }
+                            inFlight.decrementAndGet();
+                            return rows(u, 2);
+                        });
+        assertTimeoutPreemptively(
+                LIMIT,
+                () -> {
+                    for (int poll = 0; poll < 4; poll++) {
+                        assertEquals(2, loop.poll().size());
+                    }
+                });
+        assertEquals(List.of(), overlaps, "read alongside the part above W");
+        assertEquals(4, committedLast.size());
+    }
+
+    @Test
+    void withFourReadersFreshPartsAreStillSentBeforeTilesAndMergedAwayAfter() {
+        current = readers(CONFIG, 4);
+        metadata.parts.add(part(40, 40, 0));
+        metadata.parts.add(part(41, 41, 1));
+        TaskLoop loop = loop(Assignments.of(List.of(plan(1)), 1, true).get(0), u -> rows(u, 2));
+        assertTimeoutPreemptively(
+                LIMIT,
+                () -> {
+                    for (int poll = 0; poll < 3; poll++) {
+                        assertEquals(2, loop.poll().size());
+                    }
+                });
+        assertEquals(
+                List.of(
+                        OffsetKeys.slot(TABLE, "all", Slots.slotOf(40)),
+                        OffsetKeys.unit(TABLE, "all", 0, 0, 0),
+                        OffsetKeys.slot(TABLE, "all", Slots.slotOf(41))),
+                partitions(committedLast));
     }
 }
