@@ -416,6 +416,52 @@ class TaskLoopTest {
                 batch.get(4).sourceOffset());
     }
 
+    private static Plan round(int sweep, int units) {
+        List<PlanUnit> list = new ArrayList<>();
+        for (int i = 0; i < units; i++) {
+            list.add(PlanUnit.tile(i, KeyRange.all(), 10 - i));
+        }
+        return Plan.of(
+                "all",
+                sweep,
+                0,
+                IntervalSet.parse("20-29"),
+                List.of(List.of("id", "UInt64")),
+                list,
+                Map.of());
+    }
+
+    // a round of one plan is named by its sweep entry too, so it's found by probing one key
+    @Test
+    void firstTileOfARoundCarriesItsPlanAndTheSweepEntry() throws InterruptedException {
+        Plan round = round(3, 2);
+        StoredPlan stored = StoredPlan.of(round);
+        TaskLoop loop = loop(Assignments.of(List.of(round), 1).get(0), u -> rows(u, 4));
+        List<SourceRecord> batch = loop.poll();
+        assertEquals(
+                OffsetKeys.plan(TABLE, "all", 3, 0, stored.hash()), batch.get(0).sourcePartition());
+        assertEquals(OffsetKeys.sweep(TABLE, "all", 3), batch.get(1).sourcePartition());
+        assertEquals(OffsetCodec.encodeSweep(List.of(stored)), batch.get(1).sourceOffset());
+        assertEquals(OffsetKeys.unit(TABLE, "all", 3, 0, 0), batch.get(3).sourcePartition());
+        List<SourceRecord> later = loop.poll();
+        assertEquals(
+                OffsetKeys.plan(TABLE, "all", 3, 0, stored.hash()), later.get(0).sourcePartition());
+        assertEquals(OffsetKeys.unit(TABLE, "all", 3, 0, 1), later.get(1).sourcePartition());
+    }
+
+    @Test
+    void aRoundTileOfTwoRowsWaitsUntilItsSweepEntryIsCommitted() throws InterruptedException {
+        Plan round = round(1, 1);
+        TaskLoop loop = loop(Assignments.of(List.of(round), 1).get(0), u -> rows(u, 2));
+        assertNull(loop.poll());
+        assertTrue(committedLast.isEmpty());
+        StoredPlan stored = StoredPlan.of(round);
+        offsets.commit(
+                OffsetKeys.plan(TABLE, "all", 1, 0, stored.hash()), OffsetCodec.encode(stored));
+        offsets.commit(OffsetKeys.sweep(TABLE, "all", 1), OffsetCodec.encodeSweep(List.of(stored)));
+        assertEquals(2, loop.poll().size());
+    }
+
     @Test
     void laterTilesOfTheSweepCarryOnlyTheirPlan() throws InterruptedException {
         TaskLoop loop = loop(Assignments.of(List.of(FIRST, SECOND), 1).get(0), u -> rows(u, 5));

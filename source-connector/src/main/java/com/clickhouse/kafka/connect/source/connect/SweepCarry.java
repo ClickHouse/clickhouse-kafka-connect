@@ -11,12 +11,12 @@ import java.util.Set;
 import org.apache.kafka.connect.storage.OffsetStorageReader;
 
 /**
- * The sweeps of several plans not yet committed whole. A plan's entry is named by its hash, so a
- * plan with no committed unit can't be found in the offsets; the first unit committed of such a
- * sweep therefore carries every plan entry and the sweep entry that names them. Only the task that
- * holds all the sweep's plans carries it; the others wait until they read it committed. After that,
- * a task's later units commit as usual: a task's transactions commit in order, so none of them is
- * ever committed without its sweep's plans.
+ * The sweeps named by a sweep entry (several plans, or a catch-up round) not yet committed whole. A
+ * plan's entry is named by its hash, so a plan with no committed unit can't be found in the
+ * offsets; the first unit committed of such a sweep therefore carries every plan entry and the
+ * sweep entry that names them. Only the task that holds all the sweep's plans carries it; the
+ * others wait until they read it committed. After that, a task's later units commit as usual: a
+ * task's transactions commit in order, so none of them is ever committed without its sweep's plans.
  */
 final class SweepCarry {
 
@@ -38,8 +38,8 @@ final class SweepCarry {
     }
 
     /**
-     * Whether a unit of {@code plan} may commit now: its sweep has one plan or is committed whole,
-     * or this task carries it with the unit ({@link #toCarry}).
+     * Whether a unit of {@code plan} may commit now: its sweep needs no sweep entry or is committed
+     * whole, or this task carries it with the unit ({@link #toCarry}).
      */
     boolean mayCommit(Plan plan) {
         return isWhole(plan) || assignment.carriedSweep(plan).isPresent();
@@ -72,7 +72,7 @@ final class SweepCarry {
     }
 
     private boolean isWhole(Plan plan) {
-        return assignment.sweepOf(plan).hashes().size() == 1
+        return !assignment.sweepOf(plan).namedByEntry()
                 || carried.contains(id(plan))
                 || view.sweepCommitted(plan.partition(), plan.sweep());
     }

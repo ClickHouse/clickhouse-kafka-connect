@@ -74,7 +74,7 @@ public final class OffsetStore {
     }
 
     /**
-     * Whether a sweep of several plans is committed whole: its sweep entry names exactly these
+     * Whether a sweep named by a sweep entry is committed whole: the entry names exactly these
      * plans, and every plan entry is committed. Then any unit of it may commit without carrying
      * them.
      *

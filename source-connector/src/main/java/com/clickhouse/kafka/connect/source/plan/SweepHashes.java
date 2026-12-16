@@ -1,5 +1,6 @@
 package com.clickhouse.kafka.connect.source.plan;
 
+import com.clickhouse.kafka.connect.source.model.Plan;
 import java.util.List;
 import java.util.Objects;
 
@@ -36,6 +37,15 @@ public final class SweepHashes {
     /** The plan hashes, by plan index; their count is the sweep's plan count. */
     public List<String> hashes() {
         return hashes;
+    }
+
+    /**
+     * Whether the sweep is named in the offsets by a sweep entry, which its first committed unit
+     * carries with every plan entry: a sweep of several plans, and every catch-up round, so a round
+     * is found by probing one key.
+     */
+    public boolean namedByEntry() {
+        return hashes.size() > 1 || Plan.isRound(sweep);
     }
 
     @Override

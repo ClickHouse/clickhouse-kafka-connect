@@ -116,8 +116,9 @@ public final class TaskAssignment {
     }
 
     /**
-     * Every plan of {@code plan}'s sweep, by plan index, when the sweep has several and this task
-     * holds them all: then this task is the one that commits them with its first unit of the sweep.
+     * Every plan of {@code plan}'s sweep, by plan index, when the sweep is named by a sweep entry
+     * and this task holds all its plans: then this task commits them, and the entry, with its first
+     * unit of the sweep.
      */
     public Optional<List<Plan>> carriedSweep(Plan plan) {
         SweepHashes sweep = sweepOf(plan);
@@ -128,7 +129,7 @@ public final class TaskAssignment {
             }
         }
         held.sort(Comparator.comparingInt(Plan::index));
-        if (sweep.hashes().size() == 1 || held.size() != sweep.hashes().size()) {
+        if (!sweep.namedByEntry() || held.size() != sweep.hashes().size()) {
             return Optional.empty();
         }
         return Optional.of(held);
