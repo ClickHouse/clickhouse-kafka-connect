@@ -14,12 +14,22 @@ public final class TaskAssignment {
     private final List<UnitRef> units;
     private final List<Plan> plans;
     private final List<Plan> sweepPlans;
+    private final List<Integer> slots;
 
     /**
      * @param sweepPlans every plan of each partition's sweep this task touches, with its own
      */
     public TaskAssignment(int taskId, List<UnitRef> units, List<Plan> sweepPlans) {
+        this(taskId, units, sweepPlans, List.of());
+    }
+
+    /**
+     * @param slots the slots whose new blocks this task reads, in every partition
+     */
+    public TaskAssignment(
+            int taskId, List<UnitRef> units, List<Plan> sweepPlans, List<Integer> slots) {
         this.taskId = taskId;
+        this.slots = List.copyOf(slots);
         this.units = List.copyOf(units);
         this.sweepPlans = List.copyOf(sweepPlans);
         List<Plan> plans = new ArrayList<>();
@@ -37,6 +47,10 @@ public final class TaskAssignment {
 
     public List<UnitRef> units() {
         return units;
+    }
+
+    public List<Integer> slots() {
+        return slots;
     }
 
     /** Every plan of the sweeps of its units, its own included. */

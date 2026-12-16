@@ -51,4 +51,12 @@ class TaskConfigsTest {
         config.put(TaskConfigs.ASSIGNMENT, "{\"plans\": [\"{}\"], \"units\": []}");
         assertThrows(IdentityConflictException.class, () -> TaskConfigs.decode(config));
     }
+
+    @Test
+    void taskConfigRoundTripsSlots() {
+        TaskAssignment task = TaskAssigner.assign(List.of(PLAN), 4, true).get(1);
+        assertEquals(
+                List.of(1, 5, 9, 13),
+                TaskConfigs.decode(TaskConfigs.encode(Map.of(), task)).slots());
+    }
 }

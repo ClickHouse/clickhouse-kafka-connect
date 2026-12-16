@@ -26,6 +26,7 @@ public final class TaskConfigs {
 
     private static final String PLANS = "plans";
     private static final String UNITS = "units";
+    private static final String SLOTS = "slots";
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -41,6 +42,8 @@ public final class TaskConfigs {
         for (UnitRef unit : task.units()) {
             units.addArray().add(task.sweepPlans().indexOf(unit.plan())).add(unit.unit());
         }
+        ArrayNode slots = assignment.putArray(SLOTS);
+        task.slots().forEach(slots::add);
         Map<String, String> config = new HashMap<>(connector);
         config.put(TASK_ID, Integer.toString(task.taskId()));
         config.put(ASSIGNMENT, assignment.toString());
@@ -62,7 +65,11 @@ public final class TaskConfigs {
             for (JsonNode unit : assignment.get(UNITS)) {
                 units.add(new UnitRef(plans.get(unit.get(0).intValue()), unit.get(1).intValue()));
             }
-            return new TaskAssignment(Integer.parseInt(config.get(TASK_ID)), units, plans);
+            List<Integer> slots = new ArrayList<>();
+            for (JsonNode slot : assignment.get(SLOTS)) {
+                slots.add(slot.intValue());
+            }
+            return new TaskAssignment(Integer.parseInt(config.get(TASK_ID)), units, plans, slots);
         } catch (JsonProcessingException | RuntimeException e) {
             throw new IdentityConflictException("the task's assignment is unreadable", e);
         }

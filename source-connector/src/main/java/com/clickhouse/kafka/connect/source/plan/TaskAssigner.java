@@ -1,6 +1,7 @@
 package com.clickhouse.kafka.connect.source.plan;
 
 import com.clickhouse.kafka.connect.source.model.Plan;
+import com.clickhouse.kafka.connect.source.model.Slots;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -13,8 +14,16 @@ public final class TaskAssigner {
 
     private TaskAssigner() {}
 
-    /** At least one task, and never more than there are units. */
+    /** Tiles only: at least one task, and never more than there are units. */
     public static List<TaskAssignment> assign(List<Plan> plans, int maxTasks) {
+        return assign(plans, maxTasks, false);
+    }
+
+    /**
+     * With {@code slots}, the new blocks too: slot {@code s} goes to task {@code s mod tasks}, so
+     * up to 16 tasks get slots and any beyond read tiles only (hld-v4 §8.3).
+     */
+    public static List<TaskAssignment> assign(List<Plan> plans, int maxTasks, boolean slots) {
         List<UnitRef> units = new ArrayList<>();
         for (Plan plan : plans) {
             for (int i = 0; i < plan.units().size(); i++) {
@@ -23,7 +32,9 @@ public final class TaskAssigner {
         }
         // stable: equal units keep plan order
         units.sort(Comparator.comparingLong(UnitRef::estimatedRows).reversed());
-        int tasks = Math.max(1, Math.min(maxTasks, units.size()));
+        int forTiles = Math.min(maxTasks, units.size());
+        int forSlots = slots ? Math.min(maxTasks, Slots.COUNT) : 1;
+        int tasks = Math.max(1, Math.max(forTiles, forSlots));
         List<List<UnitRef>> assigned = new ArrayList<>();
         long[] load = new long[tasks];
         for (int t = 0; t < tasks; t++) {
@@ -41,7 +52,15 @@ public final class TaskAssigner {
         }
         List<TaskAssignment> result = new ArrayList<>();
         for (int t = 0; t < tasks; t++) {
-            result.add(new TaskAssignment(t, assigned.get(t), sweepPlans(plans, assigned.get(t))));
+            List<Integer> owned = new ArrayList<>();
+            for (int slot = 0; slots && slot < Slots.COUNT; slot++) {
+                if (Slots.taskOf(slot, tasks) == t) {
+                    owned.add(slot);
+                }
+            }
+            result.add(
+                    new TaskAssignment(
+                            t, assigned.get(t), sweepPlans(plans, assigned.get(t)), owned));
         }
         return result;
     }

@@ -1,14 +1,17 @@
 package com.clickhouse.kafka.connect.source.plan;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.KeyRange;
 import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.PlanUnit;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
@@ -67,5 +70,37 @@ class TaskAssignerTest {
         assertEquals(
                 List.of(1),
                 tasks.get(1).units().stream().map(UnitRef::unit).collect(Collectors.toList()));
+    }
+
+    @Test
+    void slotsGoRoundTheTasks() {
+        for (int tasks : new int[] {1, 2, 3, 4, 16, 20}) {
+            List<TaskAssignment> assigned = TaskAssigner.assign(List.of(), tasks, true);
+            assertEquals(Math.min(tasks, 16), assigned.size(), tasks + " tasks");
+            Set<Integer> all = new HashSet<>();
+            for (TaskAssignment task : assigned) {
+                for (int slot : task.slots()) {
+                    assertEquals(task.taskId(), slot % assigned.size());
+                    assertTrue(all.add(slot), "slot " + slot + " twice");
+                }
+            }
+            assertEquals(16, all.size());
+        }
+    }
+
+    @Test
+    void tasksBeyondSixteenReadTilesOnly() {
+        List<TaskAssignment> tasks =
+                TaskAssigner.assign(List.of(plan("a", new long[20])), 20, true);
+        assertEquals(20, tasks.size());
+        assertEquals(List.of(), tasks.get(16).slots());
+        assertEquals(List.of(0), tasks.get(0).slots());
+    }
+
+    @Test
+    void snapshotModeHasNoSlots() {
+        for (TaskAssignment task : TaskAssigner.assign(List.of(plan("a", 5, 5)), 4, false)) {
+            assertEquals(List.of(), task.slots());
+        }
     }
 }
