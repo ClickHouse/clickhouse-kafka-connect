@@ -13,6 +13,8 @@ description = "The official ClickHouse Apache Kafka Connect source connector."
 
 repositories {
     mavenCentral()
+    // the Schema Registry converters the integration tests round-trip records through
+    maven("https://packages.confluent.io/maven/")
 }
 
 // client-v2 uses the maintained at.yawk.lz4 fork; kafka-clients declares the original
@@ -84,6 +86,10 @@ testing {
                 implementation(libs.testcontainers.clickhouse)
                 implementation(libs.testcontainers.kafka)
                 implementation(libs.jackson.databind)
+                implementation(libs.kafka.source.connect.json)
+                implementation(libs.kafka.connect.avro.converter)
+                implementation(libs.kafka.connect.json.schema.converter)
+                implementation(libs.kafka.connect.protobuf.converter)
             }
             targets.all {
                 testTask.configure {

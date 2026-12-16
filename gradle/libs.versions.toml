@@ -44,6 +44,7 @@ protobufPlugin = "0.10.0"
 kafka-connect-api = { module = "org.apache.kafka:connect-api", version.ref = "kafka" }
 kafka-connect-json = { module = "org.apache.kafka:connect-json", version.ref = "kafka" }
 kafka-source-connect-api = { module = "org.apache.kafka:connect-api", version.ref = "kafkaSource" }
+kafka-source-connect-json = { module = "org.apache.kafka:connect-json", version.ref = "kafkaSource" }
 clickhouse-client-v2-source = { module = "com.clickhouse:client-v2", version.ref = "clickHouseDriverSource" }
 failsafe = { module = "dev.failsafe:failsafe", version.ref = "failsafe" }
 clickhouse-client = { module = "com.clickhouse:clickhouse-client", version.ref = "clickHouseDriver" }
@@ -86,6 +87,7 @@ kafka-schema-registry = { module = "io.confluent:kafka-schema-registry", version
 kafka-schema-serializer = { module = "io.confluent:kafka-schema-serializer", version.ref = "confluentPlatform" }
 kafka-connect-avro-converter = { module = "io.confluent:kafka-connect-avro-converter", version.ref = "confluentPlatform" }
 kafka-avro-serializer = { module = "io.confluent:kafka-avro-serializer", version.ref = "confluentPlatform" }
+kafka-connect-json-schema-converter = { module = "io.confluent:kafka-connect-json-schema-converter", version.ref = "confluentPlatform" }
 
 # Protobuf
 protobuf-java = { module = "com.google.protobuf:protobuf-java", version.ref = "libprotobuf" }
