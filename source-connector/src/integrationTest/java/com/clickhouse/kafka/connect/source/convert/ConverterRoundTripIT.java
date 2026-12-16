@@ -66,7 +66,8 @@ class ConverterRoundTripIT {
                     + " m_n Map(String, Nullable(Int32)), p Point, r Ring, ls LineString,"
                     + " poly Polygon, mpoly MultiPolygon, saf SimpleAggregateFunction(max, Int32),"
                     + " m_t Map(String, Tuple(a Int32, b String)), t_n Tuple(a Nullable(Int32), b String),"
-                    + " n_dt Nullable(Date)";
+                    + " n_dt Nullable(Date), `my col` Int32, t_sp Tuple(`x y` Int32, b String),"
+                    + " nst Nested(a Int32, b String), `1c` Int32";
 
     private static final List<String> ROWS =
             List.of(
@@ -90,14 +91,15 @@ class ConverterRoundTripIT {
                             + " map('123e4567-e89b-12d3-a456-426614174000', 'u'),"
                             + " map('2024-02-29', 'leap'), map('k', [1, 2]), map('n', NULL, 'v', 3),"
                             + " (1.5, -2), [(0, 0), (1, 1)], [(0, 0), (2, 2)], [[(0, 0), (1, 0), (1, 1)]],"
-                            + " [[[(0, 0), (1, 0), (1, 1)]]], 9, map('k', (1, 'a')), (1, 'x'), '2024-01-01')",
+                            + " [[[(0, 0), (1, 0), (1, 1)]]], 9, map('k', (1, 'a')), (1, 'x'), '2024-01-01',"
+                            + " 5, (1, 'a'), [1, 2], ['x', 'y'], 7)",
                     "(2, false, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, nan, -0.0, '', '',"
                             + " '00000000-0000-0000-0000-000000000000', '0.0.0.0', '::', '1970-01-01',"
                             + " '1970-01-01', '1970-01-01 00:00:00', '1970-01-01 00:00:00',"
                             + " '1970-01-01 00:00:00', '1970-01-01 00:00:00', 'a', 'x', '', NULL,"
                             + " NULL, NULL, NULL, [], [], [], [], [], (0, ''), (0, ''), map(), map(),"
                             + " map(), map(), map(), map(), (nan, -0.0), [(-0.0, 0)], [(nan, 0)],"
-                            + " [[(-0.0, 0)]], [[[(-0.0, 0)]]], 0, map(), (NULL, ''), NULL)",
+                            + " [[(-0.0, 0)]], [[[(-0.0, 0)]]], 0, map(), (NULL, ''), NULL, 0, (0, ''), [], [], 0)",
                     "(3, true, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0.01, 0.0001, 0.0000000001,"
                             + " 0.00000000000000000001, inf, -inf, 'x', 'abcd',"
                             + " 'ffffffff-ffff-ffff-ffff-ffffffffffff', '1.2.3.4', '::ffff:1.2.3.4',"
@@ -106,13 +108,17 @@ class ConverterRoundTripIT {
                             + " '2000-01-01 00:00:00.000000001', 'a', 'y', 'z', 0, 'zero', 0, NULL,"
                             + " [0], [NULL], ['a'], [[]], [(0, '')], (1, 'a'), (1, 'b'), map('', 0),"
                             + " map(0, ''), map('00000000-0000-0000-0000-000000000000', ''),"
-                            + " map('1970-01-01', ''), map('', []), map('', 0), (0, 0), [], [], [], [], -1, map('', (0, '')), (0, 'z'), NULL)");
+                            + " map('1970-01-01', ''), map('', []), map('', 0), (0, 0), [], [], [], [], -1,"
+                            + " map('', (0, '')), (0, 'z'), NULL, -1, (-1, ''), [0], [''], -1)");
 
     // the geometry types are made of Float64
     private static final Set<String> FLOATS = Set.of("f32", "f64", "p", "r", "ls", "poly", "mpoly");
     private static final Set<String> DECIMALS = Set.of("d32", "d64", "d128", "d256", "n_d");
     private static final Set<String> BIG_INTEGERS = Set.of("u64", "i128", "u128", "i256", "u256");
     private static final Set<String> NESTED_ARRAYS = Set.of("aa", "poly", "mpoly");
+    // a flattened Nested column is named nst.a; Avro and Protobuf names are identifiers
+    private static final Set<String> NOT_IDENTIFIERS =
+            Set.of("my col", "t_sp", "nst.a", "nst.b", "1c");
     private static final String LABEL_LOSS = ": name ";
     private static final String CONVERTER_CAPABILITY = "column.converter-capability";
 
@@ -183,7 +189,12 @@ class ConverterRoundTripIT {
                         .violations()
                         .stream()
                         .filter(v -> v.ruleId().equals(CONVERTER_CAPABILITY))
-                        .map(v -> v.message().split(" ")[1])
+                        .map(
+                                v ->
+                                        v.message()
+                                                .substring(
+                                                        "column ".length(),
+                                                        v.message().indexOf(" (")))
                         .collect(Collectors.toCollection(TreeSet::new));
     }
 
@@ -202,17 +213,21 @@ class ConverterRoundTripIT {
                         textModes ? Set.of() : BIG_INTEGERS,
                         textModes ? Set.of() : Set.of("m_i", "m_d"));
             case AVRO:
-                return Set.of();
+                return NOT_IDENTIFIERS;
             case PROTOBUF:
                 // a null scalar comes back as 0 or empty, a null array element fails
                 return union(
+                        NOT_IDENTIFIERS,
                         NESTED_ARRAYS,
                         Set.of("a_n", "n_i32", "n_s", "t_n", "m_n"),
                         textModes ? Set.of() : Set.of("m_a"));
             case PROTOBUF_OPTIONAL_NULLABLES:
                 // a Map's values aren't fields: Nullable or array values still don't come back
                 return union(
-                        NESTED_ARRAYS, Set.of("a_n"), textModes ? Set.of() : Set.of("m_a", "m_n"));
+                        NOT_IDENTIFIERS,
+                        NESTED_ARRAYS,
+                        Set.of("a_n"),
+                        textModes ? Set.of() : Set.of("m_a", "m_n"));
             default:
                 throw new IllegalArgumentException(converter.name());
         }

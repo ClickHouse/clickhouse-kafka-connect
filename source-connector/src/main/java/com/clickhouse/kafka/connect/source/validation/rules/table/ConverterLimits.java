@@ -4,6 +4,7 @@ import com.clickhouse.kafka.connect.source.config.SupportedConverter;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiFunction;
+import java.util.regex.Pattern;
 import org.apache.kafka.connect.data.Date;
 import org.apache.kafka.connect.data.Decimal;
 import org.apache.kafka.connect.data.Field;
@@ -32,10 +33,15 @@ final class ConverterLimits {
         VALUE
     }
 
+    private static final Pattern IDENTIFIER = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
+    private static final String NOT_AN_IDENTIFIER =
+            "Avro and Protobuf take only names of letters, digits and _ that don't start with a"
+                    + " digit";
+
     private ConverterLimits() {}
 
-    /** Why {@code converter} can't write a column of {@code schema} exactly. */
-    static Optional<String> of(RecordConverter converter, Schema schema) {
+    /** Why {@code converter} can't write the column {@code name} of {@code schema} exactly. */
+    static Optional<String> of(RecordConverter converter, String name, Schema schema) {
         SupportedConverter supported = converter.converter();
         switch (supported) {
             case JSON:
@@ -43,12 +49,45 @@ final class ConverterLimits {
             case JSON_SCHEMA:
                 return json(schema, converter, true);
             case AVRO:
-                return Optional.empty();
+                return identifiers(name, schema);
             case PROTOBUF:
-                return protobuf(schema, converter, converter.flag(OPTIONAL_FOR_NULLABLES, false));
+                return identifiers(name, schema)
+                        .or(
+                                () ->
+                                        protobuf(
+                                                schema,
+                                                converter,
+                                                converter.flag(OPTIONAL_FOR_NULLABLES, false)));
             default:
                 throw new IllegalStateException("no limits for " + supported);
         }
+    }
+
+    // Avro and Protobuf refuse other names when they write the schema, at the first record; Avro's
+    // scrub.invalid.names renames them instead
+    private static Optional<String> identifiers(String name, Schema column) {
+        if (!IDENTIFIER.matcher(name).matches()) {
+            return Optional.of(
+                    NOT_AN_IDENTIFIER + "; rename the column, or use the JSON converter");
+        }
+        return first(
+                column,
+                Slot.FIELD,
+                (schema, slot) ->
+                        schema.type() == Schema.Type.STRUCT
+                                ? schema.fields().stream()
+                                        .map(Field::name)
+                                        .filter(n -> !IDENTIFIER.matcher(n).matches())
+                                        .findFirst()
+                                        .map(
+                                                n ->
+                                                        "its element "
+                                                                + n
+                                                                + ": "
+                                                                + NOT_AN_IDENTIFIER
+                                                                + "; rename the Tuple element, or"
+                                                                + " use the JSON converter")
+                                : Optional.empty());
     }
 
     private static Optional<String> json(

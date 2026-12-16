@@ -42,7 +42,7 @@ final class ConverterCapabilityRule extends AbstractRule<ColumnOfTable> {
 
     private Optional<Violation> limit(
             Column column, RecordConverter converter, Schema schema, String where) {
-        return ConverterLimits.of(converter, schema)
+        return ConverterLimits.of(converter, column.name(), schema)
                 .flatMap(
                         limit ->
                                 violation(

@@ -126,6 +126,59 @@ class ConverterCapabilityRuleTest {
         assertRefused("f", "use the Avro or Protobuf converter");
     }
 
+    private static final String RENAME = "rename the column, or use the JSON converter";
+
+    @ParameterizedTest
+    @ValueSource(strings = {"my col", "nst.a", "1c", "é"})
+    void avroAndProtobufRefuseAColumnNameThatIsntAnIdentifier(String name) {
+        converter(AVRO);
+        column(name, "Int32");
+        assertRefused(name, RENAME);
+        converter(PROTOBUF, "optional.for.nullables", "true");
+        assertRefused(name, RENAME);
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "Tuple(`x y` Int32, b String)",
+                "Array(Tuple(a Int32, `b-c` String))",
+                "Map(String, Tuple(a Int32, `1b` String))"
+            })
+    void avroAndProtobufRefuseATupleElementNameThatIsntAnIdentifier(String type) {
+        converter(AVRO);
+        column("t", type);
+        assertRefused("t", "rename the Tuple element");
+        converter(PROTOBUF, "optional.for.nullables", "true");
+        assertRefused("t", "rename the Tuple element");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {JSON, JSON_SCHEMA})
+    void theJsonConvertersTakeAnyName(String className) {
+        converter(className);
+        column("my col", "Int32");
+        column("t", "Tuple(`x y` Int32, b String)");
+        assertEquals(List.of(), problems());
+    }
+
+    @Test
+    void avroAndProtobufTakeIdentifiers() {
+        converter(AVRO);
+        column("_my_col1", "Tuple(Int32, b_2 String)");
+        column("n", "Nested(a Int32, b String)");
+        assertEquals(List.of(), problems());
+    }
+
+    @Test
+    void aKeyColumnsNameIsCheckedWithTheKeyConverter() {
+        converter(JSON);
+        keyConverter(AVRO);
+        settings.put("record.key.columns", "my col");
+        column("my col", "Int32");
+        assertRefused("my col", RENAME);
+    }
+
     @Test
     void avroSendsEveryType() {
         converter(AVRO);
