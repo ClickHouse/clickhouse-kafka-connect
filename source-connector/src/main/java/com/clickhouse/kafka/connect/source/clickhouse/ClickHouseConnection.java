@@ -1,0 +1,113 @@
+package com.clickhouse.kafka.connect.source.clickhouse;
+
+import com.clickhouse.client.api.Client;
+import com.clickhouse.client.api.data_formats.ClickHouseBinaryFormatReader;
+import com.clickhouse.client.api.query.GenericRecord;
+import com.clickhouse.client.api.query.QueryResponse;
+import com.clickhouse.client.api.query.QuerySettings;
+import com.clickhouse.data.ClickHouseFormat;
+import com.clickhouse.kafka.connect.source.config.SourceConfig;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+
+/**
+ * The connector's connection to ClickHouse. Queries take server-side parameters ({@code
+ * {name:Type}}) instead of literals. The client never retries on its own: the connector retries
+ * whole reads, so a half-read result is never used.
+ */
+public final class ClickHouseConnection implements AutoCloseable {
+
+    // Appended to every read, so a user profile can't shorten a result: LIMIT or an overflow mode
+    // of "break" would silently drop rows (parts, columns, unit rows), so limits must throw. It's
+    // in the query's SETTINGS clause because client-v2 0.11.3 doesn't pass "limit" on as a server
+    // setting. All exist on the minimum supported server (25.8).
+    static final String COMPLETE_RESULTS =
+            " SETTINGS limit = 0, offset = 0, result_overflow_mode = 'throw',"
+                    + " read_overflow_mode = 'throw', read_overflow_mode_leaf = 'throw',"
+                    + " timeout_overflow_mode = 'throw', timeout_overflow_mode_leaf = 'throw',"
+                    + " additional_table_filters = {}, additional_result_filter = '',"
+                    + " enable_parallel_replicas = 0, max_parallel_replicas = 1";
+
+    private final Client client;
+
+    private ClickHouseConnection(Client client) {
+        this.client = client;
+    }
+
+    public static ClickHouseConnection open(SourceConfig config) {
+        Client client =
+                new Client.Builder()
+                        .addEndpoint(config.url())
+                        .setUsername(config.user())
+                        .setPassword(config.password())
+                        .setDefaultDatabase(config.database())
+                        .setConnectTimeout(10, ChronoUnit.SECONDS)
+                        .setSocketTimeout(config.socketTimeoutMs(), ChronoUnit.MILLIS)
+                        .setMaxRetries(0)
+                        .compressServerResponse(true)
+                        .setClientName("clickhouse-kafka-connect-source")
+                        .build();
+        return new ClickHouseConnection(client);
+    }
+
+    /** Runs a small read and returns all its rows. */
+    public List<GenericRecord> query(String sql, Map<String, Object> params) {
+        return client.queryAll(sql + COMPLETE_RESULTS, params);
+    }
+
+    /** Runs a statement that returns no rows, e.g. DDL in tests. */
+    public void execute(String sql) {
+        client.queryAll(sql);
+    }
+
+    /**
+     * Streams a query's rows in {@code RowBinaryWithNamesAndTypes} through {@code handler}. The
+     * response is closed when the handler returns; the client reports an error that arrives in the
+     * middle of the stream as an exception from the reader.
+     */
+    public <T> T stream(
+            String sql,
+            Map<String, Object> params,
+            Map<String, String> serverSettings,
+            Function<ClickHouseBinaryFormatReader, T> handler) {
+        QuerySettings settings =
+                new QuerySettings().setFormat(ClickHouseFormat.RowBinaryWithNamesAndTypes);
+        serverSettings.forEach(settings::serverSetting);
+        QueryResponse response = client.query(sql + COMPLETE_RESULTS, params, settings).join();
+        RuntimeException failure = null;
+        try {
+            return handler.apply(client.newBinaryFormatReader(response));
+        } catch (RuntimeException e) {
+            failure = e;
+            throw e;
+        } finally {
+            close(response, failure);
+        }
+    }
+
+    private static void close(QueryResponse response, RuntimeException failure) {
+        try {
+            response.close();
+        } catch (Exception e) {
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            if (failure != null) {
+                failure.addSuppressed(e);
+            } else {
+                throw new IllegalStateException("closing the query response failed", e);
+            }
+        }
+    }
+
+    public String serverVersion() {
+        return query("SELECT version() AS v", Map.of()).get(0).getString("v");
+    }
+
+    @Override
+    public void close() {
+        client.close();
+    }
+}

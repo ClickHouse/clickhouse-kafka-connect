@@ -1,0 +1,122 @@
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
+
+plugins {
+    `java-library`
+    id("com.gradleup.shadow")
+    id("com.diffplug.spotless")
+}
+
+group = "com.clickhouse.kafka"
+version = file("VERSION").readText().trim()
+description = "The official ClickHouse Apache Kafka Connect source connector."
+
+repositories {
+    mavenCentral()
+}
+
+// client-v2 uses the maintained at.yawk.lz4 fork; kafka-clients declares the original
+// org.lz4 artifact with the same capability. Pick the fork, as the root build does.
+configurations.all {
+    resolutionStrategy.capabilitiesResolution.withCapability("org.lz4:lz4-java") {
+        val fork = candidates.firstOrNull {
+            (it.id as? ModuleComponentIdentifier)?.group == "at.yawk.lz4"
+        }
+        if (fork != null) select(fork)
+    }
+}
+
+dependencies {
+    // Provided by the Connect worker at runtime.
+    compileOnly(libs.kafka.source.connect.api)
+
+    implementation(libs.jackson.databind)
+    implementation(libs.clickhouse.client.v2.source)
+    implementation(libs.failsafe)
+
+    testImplementation(libs.kafka.source.connect.api)
+    testImplementation(platform(libs.junit.bom))
+    testImplementation(libs.junit.jupiter)
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+tasks.withType<JavaCompile>().configureEach {
+    options.release.set(11)
+    options.encoding = "UTF-8"
+    options.compilerArgs.addAll(listOf("-Xlint:all,-serial,-processing", "-Werror"))
+}
+
+val generateVersionFile = tasks.register("generateVersionFile") {
+    val artifactVersion = project.version.toString()
+    val outputDir = layout.buildDirectory.dir("generated/sources/version/java/main")
+    inputs.property("version", artifactVersion)
+    outputs.dir(outputDir)
+    doLast {
+        val file = outputDir.get().file("com/clickhouse/kafka/connect/source/Version.java").asFile
+        file.parentFile.mkdirs()
+        file.writeText(
+            """
+            package com.clickhouse.kafka.connect.source;
+
+            final class Version {
+                static final String ARTIFACT_VERSION = "$artifactVersion";
+
+                private Version() {}
+            }
+            """.trimIndent() + "\n"
+        )
+    }
+}
+
+sourceSets.main {
+    java.srcDir(generateVersionFile)
+}
+
+testing {
+    suites {
+        register<JvmTestSuite>("integrationTest") {
+            useJUnitJupiter(libs.versions.junitJupiter.get())
+            dependencies {
+                implementation(project())
+                implementation(libs.kafka.source.connect.api)
+                implementation(libs.clickhouse.client.v2.source)
+                implementation(libs.testcontainers.clickhouse)
+            }
+            targets.all {
+                testTask.configure {
+                    shouldRunAfter(tasks.test)
+                    // the root integrationTest --tests <sink test> also runs this task
+                    filter.isFailOnNoMatchingTests = false
+                    System.getenv("CLICKHOUSE_VERSION")?.let { systemProperty("clickhouse.version", it) }
+                }
+            }
+        }
+    }
+}
+
+tasks.test {
+    useJUnitPlatform()
+    // `./gradlew test --tests <sink test>` from the root also runs this task; no match here is fine.
+    filter.isFailOnNoMatchingTests = false
+    testLogging {
+        events("failed")
+        exceptionFormat = TestExceptionFormat.FULL
+    }
+}
+
+tasks.shadowJar {
+    archiveBaseName.set("clickhouse-kafka-connect-source")
+    mergeServiceFiles()
+    dependencies {
+        exclude(dependency("org.apache.kafka:.*"))
+        exclude(dependency("org.slf4j:.*"))
+    }
+}
+
+spotless {
+    java {
+        target("src/**/*.java")
+        googleJavaFormat().aosp()
+        removeUnusedImports()
+    }
+}

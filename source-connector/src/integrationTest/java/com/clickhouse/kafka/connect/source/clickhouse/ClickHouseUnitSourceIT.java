@@ -1,0 +1,299 @@
+package com.clickhouse.kafka.connect.source.clickhouse;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.clickhouse.kafka.connect.source.config.SourceConfig;
+import com.clickhouse.kafka.connect.source.model.IntervalSet;
+import com.clickhouse.kafka.connect.source.model.KeyRange;
+import com.clickhouse.kafka.connect.source.model.Part;
+import com.clickhouse.kafka.connect.source.model.ReadResult;
+import com.clickhouse.kafka.connect.source.model.ReadRow;
+import com.clickhouse.kafka.connect.source.model.ReadUnit;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class ClickHouseUnitSourceIT {
+
+    private static final String BLOCK_SETTINGS =
+            " SETTINGS enable_block_number_column = 1, enable_block_offset_column = 1";
+
+    private ClickHouseConnection connection;
+    private String database;
+
+    @BeforeEach
+    void createDatabase() {
+        connection = ClickHouseServer.connect();
+        database = ClickHouseServer.newDatabase(connection);
+    }
+
+    @AfterEach
+    void dropDatabase() {
+        connection.execute("DROP DATABASE IF EXISTS " + database);
+        connection.close();
+    }
+
+    private void sql(String statement) {
+        connection.execute(statement.replace("{db}", database));
+    }
+
+    private ClickHouseUnitSource source(String table) {
+        SourceConfig config = new SourceConfig(ClickHouseServer.props(database, table));
+        ClickHouseMetadata metadata = new ClickHouseMetadata(connection, config);
+        return new ClickHouseUnitSource(connection, config, metadata.columns());
+    }
+
+    private List<Part> parts(String table) {
+        SourceConfig config = new SourceConfig(ClickHouseServer.props(database, table));
+        return new ClickHouseMetadata(connection, config).activeParts();
+    }
+
+    private IntervalSet closedSet(String table) {
+        IntervalSet blocks = IntervalSet.empty();
+        for (Part part : parts(table)) {
+            blocks = blocks.union(IntervalSet.range(part.minBlock(), part.maxBlock()));
+        }
+        return blocks;
+    }
+
+    private static List<Long> ids(ReadResult result) {
+        return result.rows().stream()
+                .map(r -> ((Number) r.values().get(0)).longValue())
+                .sorted()
+                .collect(Collectors.toList());
+    }
+
+    // A part counts as present once older than one second; with second-resolution timestamps on
+    // both sides that takes between one and two seconds.
+    private static void settle() throws InterruptedException {
+        Thread.sleep(2_100);
+    }
+
+    private void orders() throws InterruptedException {
+        sql(
+                "CREATE TABLE {db}.t (id UInt64, s String) ENGINE = MergeTree ORDER BY id"
+                        + BLOCK_SETTINGS);
+        sql("SYSTEM STOP MERGES {db}.t");
+        sql("INSERT INTO {db}.t SELECT number, 'a' FROM numbers(0, 10)");
+        sql("INSERT INTO {db}.t SELECT number, 'b' FROM numbers(10, 10)");
+        settle();
+    }
+
+    @Test
+    void tileReturnsExactlyTheRowsInItsRangeAndClosedSet() throws InterruptedException {
+        orders();
+        IntervalSet closed = closedSet("t");
+        sql("INSERT INTO {db}.t SELECT number, 'c' FROM numbers(5, 3)"); // a later block
+        ReadUnit tile =
+                ReadUnit.tile(
+                        "all",
+                        closed,
+                        List.of("id"),
+                        KeyRange.between(List.of("5"), false, List.of("15")),
+                        null);
+        ReadResult result = source("t").read(tile);
+        assertTrue(result.isComplete(), result.toString());
+        assertEquals(List.of(5L, 6L, 7L, 8L, 9L, 10L, 11L, 12L, 13L, 14L), ids(result));
+    }
+
+    @Test
+    void emptyTileIsCovered() throws InterruptedException {
+        orders();
+        ReadUnit tile =
+                ReadUnit.tile(
+                        "all",
+                        closedSet("t"),
+                        List.of("id"),
+                        KeyRange.between(List.of("100"), false, List.of()),
+                        null);
+        ReadResult result = source("t").read(tile);
+        assertTrue(result.isComplete(), result.toString());
+        assertEquals(0, result.rows().size());
+    }
+
+    @Test
+    void coverageSurvivesAMergeRightBeforeTheRead() throws InterruptedException {
+        orders();
+        IntervalSet closed = closedSet("t");
+        sql("SYSTEM START MERGES {db}.t");
+        sql("OPTIMIZE TABLE {db}.t FINAL");
+        ReadResult result =
+                source("t").read(ReadUnit.tile("all", closed, List.of("id"), KeyRange.all(), null));
+        assertTrue(result.isComplete(), result.toString());
+        assertEquals(20, result.rows().size());
+    }
+
+    @Test
+    void freshPartIsReadByName() throws InterruptedException {
+        orders();
+        Part part = parts("t").get(1);
+        ReadResult result =
+                source("t").read(ReadUnit.freshPart("all", part.name(), part.minBlock()));
+        assertTrue(result.isComplete(), result.toString());
+        assertEquals(10, result.rows().size());
+        assertTrue(result.rows().stream().allMatch(r -> r.part().equals(part.name())));
+    }
+
+    @Test
+    void freshPartNotVisibleIsMissing() throws InterruptedException {
+        orders();
+        ReadResult result = source("t").read(ReadUnit.freshPart("all", "all_99_99_0", 99));
+        assertFalse(result.isComplete());
+        assertEquals(IntervalSet.of(99), result.missing());
+    }
+
+    @Test
+    void rowsKeepTheirValues() throws InterruptedException {
+        sql(
+                "CREATE TABLE {db}.v (id UInt64, n Nullable(Int32), lc LowCardinality(String),"
+                        + " e String) ENGINE = MergeTree ORDER BY id"
+                        + BLOCK_SETTINGS);
+        sql("INSERT INTO {db}.v VALUES (1, NULL, 'x', ''), (2, 7, 'y', 'z')");
+        settle();
+        ReadResult result =
+                source("v")
+                        .read(
+                                ReadUnit.tile(
+                                        "all",
+                                        closedSet("v"),
+                                        List.of("id"),
+                                        KeyRange.all(),
+                                        null));
+        List<ReadRow> rows = result.rows();
+        assertEquals(2, rows.size());
+        ReadRow first =
+                rows.stream()
+                        .filter(r -> ((Number) r.values().get(0)).longValue() == 1)
+                        .findFirst()
+                        .orElseThrow();
+        assertEquals(Arrays.asList(null, "x", ""), first.values().subList(1, 4));
+    }
+
+    @Test
+    void stringKeyRangeWorks() throws InterruptedException {
+        sql(
+                "CREATE TABLE {db}.k (name String, id UInt64) ENGINE = MergeTree ORDER BY name"
+                        + BLOCK_SETTINGS);
+        sql("INSERT INTO {db}.k VALUES ('O''Brien', 1), ('Smith', 2), ('Adams', 3)");
+        settle();
+        ReadUnit tile =
+                ReadUnit.tile(
+                        "all",
+                        closedSet("k"),
+                        List.of("name"),
+                        KeyRange.between(List.of("'B'"), false, List.of("'P'")),
+                        null);
+        ReadResult result = source("k").read(tile);
+        assertEquals(
+                List.of("O'Brien"),
+                result.rows().stream()
+                        .map(r -> (String) r.values().get(0))
+                        .collect(Collectors.toList()));
+    }
+
+    @Test
+    void rowIdentityComesFromBlockColumns() throws InterruptedException {
+        orders();
+        Part part = parts("t").get(0);
+        ReadResult result =
+                source("t").read(ReadUnit.freshPart("all", part.name(), part.minBlock()));
+        assertEquals(
+                List.of(0L, 1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L),
+                result.rows().stream()
+                        .map(r -> r.id().offset())
+                        .sorted()
+                        .collect(Collectors.toList()));
+        assertTrue(result.rows().stream().allMatch(r -> r.id().block() == part.minBlock()));
+    }
+
+    @Test
+    void profileLimitsCantCutATileShort() throws InterruptedException {
+        orders();
+        IntervalSet closed = closedSet("t");
+        String user = "capped_" + database;
+        sql(
+                "CREATE SETTINGS PROFILE "
+                        + user
+                        + " SETTINGS limit = 3, max_result_rows = 5,"
+                        + " result_overflow_mode = 'break'");
+        sql("CREATE USER " + user + " IDENTIFIED BY 'x' SETTINGS PROFILE '" + user + "'");
+        sql("GRANT SELECT ON *.* TO " + user);
+        Map<String, String> props = ClickHouseServer.props(database, "t");
+        props.put(SourceConfig.USER, user);
+        props.put(SourceConfig.PASSWORD, "x");
+        SourceConfig config = new SourceConfig(props);
+        try (ClickHouseConnection capped = ClickHouseConnection.open(config)) {
+            ClickHouseUnitSource source =
+                    new ClickHouseUnitSource(
+                            capped, config, new ClickHouseMetadata(capped, config).columns());
+            ReadUnit tile = ReadUnit.tile("all", closed, List.of("id"), KeyRange.all(), null);
+            try {
+                ReadResult result = source.read(tile);
+                assertEquals(20, result.rows().size(), "a complete read must return every row");
+            } catch (RuntimeException expected) {
+                // max_result_rows now throws instead of breaking off: loud, never silent
+            }
+        } finally {
+            sql("DROP USER IF EXISTS " + user);
+            sql("DROP SETTINGS PROFILE IF EXISTS " + user);
+        }
+    }
+
+    @Test
+    void profileLimitClauseIsOverridden() throws InterruptedException {
+        orders();
+        IntervalSet closed = closedSet("t");
+        String user = "limited_" + database;
+        sql("CREATE SETTINGS PROFILE " + user + " SETTINGS limit = 3");
+        sql("CREATE USER " + user + " IDENTIFIED BY 'x' SETTINGS PROFILE '" + user + "'");
+        sql("GRANT SELECT ON *.* TO " + user);
+        Map<String, String> props = ClickHouseServer.props(database, "t");
+        props.put(SourceConfig.USER, user);
+        props.put(SourceConfig.PASSWORD, "x");
+        SourceConfig config = new SourceConfig(props);
+        try (ClickHouseConnection limited = ClickHouseConnection.open(config)) {
+            ClickHouseUnitSource source =
+                    new ClickHouseUnitSource(
+                            limited, config, new ClickHouseMetadata(limited, config).columns());
+            ReadResult result =
+                    source.read(ReadUnit.tile("all", closed, List.of("id"), KeyRange.all(), null));
+            assertTrue(result.isComplete());
+            assertEquals(20, result.rows().size());
+        } finally {
+            sql("DROP USER IF EXISTS " + user);
+            sql("DROP SETTINGS PROFILE IF EXISTS " + user);
+        }
+    }
+
+    @Test
+    void freshPartWhoseRowsWereAllDeletedIsCoveredAndEmpty() throws InterruptedException {
+        sql("CREATE TABLE {db}.d (id UInt64) ENGINE = MergeTree ORDER BY id" + BLOCK_SETTINGS);
+        sql("INSERT INTO {db}.d VALUES (1), (2), (3)");
+        sql("DELETE FROM {db}.d WHERE 1 SETTINGS mutations_sync = 2");
+        settle();
+        Part part = parts("d").get(0);
+        ReadResult result =
+                source("d").read(ReadUnit.freshPart("all", part.name(), part.minBlock()));
+        assertTrue(result.isComplete(), result.toString());
+        assertEquals(0, result.rows().size());
+    }
+
+    @Test
+    void closedSetsUpToTheRangeCapAreRead() throws InterruptedException {
+        orders();
+        long[] blocks = new long[UnitQuery.MAX_CLOSED_SET_RANGES - 2];
+        for (int i = 0; i < blocks.length; i++) {
+            blocks[i] = 2L * i + 101; // past the table's own blocks
+        }
+        IntervalSet closed = IntervalSet.of(blocks).union(closedSet("t"));
+        ReadResult result =
+                source("t").read(ReadUnit.tile("all", closed, List.of("id"), KeyRange.all(), null));
+        assertEquals(20, result.rows().size());
+    }
+}

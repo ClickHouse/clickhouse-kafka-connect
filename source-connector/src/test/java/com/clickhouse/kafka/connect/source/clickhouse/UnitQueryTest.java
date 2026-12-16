@@ -1,0 +1,216 @@
+package com.clickhouse.kafka.connect.source.clickhouse;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.clickhouse.kafka.connect.source.error.IdentityConflictException;
+import com.clickhouse.kafka.connect.source.model.Column;
+import com.clickhouse.kafka.connect.source.model.IntervalSet;
+import com.clickhouse.kafka.connect.source.model.KeyRange;
+import com.clickhouse.kafka.connect.source.model.ReadUnit;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+class UnitQueryTest {
+
+    private static final List<Column> COLUMNS =
+            List.of(
+                    new Column("tenant", "UInt32", "", "", true),
+                    new Column("ts", "DateTime", "", "", true),
+                    new Column("kind", "Enum8('a' = 1, 'b' = 2)", "", "", false),
+                    new Column("total", "UInt64", "MATERIALIZED", "1", false),
+                    new Column("label", "String", "ALIAS", "'x'", false),
+                    new Column("note", "String", "DEFAULT", "''", false));
+
+    private static final UnitQuery QUERY = UnitQuery.of("shop", "orders", COLUMNS);
+
+    private static ReadUnit tile(KeyRange range) {
+        return ReadUnit.tile(
+                "202610", IntervalSet.parse("1-65,67,70-71"), List.of("tenant", "ts"), range, null);
+    }
+
+    @Test
+    void tileQueryFiltersPartitionBlocksAndKeyRange() {
+        UnitQuery.Statement statement = QUERY.statement(tile(KeyRange.all()));
+        String sql = statement.sql();
+        assertTrue(sql.contains("FROM {db:Identifier}.{table:Identifier}"), sql);
+        assertTrue(sql.contains("_partition_id = {p:String}"), sql);
+        assertEquals("shop", statement.params().get("db"));
+        assertEquals("orders", statement.params().get("table"));
+        assertEquals("202610", statement.params().get("p"));
+        assertTrue(sql.contains(" UNION ALL SELECT "), sql);
+        assertTrue(
+                sql.contains("FROM system.parts AS __parts WHERE __parts.database = {db:String}"),
+                sql);
+    }
+
+    @Test
+    void closedSetBecomesBlockRanges() {
+        String sql = QUERY.statement(tile(KeyRange.all())).sql();
+        assertTrue(
+                sql.contains(
+                        "(_block_number BETWEEN 1 AND 65 OR _block_number = 67"
+                                + " OR _block_number BETWEEN 70 AND 71)"),
+                sql);
+    }
+
+    @Test
+    void compoundKeyIsWrittenColumnByColumn() {
+        KeyRange range =
+                KeyRange.between(List.of("7", "'2026-10-01 08:26:54'"), false, List.of("12"));
+        String sql = QUERY.statement(tile(range)).sql();
+        assertTrue(
+                sql.contains(
+                        "(tenant > 7 OR (tenant = 7 AND ts >= '2026-10-01 08:26:54'))"
+                                + " AND tenant < 12"),
+                sql);
+    }
+
+    @Test
+    void predicateUsesTheStoredLiteralsVerbatim() {
+        KeyRange range = KeyRange.equalTo(List.of("'O\\'Brien'"));
+        String sql = QUERY.statement(tile(range)).sql();
+        assertTrue(sql.contains("tenant = 'O\\'Brien'"), sql);
+    }
+
+    @Test
+    void freshPartQueryReadsThePartByName() {
+        UnitQuery.Statement statement =
+                QUERY.statement(ReadUnit.freshPart("202611", "202611_42_42_0", 42));
+        assertTrue(statement.sql().contains("_part = {part:String}"), statement.sql());
+        assertEquals("202611_42_42_0", statement.params().get("part"));
+    }
+
+    @Test
+    void onlyStoredColumnsAreSelected() {
+        String sql = QUERY.statement(tile(KeyRange.all())).sql();
+        assertTrue(sql.startsWith("SELECT `tenant`, `ts`, `kind`, `note`, "), sql);
+        assertFalse(sql.contains("`total`"), sql);
+        assertFalse(sql.contains("`label`"), sql);
+        assertEquals(List.of("tenant", "ts", "kind", "note"), QUERY.columnNames());
+    }
+
+    @Test
+    void markerRowsTakeTheirTypesAsParameters() {
+        UnitQuery.Statement statement = QUERY.statement(tile(KeyRange.all()));
+        assertTrue(statement.sql().contains("defaultValueOfTypeName({t2:String}) AS `kind`"));
+        assertEquals("Enum8('a' = 1, 'b' = 2)", statement.params().get("t2"));
+    }
+
+    @Test
+    void columnNamesAreQuoted() {
+        UnitQuery query =
+                UnitQuery.of("d", "t", List.of(new Column("we`ird", "String", "", "", false)));
+        String sql = query.statement(ReadUnit.freshPart("all", "all_1_1_0", 1)).sql();
+        assertTrue(sql.startsWith("SELECT `we\\`ird`, "), sql);
+    }
+
+    @Test
+    void extraPredicateIsAdded() {
+        ReadUnit unit =
+                ReadUnit.tile(
+                        "202610",
+                        IntervalSet.of(1),
+                        List.of("tenant"),
+                        KeyRange.all(),
+                        "isNull(tenant)");
+        assertTrue(QUERY.statement(unit).sql().contains(" AND (isNull(tenant))"));
+    }
+
+    @Test
+    void markerRowsCantBeShadowedByTableColumns() {
+        UnitQuery query =
+                UnitQuery.of(
+                        "d",
+                        "t",
+                        List.of(
+                                new Column("name", "String", "", "", true),
+                                new Column("active", "UInt8", "", "", false)));
+        String sql =
+                query.statement(
+                                ReadUnit.tile(
+                                        "all",
+                                        IntervalSet.of(1),
+                                        List.of("name"),
+                                        KeyRange.all(),
+                                        null))
+                        .sql();
+        assertTrue(sql.contains("__parts.name,"), sql);
+        assertTrue(sql.contains("(__parts.active OR "), sql);
+    }
+
+    @Test
+    void freshPartGetsAMarkerRowForItsOwnPart() {
+        String sql = QUERY.statement(ReadUnit.freshPart("202611", "202611_42_42_0", 42)).sql();
+        assertTrue(sql.contains(" UNION ALL SELECT "), sql);
+        assertTrue(sql.contains("__parts.name = {part:String}"), sql);
+    }
+
+    @Test
+    void keyLiteralsThatArentPlainValuesAreRefused() {
+        for (String literal :
+                List.of("1); DROP TABLE x; --", "'a' OR 1=1", "now()", "'unterminated")) {
+            KeyRange range = KeyRange.between(List.of(literal), false, List.of());
+            assertThrows(
+                    IdentityConflictException.class, () -> QUERY.statement(tile(range)), literal);
+        }
+    }
+
+    @Test
+    void plainKeyLiteralsAreAccepted() {
+        for (String literal : List.of("7", "-3.5", "1e3", "'O\\'Brien'", "'2026-10-01 08:26:54'")) {
+            QUERY.statement(tile(KeyRange.between(List.of(literal), false, List.of())));
+        }
+    }
+
+    @Test
+    void moreKeyValuesThanKeyColumnsAreRefused() {
+        KeyRange range = KeyRange.between(List.of("1", "2", "3"), false, List.of());
+        assertThrows(IdentityConflictException.class, () -> QUERY.statement(tile(range)));
+    }
+
+    @Test
+    void onlyNullAndNanEdgePredicatesAreAccepted() {
+        ReadUnit nulls =
+                ReadUnit.tile(
+                        "202610",
+                        IntervalSet.of(1),
+                        List.of("tenant"),
+                        KeyRange.all(),
+                        "isNull(tenant)");
+        ReadUnit nans =
+                ReadUnit.tile(
+                        "202610",
+                        IntervalSet.of(1),
+                        List.of("tenant"),
+                        KeyRange.all(),
+                        "isNaN(tenant)");
+        QUERY.statement(nulls);
+        QUERY.statement(nans);
+        for (String predicate :
+                List.of("1 = 1", "isNull(other)", "isNull(tenant) OR 1", "sleep(3)")) {
+            ReadUnit unit =
+                    ReadUnit.tile(
+                            "202610",
+                            IntervalSet.of(1),
+                            List.of("tenant"),
+                            KeyRange.all(),
+                            predicate);
+            assertThrows(IdentityConflictException.class, () -> QUERY.statement(unit), predicate);
+        }
+    }
+
+    @Test
+    void closedSetsOverTheRangeCapAreRefused() {
+        long[] blocks = new long[UnitQuery.MAX_CLOSED_SET_RANGES + 1];
+        for (int i = 0; i < blocks.length; i++) {
+            blocks[i] = 2L * i;
+        }
+        ReadUnit unit =
+                ReadUnit.tile(
+                        "all", IntervalSet.of(blocks), List.of("tenant"), KeyRange.all(), null);
+        assertThrows(IllegalArgumentException.class, () -> QUERY.statement(unit));
+    }
+}
