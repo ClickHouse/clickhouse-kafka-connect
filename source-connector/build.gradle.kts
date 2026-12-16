@@ -80,6 +80,7 @@ testing {
                 implementation(project())
                 implementation(libs.kafka.source.connect.api)
                 implementation(libs.clickhouse.client.v2.source)
+                implementation(libs.failsafe)
                 implementation(libs.testcontainers.clickhouse)
             }
             targets.all {

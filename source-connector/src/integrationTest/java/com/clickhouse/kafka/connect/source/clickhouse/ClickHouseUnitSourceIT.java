@@ -409,4 +409,62 @@ class ClickHouseUnitSourceIT {
         assertEquals(1, rows.size());
         assertEquals("b", rows.get(0).values().get(2));
     }
+
+    @Test
+    void serverErrorMidStreamFailsTheRead() throws InterruptedException {
+        // The last row breaks the UTF-8 guard, so the server throws after it has already streamed
+        // many blocks of good rows: the read must fail, never return a short result.
+        sql(
+                "CREATE TABLE {db}.big (id UInt64, s String) ENGINE = MergeTree ORDER BY id"
+                        + BLOCK_SETTINGS);
+        sql(
+                "INSERT INTO {db}.big SELECT number, if(number = 999999, unhex('FF'), 'ok')"
+                        + " FROM numbers(1000000)");
+        settle();
+        String user = "streamer_" + database;
+        sql("CREATE SETTINGS PROFILE " + user + " SETTINGS max_block_size = 8192, max_threads = 1");
+        sql("CREATE USER " + user + " IDENTIFIED BY 'x' SETTINGS PROFILE '" + user + "'");
+        sql("GRANT SELECT ON *.* TO " + user);
+        Map<String, String> props = ClickHouseServer.props(database, "big");
+        props.put(SourceConfig.USER, user);
+        props.put(SourceConfig.PASSWORD, "x");
+        SourceConfig config = new SourceConfig(props);
+        try (ClickHouseConnection streamer = ClickHouseConnection.open(config)) {
+            ClickHouseUnitSource source =
+                    ClickHouseUnitSource.open(
+                            streamer,
+                            config,
+                            ReadShape.of(new ClickHouseMetadata(streamer, config).columns()),
+                            new ClickHouseMetadata(connection, config).table().orElseThrow());
+            ReadUnit tile =
+                    ReadUnit.tile("all", closedSet("big"), List.of("id"), KeyRange.all(), null);
+            // client-v2 0.11.3: the server drops the connection without the closing chunk, so the
+            // reader fails (ClientException caused by "Premature end of chunk coded message body")
+            java.util.concurrent.atomic.AtomicInteger attempts =
+                    new java.util.concurrent.atomic.AtomicInteger();
+            RuntimeException e =
+                    assertThrows(
+                            RuntimeException.class,
+                            () ->
+                                    com.clickhouse.kafka.connect.source.util.ReadRetries
+                                            .<ReadResult>executor(
+                                                    -1,
+                                                    com.clickhouse.kafka.connect.source.error
+                                                            .SourceConnectorException.class)
+                                            .get(
+                                                    () -> {
+                                                        attempts.incrementAndGet();
+                                                        return source.read(tile);
+                                                    }));
+            // deterministic: retrying would fail forever with -1, so it must not be retried
+            assertEquals(1, attempts.get());
+            assertTrue(
+                    e.toString().contains("ClientException")
+                            || String.valueOf(e.getCause()).contains("Premature end of chunk"),
+                    e.toString());
+        } finally {
+            sql("DROP USER IF EXISTS " + user);
+            sql("DROP SETTINGS PROFILE IF EXISTS " + user);
+        }
+    }
 }

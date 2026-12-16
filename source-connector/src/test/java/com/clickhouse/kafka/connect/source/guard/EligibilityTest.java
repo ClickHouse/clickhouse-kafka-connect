@@ -172,6 +172,21 @@ class EligibilityTest {
     }
 
     @Test
+    void unsentAggregateColumnsAreAccepted() {
+        metadata.columns.add(
+                new Column(
+                        "s",
+                        "AggregateFunction(sum, UInt64)",
+                        "MATERIALIZED",
+                        "sumState(1)",
+                        false));
+        metadata.columns.add(
+                new Column(
+                        "a", "AggregateFunction(uniq, String)", "ALIAS", "uniqState('x')", false));
+        assertEquals(List.of(), problems());
+    }
+
+    @Test
     void everyProblemIsReported() {
         metadata.databaseEngine = "Ordinary";
         metadata.settings.clear();

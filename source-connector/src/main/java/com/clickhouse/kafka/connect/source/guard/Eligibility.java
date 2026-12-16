@@ -34,12 +34,12 @@ public final class Eligibility {
     private static final Set<String> ENGINES =
             Set.of("MergeTree", "ReplicatedMergeTree", "SharedMergeTree");
 
-    // Functions whose value depends on time, randomness, the server that answers, the read order
-    // or external data: recomputed on every read of a part that doesn't store the column.
     // SimpleAggregateFunction(f, T) holds plain values of T and is sent as T
     private static final Pattern AGGREGATE_STATE =
             Pattern.compile("(?<!Simple)AggregateFunction\\(");
 
+    // Functions whose value depends on time, randomness, the server that answers, the read order
+    // or external data: recomputed on every read of a part that doesn't store the column.
     private static final Pattern NON_DETERMINISTIC =
             Pattern.compile(
                     "\\b("
@@ -126,7 +126,8 @@ public final class Eligibility {
                             + " has a name the connector uses for its own reads;"
                             + " rename it");
         }
-        if (AGGREGATE_STATE.matcher(column.type()).find()) {
+        // only a column that is sent matters: MATERIALIZED, ALIAS and EPHEMERAL are never read
+        if (column.isSelected() && AGGREGATE_STATE.matcher(column.type()).find()) {
             return Optional.of(
                     "column "
                             + column.name()
