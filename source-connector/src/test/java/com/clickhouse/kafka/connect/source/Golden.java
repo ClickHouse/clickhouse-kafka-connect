@@ -19,10 +19,15 @@ public final class Golden {
     private Golden() {}
 
     public static void assertMatches(String name, String actual) {
-        Path file = DIR.resolve(name);
+        assertFileMatches(DIR.resolve(name), actual);
+    }
+
+    /** {@code file} holds {@code actual}; {@code GOLDEN_UPDATE=1} rewrites it first. */
+    public static void assertFileMatches(Path file, String actual) {
+        String name = file.getFileName().toString();
         try {
             if ("1".equals(System.getenv("GOLDEN_UPDATE"))) {
-                Files.createDirectories(DIR);
+                Files.createDirectories(file.getParent());
                 Files.writeString(file, actual, StandardCharsets.UTF_8);
             }
             assertEquals(Files.readString(file, StandardCharsets.UTF_8), actual, name);

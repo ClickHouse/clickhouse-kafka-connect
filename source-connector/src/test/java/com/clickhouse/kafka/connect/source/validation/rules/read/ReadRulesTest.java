@@ -2,7 +2,6 @@ package com.clickhouse.kafka.connect.source.validation.rules.read;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import com.clickhouse.kafka.connect.source.RulesPage;
 import com.clickhouse.kafka.connect.source.validation.rule.Rule;
 import com.clickhouse.kafka.connect.source.validation.rule.Validator;
 import java.util.ArrayList;
@@ -10,7 +9,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
-/** The read rules run in a fixed order with stable ids, and docs/rules.md lists exactly them. */
+/** The read rules run in a fixed order with stable ids. */
 class ReadRulesTest {
 
     private static List<String> ids(Validator<?> validator) {
@@ -18,7 +17,7 @@ class ReadRulesTest {
     }
 
     @Test
-    void queryInputRulesRunInOrderAndArePublished() {
+    void queryInputRulesRunInOrder() {
         List<String> ids = ids(ReadRules.queryInput());
         assertEquals(
                 List.of(
@@ -28,11 +27,10 @@ class ReadRulesTest {
                         "plan.literal-is-plain",
                         "plan.edge-predicate"),
                 ids);
-        assertEquals(ids, RulesPage.ids("Plan input"));
     }
 
     @Test
-    void resultRulesRunInOrderAndArePublished() {
+    void resultRulesRunInOrder() {
         List<String> ids = new ArrayList<>(ids(ReadRules.result()));
         ids.addAll(ids(ReadRules.partName()));
         ids.addAll(ids(ReadRules.row()));
@@ -45,6 +43,5 @@ class ReadRulesTest {
                         "row.block-required",
                         "row.unique"),
                 ids);
-        assertEquals(ids, RulesPage.ids("Read result"));
     }
 }

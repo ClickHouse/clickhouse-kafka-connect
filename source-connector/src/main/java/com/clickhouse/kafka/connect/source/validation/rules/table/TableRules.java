@@ -82,7 +82,8 @@ public final class TableRules {
             Rule.<ColumnOfTable>id("column.reserved-name")
                     .at(Checkpoint.ON_START)
                     .refuse(ReasonCode.SETTINGS)
-                    .describe("the name isn't one the reader uses")
+                    .describe(
+                            "the name isn't one the reader uses (`__p`, `__part`, `_block_number`, …)")
                     .when(c -> ReaderColumns.RESERVED.contains(c.column().name()))
                     .message(
                             c ->

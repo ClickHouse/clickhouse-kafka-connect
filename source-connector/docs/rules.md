@@ -1,65 +1,83 @@
 # Source connector checks
 
-Every check that can refuse a table or stop a task, in the order it runs. Each has a stable id that
-appears in tests and in this page; the tests fail if a check is added, removed or reordered without
-this page changing too.
+Generated from the code by `RulesPageTest` (run it with `GOLDEN_UPDATE=1` to rewrite this page): every check that can refuse a table or stop a task, in the order it runs. Each has a stable id that appears in logs and tests.
 
-A refusal at start (`SETTINGS`) lists every problem with its fix. A stop while running names the
-first problem; the task fails and is not retried (`IDENTITY`, `RANGE_CHECK`, `SETTINGS`).
+A refusal (`REFUSE`) lists every problem with its fix and the connector or task doesn't start. A stop (`STOP`) names the first problem; the task fails and is not retried. Every message starts with its reason code.
+
+## Settings
+
+Checked by `validate()`, where each problem shows against its setting, and again at start: the Kafka Connect settings, then each transform.
+
+| Id | Checks | When | Does | Reason |
+|---|---|---|---|---|
+| `config.exactly-once-support` | `exactly.once.support` is `required` | ON_VALIDATE | REFUSE | `SETTINGS` (`IneligibleTableException`) |
+| `config.transaction-boundary` | `transaction.boundary` is `connector` | ON_VALIDATE | REFUSE | `SETTINGS` (`IneligibleTableException`) |
+| `config.errors-tolerance` | `errors.tolerance` isn't `all` | ON_VALIDATE | REFUSE | `SETTINGS` (`IneligibleTableException`) |
+| `config.errors-retry-timeout` | below Kafka Connect 4.0, `errors.retry.timeout` is `-1` | ON_VALIDATE | REFUSE | `SETTINGS` (`IneligibleTableException`) |
+| `config.transform-allowed` | each transform changes records but never drops or reorders them | ON_VALIDATE | REFUSE | `SETTINGS` (`IneligibleTableException`) |
+| `config.transform-identity-headers` | no transform writes the `ch.*` identity headers | ON_VALIDATE | REFUSE | `SETTINGS` (`IneligibleTableException`) |
 
 ## Table
 
-Run at start on one snapshot of the table's metadata (`TableRules`). Raises `IneligibleTableException` (`SETTINGS`).
+Checked at connector and task start on one snapshot of the table's metadata. A missing table is the only problem reported.
 
-| Id | Checks | Fix it names |
-|---|---|---|
-| `table.exists` | the table exists | — |
-| `table.engine` | the engine is MergeTree, ReplicatedMergeTree or SharedMergeTree | use one of them |
-| `table.database-engine` | the database isn't Ordinary | move the table to an Atomic database |
-| `table.block-settings` | `enable_block_number_column` and `enable_block_offset_column` are on | `ALTER TABLE … MODIFY SETTING …` |
-| `table.legacy-parts` | no active merged part lacks the block columns | `OPTIMIZE TABLE … FINAL` (26.x: `REWRITE PARTS`) |
+| Id | Checks | When | Does | Reason |
+|---|---|---|---|---|
+| `table.exists` | the table exists | ON_START | REFUSE | `SETTINGS` (`IneligibleTableException`) |
+| `table.engine` | the engine is MergeTree, ReplicatedMergeTree or SharedMergeTree | ON_START | REFUSE | `SETTINGS` (`IneligibleTableException`) |
+| `table.database-engine` | the database isn't Ordinary | ON_START | REFUSE | `SETTINGS` (`IneligibleTableException`) |
+| `table.block-settings` | `enable_block_number_column` and `enable_block_offset_column` are on | ON_START | REFUSE | `SETTINGS` (`IneligibleTableException`) |
+| `table.legacy-parts` | no active merged part lacks the block columns | ON_START | REFUSE | `SETTINGS` (`IneligibleTableException`) |
 
 ## Column
 
-Run at start for each column, reporting its first problem (`TableRules`). Raises `IneligibleTableException` (`SETTINGS`).
+Checked at start for each column; a column reports its first problem.
 
-| Id | Checks | Fix it names |
-|---|---|---|
-| `column.reserved-name` | the name isn't one the reader uses (`__p`, `__part`, `_block_number`, …) | rename the column |
-| `column.aggregate-state` | a sent column doesn't hold aggregate states | — |
-| `column.mappable-type` | a sent column's type can be sent exactly | change the type or leave the table out |
-| `column.stable-sort-key-default` | a sort-key column with a non-deterministic default is stored in every part | `ALTER TABLE … MATERIALIZE COLUMN …` |
+| Id | Checks | When | Does | Reason |
+|---|---|---|---|---|
+| `column.reserved-name` | the name isn't one the reader uses (`__p`, `__part`, `_block_number`, …) | ON_START | REFUSE | `SETTINGS` (`IneligibleTableException`) |
+| `column.aggregate-state` | a sent column doesn't hold aggregate states | ON_START | REFUSE | `SETTINGS` (`IneligibleTableException`) |
+| `column.mappable-type` | a sent column's type can be sent exactly | ON_START | REFUSE | `SETTINGS` (`IneligibleTableException`) |
+| `column.stable-sort-key-default` | a sort-key column with a non-deterministic default is stored in every part | ON_START | REFUSE | `SETTINGS` (`IneligibleTableException`) |
 
 ## Plan input
 
-Run before each tile read on the values the stored plan brings from the offsets topic (`PlanInputRules`). Raises `IdentityConflictException` (`IDENTITY`).
+Checked before each read, on the values the stored plan brings from the offsets topic: only the table's own sort key, plain literals and fixed forms reach the SQL.
 
-| Id | Checks |
-|---|---|
-| `plan.closed-set-cap` | the closed set has at most 1,000 block ranges |
-| `plan.key-is-table-key` | the plan's key is a prefix of the table's sort key |
-| `plan.literal-count` | no more key values than key columns |
-| `plan.literal-is-plain` | every key value is a plain number or quoted string |
-| `plan.edge-predicate` | an edge predicate is `isNull` or `isNaN` of a key column |
+| Id | Checks | When | Does | Reason |
+|---|---|---|---|---|
+| `plan.closed-set-cap` | the closed set has at most 1,000 block ranges | BEFORE_READ | STOP | `IDENTITY` (`IdentityConflictException`) |
+| `plan.key-is-table-key` | the plan's key is a prefix of the table's sort key | BEFORE_READ | STOP | `IDENTITY` (`IdentityConflictException`) |
+| `plan.literal-count` | no more key values than key columns | BEFORE_READ | STOP | `IDENTITY` (`IdentityConflictException`) |
+| `plan.literal-is-plain` | every key value is a plain number or quoted string | BEFORE_READ | STOP | `IDENTITY` (`IdentityConflictException`) |
+| `plan.edge-predicate` | an edge predicate is isNull or isNaN of a key column | BEFORE_READ | STOP | `IDENTITY` (`IdentityConflictException`) |
 
-## Column read
+## Read result
 
-Not checks that stop: rules that rewrite how a column is read (`ColumnReads`).
+Checked while each result streams in: its columns, each part name it returns, then every row.
+
+| Id | Checks | When | Does | Reason |
+|---|---|---|---|---|
+| `result.columns-as-at-task-start` | the result's columns are, by position, the names and types the task started with | AFTER_READ | STOP | `SETTINGS` (`IneligibleTableException`) |
+| `row.part-name` | the part name the server returned for a row or marker is a valid part name | AFTER_READ | STOP | `IDENTITY` (`IdentityConflictException`) |
+| `row.in-partition` | the row is in the unit's partition | PER_ROW | STOP | `IDENTITY` (`IdentityConflictException`) |
+| `row.inside-part-range` | the row's block is inside its part's block range | PER_ROW | STOP | `RANGE_CHECK` (`IncompleteReadException`) |
+| `row.block-required` | the row's block is one the unit requires | PER_ROW | STOP | `IDENTITY` (`IdentityConflictException`) |
+| `row.unique` | the row's identity comes back once | PER_ROW | STOP | `IDENTITY` (`IdentityConflictException`) |
+
+## Query shapers
+
+Not checks with a verdict: rewrites that make the server fail a read rather than answer it inexactly.
 
 | Id | Does |
 |---|---|
 | `read.map-as-entries` | reads a Map as `arrayZip(mapKeys, mapValues)`, so duplicate keys aren't collapsed |
 | `read.text-valid-utf8` | makes the server throw on text that isn't valid UTF-8, at any depth |
 
-## Read result
+## Query settings
 
-Run on every read (`ResultTypes`, `ReadResultRules`).
+Every read carries these, so a user profile can't shorten a result, and is sent with `wait_end_of_query = 1`, so an error part-way through comes back coded:
 
-| Id | Checks | Raises |
-|---|---|---|
-| `result.columns-as-at-task-start` | the result's columns are, by position, the names and types the task started with | `IneligibleTableException` (`SETTINGS`) |
-| `row.part-name` | the part name the server returned for a row or marker is a valid part name | `IdentityConflictException` (`IDENTITY`) |
-| `row.in-partition` | the row is in the unit's partition | `IdentityConflictException` (`IDENTITY`) |
-| `row.inside-part-range` | the row's block is inside its part's block range | `IncompleteReadException` (`RANGE_CHECK`) |
-| `row.block-required` | the row's block is one the unit requires | `IdentityConflictException` (`IDENTITY`) |
-| `row.unique` | the row's identity comes back once | `IdentityConflictException` (`IDENTITY`) |
+```sql
+SETTINGS limit = 0, offset = 0, result_overflow_mode = 'throw', read_overflow_mode = 'throw', read_overflow_mode_leaf = 'throw', timeout_overflow_mode = 'throw', timeout_overflow_mode_leaf = 'throw', additional_table_filters = {}, additional_result_filter = '', enable_parallel_replicas = 0, max_parallel_replicas = 1
+```
