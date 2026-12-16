@@ -41,7 +41,8 @@ class CatalogueTest {
                         "query-input",
                         "result",
                         "part-name",
-                        "row"),
+                        "row",
+                        "runtime"),
                 BUILT_IN.keys().stream().map(ValidatorKey::name).collect(Collectors.toList()));
     }
 

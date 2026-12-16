@@ -13,6 +13,12 @@ public interface MetadataSource {
     /** Everything the table rules check, read at once; a missing table is a snapshot too. */
     TableSnapshot snapshot();
 
+    /**
+     * What the running checks read again each cycle: the table, its database's engine and its block
+     * settings, without its columns or parts (their lists are empty).
+     */
+    TableSnapshot eligibility();
+
     /** The table's active parts, by partition and first block. */
     List<Part> activeParts();
 

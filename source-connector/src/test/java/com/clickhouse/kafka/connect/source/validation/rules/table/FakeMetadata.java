@@ -18,13 +18,15 @@ import java.util.Set;
 public final class FakeMetadata implements MetadataSource {
 
     public static final String NAME = "shop.orders";
+    public static final String UUID = "u1";
 
     public final List<Part> parts = new ArrayList<>();
     public final List<List<String>> sortKey = new ArrayList<>(List.of(List.of("id", "UInt64")));
     public final List<Mark> marks = new ArrayList<>();
     public int activePartsReads;
+    public int eligibilityReads;
 
-    TableInfo table = new TableInfo("MergeTree", "MergeTree ORDER BY id", "id", "u1");
+    TableInfo table = new TableInfo("MergeTree", "MergeTree ORDER BY id", "id", UUID);
     String databaseEngine = "Atomic";
     final List<Column> columns = new ArrayList<>(List.of(new Column("id", "UInt64", "", "", true)));
     public final Map<String, String> settings =
@@ -48,6 +50,26 @@ public final class FakeMetadata implements MetadataSource {
                 columns,
                 legacyParts,
                 columnsMissingFromSomeParts);
+    }
+
+    @Override
+    public TableSnapshot eligibility() {
+        eligibilityReads++;
+        if (table == null) {
+            return TableSnapshot.missing(NAME);
+        }
+        return TableSnapshot.of(
+                NAME, table, databaseEngine, settings, List.of(), Set.of(), Set.of());
+    }
+
+    /** The table is gone. */
+    public void drop() {
+        table = null;
+    }
+
+    /** The table is there again, with this engine and UUID. */
+    public void recreate(String engine, String uuid) {
+        table = new TableInfo(engine, engine + " ORDER BY id", "id", uuid);
     }
 
     @Override

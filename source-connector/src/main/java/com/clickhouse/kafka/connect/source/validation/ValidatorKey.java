@@ -8,6 +8,7 @@ import com.clickhouse.kafka.connect.source.validation.rules.config.Transform;
 import com.clickhouse.kafka.connect.source.validation.rules.plan.PlannedPlan;
 import com.clickhouse.kafka.connect.source.validation.rules.plan.PlannedTaskConfig;
 import com.clickhouse.kafka.connect.source.validation.rules.read.QueryInput;
+import com.clickhouse.kafka.connect.source.validation.rules.runtime.PollCycle;
 import com.clickhouse.kafka.connect.source.validation.rules.table.ColumnOfTable;
 
 /**
@@ -31,6 +32,7 @@ public final class ValidatorKey<S> {
     public static final ValidatorKey<ResultHeader> RESULT = new ValidatorKey<>("result", false);
     public static final ValidatorKey<String> PART_NAME = new ValidatorKey<>("part-name", false);
     public static final ValidatorKey<RowCheck> ROW = new ValidatorKey<>("row", false);
+    public static final ValidatorKey<PollCycle> RUNTIME = new ValidatorKey<>("runtime", false);
 
     private final String name;
     private final boolean userRules;

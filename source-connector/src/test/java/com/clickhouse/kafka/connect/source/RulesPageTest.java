@@ -90,6 +90,13 @@ class RulesPageTest {
                 "Checked while each result streams in: its columns, each part name it returns,"
                         + " then every row.",
                 List.of(ValidatorKey.RESULT, ValidatorKey.PART_NAME, ValidatorKey.ROW));
+        section(
+                out,
+                "While running",
+                "Checked by each task at the start of a poll, at most once every"
+                        + " `max(poll.interval.ms, 5 s)`: what changed in the table since the task"
+                        + " started. The first problem stops the task.",
+                List.of(ValidatorKey.RUNTIME));
         out.append("\n## Query shapers\n\n")
                 .append(
                         "Not checks with a verdict: rewrites that make the server fail a read"

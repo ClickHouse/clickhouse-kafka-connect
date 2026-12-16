@@ -66,6 +66,7 @@ public final class TaskLoop {
     private final MetadataSource metadata;
     private final boolean slots;
     private final OffsetStorageReader offsets;
+    private final RuntimeGuards guards;
     private final TransactionContext transactions;
     private final FailsafeExecutor<ReadResult> retries;
     private final Clock clock;
@@ -93,6 +94,7 @@ public final class TaskLoop {
             RecordBuilder records,
             MetadataSource metadata,
             OffsetStorageReader offsets,
+            RuntimeGuards guards,
             TransactionContext transactions,
             FailsafeExecutor<ReadResult> retries,
             Clock clock,
@@ -104,6 +106,7 @@ public final class TaskLoop {
                 records,
                 metadata,
                 offsets,
+                guards,
                 transactions,
                 retries,
                 clock,
@@ -121,6 +124,7 @@ public final class TaskLoop {
             RecordBuilder records,
             MetadataSource metadata,
             OffsetStorageReader offsets,
+            RuntimeGuards guards,
             TransactionContext transactions,
             FailsafeExecutor<ReadResult> retries,
             Clock clock,
@@ -138,6 +142,7 @@ public final class TaskLoop {
         this.roundsPossible = config.mode() != Mode.SNAPSHOT;
         this.controlTopic = config.topic() + StartRecord.CONTROL_TOPIC_SUFFIX;
         this.offsets = offsets;
+        this.guards = guards;
         this.transactions = transactions;
         this.retries = retries;
         this.clock = clock;
@@ -159,6 +164,7 @@ public final class TaskLoop {
                             + " after its transaction committed; that row"
                             + " is missing from the topic, so send the table again");
         }
+        guards.check();
         if (policies == null) {
             Optional<StartSet> start =
                     incremental ? startSet() : Optional.of(StartSet.of(Map.of()));

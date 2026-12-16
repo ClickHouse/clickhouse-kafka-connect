@@ -58,6 +58,14 @@ public final class TaskFactory {
                 parts.records(),
                 parts.metadata(),
                 context.offsetStorageReader(),
+                RuntimeGuards.of(
+                        config,
+                        ConnectorFactory.validators(),
+                        parts.metadata(),
+                        parts.tableUuid(),
+                        ReadRetries.executor(
+                                config.transientRetryTimeoutMs(), SourceConnectorException.class),
+                        Clock.systemUTC()),
                 transactions,
                 ReadRetries.executor(
                         config.transientRetryTimeoutMs(), SourceConnectorException.class),
@@ -100,7 +108,7 @@ public final class TaskFactory {
                             info,
                             Validated.reads(validators, info.sortingKeyExpressions(), events));
             RecordBuilder records = new RecordBuilder(config, shape, converters);
-            return new TaskParts(connection, reads, records, metadata);
+            return new TaskParts(connection, reads, records, metadata, info.uuid());
         } catch (RuntimeException e) {
             connection.close();
             throw e;

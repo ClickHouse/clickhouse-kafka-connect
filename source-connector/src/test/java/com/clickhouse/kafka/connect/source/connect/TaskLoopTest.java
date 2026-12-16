@@ -1,6 +1,7 @@
 package com.clickhouse.kafka.connect.source.connect;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -15,6 +16,7 @@ import com.clickhouse.kafka.connect.source.convert.ConverterChain;
 import com.clickhouse.kafka.connect.source.error.DroppedRecordException;
 import com.clickhouse.kafka.connect.source.error.IdentityConflictException;
 import com.clickhouse.kafka.connect.source.error.IncompleteReadException;
+import com.clickhouse.kafka.connect.source.error.IneligibleTableException;
 import com.clickhouse.kafka.connect.source.model.Column;
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.KeyRange;
@@ -34,6 +36,7 @@ import com.clickhouse.kafka.connect.source.model.StartSet;
 import com.clickhouse.kafka.connect.source.model.UnitProgress;
 import com.clickhouse.kafka.connect.source.model.UnitSource;
 import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
+import com.clickhouse.kafka.connect.source.validation.Validators;
 import com.clickhouse.kafka.connect.source.validation.rules.table.FakeMetadata;
 import dev.failsafe.Failsafe;
 import java.time.Clock;
@@ -170,6 +173,13 @@ class TaskLoopTest {
                 records,
                 metadata,
                 offsets,
+                RuntimeGuards.of(
+                        current,
+                        Validators.builtIn(),
+                        metadata,
+                        FakeMetadata.UUID,
+                        Failsafe.none(),
+                        clock),
                 transactions,
                 Failsafe.none(),
                 clock,
@@ -219,6 +229,28 @@ class TaskLoopTest {
         metadata.parts.add(part(40, 40, 0));
         loop(incrementalTask(0, 1), u -> rows(u, 2)).poll();
         assertEquals(List.of("sent 0 1"), events.of("sent"));
+    }
+
+    @Test
+    void aTableThatLostItsEligibilityStopsTheTask() throws InterruptedException {
+        TaskLoop loop = loop(plan(2), unit -> rows(unit, 3));
+        assertNotNull(loop.poll());
+        now += RuntimeGuards.MIN_INTERVAL_MS;
+        metadata.settings.put("enable_block_number_column", "0");
+        IneligibleTableException stop = assertThrows(IneligibleTableException.class, loop::poll);
+        assertTrue(stop.getMessage().startsWith("[SETTINGS] the table isn't eligible"));
+        assertEquals(1, committedLast.size(), "nothing sent after the setting went off");
+    }
+
+    @Test
+    void theRunningChecksRunAtMostOncePerInterval() throws InterruptedException {
+        TaskLoop loop = loop(plan(3), unit -> rows(unit, 3));
+        loop.poll();
+        loop.poll();
+        assertEquals(1, metadata.eligibilityReads);
+        now += RuntimeGuards.MIN_INTERVAL_MS;
+        loop.poll();
+        assertEquals(2, metadata.eligibilityReads);
     }
 
     @Test

@@ -12,16 +12,24 @@ public final class TaskParts implements AutoCloseable {
     private final UnitSource reads;
     private final RecordBuilder records;
     private final MetadataSource metadata;
+    private final String tableUuid;
 
     TaskParts(
             ClickHouseConnection connection,
             UnitSource reads,
             RecordBuilder records,
-            MetadataSource metadata) {
+            MetadataSource metadata,
+            String tableUuid) {
         this.connection = connection;
         this.reads = reads;
         this.records = records;
         this.metadata = metadata;
+        this.tableUuid = tableUuid;
+    }
+
+    /** The table's UUID as the task found it at start. */
+    String tableUuid() {
+        return tableUuid;
     }
 
     /** The table's parts, for the slots' new blocks. */

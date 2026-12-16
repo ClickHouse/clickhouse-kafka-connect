@@ -1,0 +1,21 @@
+package com.clickhouse.kafka.connect.source.validation.rules.runtime;
+
+import com.clickhouse.kafka.connect.source.model.TableSnapshot;
+import com.clickhouse.kafka.connect.source.validation.rule.Validator;
+
+/**
+ * The checks each task runs on the table while it reads (hld-v4 §8.7), at most once per cycle of
+ * the running checks: changes that would break row identity or leave committed progress pointing at
+ * nothing stop the task with their reason code. The first problem stops it.
+ */
+public final class RuntimeRules {
+
+    private RuntimeRules() {}
+
+    /**
+     * @param tableChecks the start-time table checks, run again each cycle
+     */
+    public static Validator<PollCycle> eachPoll(Validator<TableSnapshot> tableChecks) {
+        return Validator.first(new EligibilityRule(tableChecks), new TableIdentityRule());
+    }
+}

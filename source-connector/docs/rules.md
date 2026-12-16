@@ -82,6 +82,15 @@ Checked while each result streams in: its columns, each part name it returns, th
 | `row.block-required` | the row's block is one the unit requires | PER_ROW | STOP | `IDENTITY` (`IdentityConflictException`) |
 | `row.unique` | the row's identity comes back once | PER_ROW | STOP | `IDENTITY` (`IdentityConflictException`) |
 
+## While running
+
+Checked by each task at the start of a poll, at most once every `max(poll.interval.ms, 5 s)`: what changed in the table since the task started. The first problem stops the task.
+
+| Id | Checks | When | Does | Reason |
+|---|---|---|---|---|
+| `runtime.eligibility` | the table still passes the table checks: it exists, its engine and database are eligible and both block settings are on | EACH_POLL | STOP | `SETTINGS` (`IneligibleTableException`) |
+| `runtime.table-identity` | the table's UUID is the one it had when the task started | EACH_POLL | STOP | `SETTINGS` (`IneligibleTableException`) |
+
 ## Query shapers
 
 Not checks with a verdict: rewrites that make the server fail a read rather than answer it inexactly.

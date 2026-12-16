@@ -41,15 +41,11 @@ public final class ClickHouseMetadata implements MetadataSource {
     /** At most five queries: table, database, setting defaults if needed, columns, parts. */
     @Override
     public TableSnapshot snapshot() {
-        Optional<TableInfo> info =
-                rows(MetadataSql.TABLE, table, ClickHouseMetadata::tableInfo).stream().findFirst();
+        Optional<TableInfo> info = tableInfo();
         if (info.isEmpty()) {
             return TableSnapshot.missing(name);
         }
-        String databaseEngine =
-                rows(MetadataSql.DATABASE_ENGINE, table, r -> r.getString("engine")).stream()
-                        .findFirst()
-                        .orElse("");
+        String databaseEngine = databaseEngine();
         List<Column> columns = rows(MetadataSql.COLUMNS, table, ClickHouseMetadata::column);
         // no row when a profile sets empty_result_for_aggregation_by_empty_set and there are no
         // parts
@@ -63,6 +59,33 @@ public final class ClickHouseMetadata implements MetadataSource {
                 columns,
                 strings(parts, "legacy"),
                 strings(parts, "missing"));
+    }
+
+    /** At most three queries: table, database, setting defaults if needed. */
+    @Override
+    public TableSnapshot eligibility() {
+        Optional<TableInfo> info = tableInfo();
+        if (info.isEmpty()) {
+            return TableSnapshot.missing(name);
+        }
+        return TableSnapshot.of(
+                name,
+                info.get(),
+                databaseEngine(),
+                blockSettings(info.get().engineFull()),
+                List.of(),
+                Set.of(),
+                Set.of());
+    }
+
+    private Optional<TableInfo> tableInfo() {
+        return rows(MetadataSql.TABLE, table, ClickHouseMetadata::tableInfo).stream().findFirst();
+    }
+
+    private String databaseEngine() {
+        return rows(MetadataSql.DATABASE_ENGINE, table, r -> r.getString("engine")).stream()
+                .findFirst()
+                .orElse("");
     }
 
     @Override

@@ -5,6 +5,7 @@ import com.clickhouse.kafka.connect.source.validation.rule.Validator;
 import com.clickhouse.kafka.connect.source.validation.rules.config.ConfigRules;
 import com.clickhouse.kafka.connect.source.validation.rules.plan.PlanRules;
 import com.clickhouse.kafka.connect.source.validation.rules.read.ReadRules;
+import com.clickhouse.kafka.connect.source.validation.rules.runtime.RuntimeRules;
 import com.clickhouse.kafka.connect.source.validation.rules.table.TableRules;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -31,7 +32,8 @@ public final class Validators {
                 .register(ValidatorKey.QUERY_INPUT, ReadRules.queryInput())
                 .register(ValidatorKey.RESULT, ReadRules.result())
                 .register(ValidatorKey.PART_NAME, ReadRules.partName())
-                .register(ValidatorKey.ROW, ReadRules.row());
+                .register(ValidatorKey.ROW, ReadRules.row())
+                .register(ValidatorKey.RUNTIME, RuntimeRules.eachPoll(TableRules.table()));
     }
 
     /** The validator for {@code key}; every key is registered. */
