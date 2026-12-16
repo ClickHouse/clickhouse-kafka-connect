@@ -119,7 +119,8 @@ final class MetadataSql {
      * Part events of the table, {@code %s} its source: {@link #ON_CLUSTER} or {@link #ON_SERVER}.
      */
     static final String PART_EVENTS =
-            "SELECT part_name, toString(event_type) AS event_type, toInt64(rows) AS rows FROM %s"
+            "SELECT part_name, toString(event_type) AS event_type, toInt64(rows) AS rows,"
+                    + " toInt64(dateDiff('second', event_time, now())) AS age FROM %s"
                     + " WHERE database = {db:String} AND table = {table:String}"
                     + " AND event_time >= now() - toIntervalSecond({lookback:UInt64})"
                     + " AND event_type IN ('NewPart', 'MergeParts', 'MutatePart', 'DownloadPart')";
@@ -134,6 +135,12 @@ final class MetadataSql {
                     + " AND type = 'QueryFinish' AND query_kind IN ('Alter', 'Drop')"
                     + " AND has(tables, {qualified:String})"
                     + " AND match(query, '(?i)\\\\b(PARTITION|PART|TRUNCATE)\\\\b')";
+
+    static final String ROWS_IN_BLOCK =
+            "SELECT count() AS n FROM {db:Identifier}.{table:Identifier}"
+                    + " WHERE _partition_id = {partition:String} AND _block_number = {block:UInt64}";
+
+    static final String UPTIME = "SELECT toInt64(uptime()) AS uptime";
 
     static final String SETTING_EXISTS = "SELECT 1 FROM system.settings WHERE name = {name:String}";
 

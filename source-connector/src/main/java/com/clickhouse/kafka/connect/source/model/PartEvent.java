@@ -17,11 +17,24 @@ public final class PartEvent {
     private final String partName;
     private final Type type;
     private final long rows;
+    private final long ageSeconds;
 
     public PartEvent(String partName, Type type, long rows) {
+        this(partName, type, rows, 0);
+    }
+
+    /**
+     * @param ageSeconds how long ago the event happened, by the server's clock
+     */
+    public PartEvent(String partName, Type type, long rows, long ageSeconds) {
         this.partName = Objects.requireNonNull(partName, "partName");
         this.type = Objects.requireNonNull(type, "type");
         this.rows = rows;
+        this.ageSeconds = ageSeconds;
+    }
+
+    public long ageSeconds() {
+        return ageSeconds;
     }
 
     public String partName() {

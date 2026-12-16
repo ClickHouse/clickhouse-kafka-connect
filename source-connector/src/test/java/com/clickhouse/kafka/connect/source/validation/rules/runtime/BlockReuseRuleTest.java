@@ -7,6 +7,7 @@ import com.clickhouse.kafka.connect.source.error.ReasonCode;
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.KeyRange;
 import com.clickhouse.kafka.connect.source.model.Part;
+import com.clickhouse.kafka.connect.source.model.PartEvent;
 import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.PlanUnit;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
@@ -17,6 +18,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 /** A block number given out again after its part was lost stops the task (plain MergeTree). */
@@ -29,8 +31,19 @@ class BlockReuseRuleTest {
     private final List<SlotProgress> slots = new ArrayList<>();
     private final List<Plan> plans = new ArrayList<>();
 
+    private Set<String> orphaned = Set.of();
+    private Set<String> beforeRestart = Set.of();
+    private List<PartEvent> events = List.of();
+    private long uptime = 1_000_000;
+
     private Optional<Violation> check() {
-        return new BlockReuseRule().check(Cycles.of(metadata).blocks(active, slots, plans).build());
+        return new BlockReuseRule()
+                .check(
+                        Cycles.of(metadata)
+                                .blocks(active, slots, plans)
+                                .partEvents(events)
+                                .reuseHistory(orphaned, beforeRestart, uptime)
+                                .build());
     }
 
     private static Part fresh(long block, String hash) {
@@ -134,6 +147,43 @@ class BlockReuseRuleTest {
         metadata.recreate("ReplicatedMergeTree", FakeMetadata.UUID);
         slots.add(delivered(fresh(5, "h5")));
         active.add(fresh(5, "other"));
+        assertEquals(Optional.empty(), check());
+    }
+
+    @Test
+    void aMergeOfTheReadPartIsNotAReuse() {
+        slots.add(delivered(fresh(5, "h5")));
+        active.add(new Part(P + "_1_9_1", P, 1, 9, 1, 9, "m"));
+        assertEquals(Optional.empty(), check());
+    }
+
+    @Test
+    void aBlockWhosePartWentAndThatAMergeHoldsAgainStops() {
+        // the read part was lost, the number given out again, and the new part merged at once
+        slots.add(delivered(fresh(5, "h5")));
+        orphaned = Set.of(P + "_5_5_0");
+        active.add(new Part(P + "_1_9_1", P, 1, 9, 1, 9, "m"));
+        assertTrue(reuse().message().contains("was gone"));
+    }
+
+    @Test
+    void aPartReadBeforeARestartThatAnInsertCreatesAgainStops() {
+        slots.add(delivered(fresh(5, "h5")));
+        beforeRestart = Set.of(P + "_5_5_0");
+        uptime = 30;
+        events = List.of(new PartEvent(P + "_5_5_0", PartEvent.Type.NEW_PART, 1, 12));
+        active.add(new Part(P + "_1_9_1", P, 1, 9, 1, 9, "m"));
+        assertTrue(reuse().message().contains("restart"));
+    }
+
+    @Test
+    void theInsertThatCreatedAPartBeforeTheRestartIsNotAReuse() {
+        Part read = fresh(5, "h5");
+        slots.add(delivered(read));
+        active.add(read);
+        beforeRestart = Set.of(P + "_5_5_0");
+        uptime = 30;
+        events = List.of(new PartEvent(P + "_5_5_0", PartEvent.Type.NEW_PART, 1, 45));
         assertEquals(Optional.empty(), check());
     }
 }

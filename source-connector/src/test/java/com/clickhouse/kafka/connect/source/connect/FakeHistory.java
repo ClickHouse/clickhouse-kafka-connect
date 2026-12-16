@@ -12,6 +12,7 @@ final class FakeHistory implements TableHistory {
     final List<PartEvent> partEvents = new ArrayList<>();
     final List<LoggedStatement> statements = new ArrayList<>();
     final List<Long> lookbacks = new ArrayList<>();
+    long uptime = 1_000_000;
 
     @Override
     public List<PartEvent> partEvents(long lookbackSeconds) {
@@ -22,5 +23,10 @@ final class FakeHistory implements TableHistory {
     public List<LoggedStatement> statements(long lookbackSeconds) {
         lookbacks.add(lookbackSeconds);
         return List.copyOf(statements);
+    }
+
+    @Override
+    public long uptimeSeconds() {
+        return uptime;
     }
 }

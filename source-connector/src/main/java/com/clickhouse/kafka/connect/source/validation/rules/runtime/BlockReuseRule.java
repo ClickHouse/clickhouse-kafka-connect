@@ -2,6 +2,8 @@ package com.clickhouse.kafka.connect.source.validation.rules.runtime;
 
 import com.clickhouse.kafka.connect.source.error.ReasonCode;
 import com.clickhouse.kafka.connect.source.model.Part;
+import com.clickhouse.kafka.connect.source.model.PartEvent;
+import com.clickhouse.kafka.connect.source.model.PartName;
 import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.model.Slots;
@@ -24,6 +26,11 @@ import java.util.Optional;
  * the part it read: a slot's fingerprint, or the fingerprints of the plan whose closed set holds
  * the block. A changed hash, or a part where the slot read a merge or the plan saw none, stops the
  * task. Blocks below a slot's capped fingerprint list aren't checked.
+ *
+ * <p>A merge can take the new part before a cycle sees it, so two more signs count: a block whose
+ * read part an earlier cycle saw gone (its partition had other parts, nothing held the block) holds
+ * rows again; or, after the server restarted, the part log shows an insert creating a part this
+ * task had read before the restart.
  */
 final class BlockReuseRule extends AbstractRule<PollCycle> {
 
@@ -45,6 +52,10 @@ final class BlockReuseRule extends AbstractRule<PollCycle> {
         }
         Map<String, SlotProgress> slots = new HashMap<>();
         cycle.slots().forEach(s -> slots.put(s.partition() + "/" + s.slot(), s));
+        Optional<Violation> afterLoss = orphanHeldAgain(cycle).or(() -> createdAgain(cycle));
+        if (afterLoss.isPresent()) {
+            return afterLoss;
+        }
         for (Part part : cycle.activeParts()) {
             if (!part.isAsInserted()) {
                 continue;
@@ -96,6 +107,52 @@ final class BlockReuseRule extends AbstractRule<PollCycle> {
             return Optional.empty();
         }
         return Optional.of("slot " + slot.slot() + " delivered it from another part than this one");
+    }
+
+    // a merge can take a part given the old number before any cycle sees it as inserted
+    private Optional<Violation> orphanHeldAgain(PollCycle cycle) {
+        for (SlotProgress slot : cycle.slots()) {
+            for (String read : slot.fingerprints().keySet()) {
+                if (cycle.orphansHeldAgain().contains(read)) {
+                    return lost(
+                            slot.partition(),
+                            PartName.parse(read).minBlock(),
+                            "part " + read + " was gone and its block holds rows again");
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    // a lost part comes back only after the server (or the table) loaded again
+    private Optional<Violation> createdAgain(PollCycle cycle) {
+        for (PartEvent event : cycle.partEvents()) {
+            if (event.type() == PartEvent.Type.NEW_PART
+                    && event.rows() > 0
+                    && event.ageSeconds() < cycle.uptimeSeconds()
+                    && cycle.fingerprintedBeforeRestart().contains(event.partName())) {
+                PartName name = PartName.parse(event.partName());
+                return lost(
+                        name.partition(),
+                        name.minBlock(),
+                        "an insert after the server's restart created part "
+                                + event.partName()
+                                + " again");
+            }
+        }
+        return Optional.empty();
+    }
+
+    private Optional<Violation> lost(String partition, long block, String why) {
+        return violation(
+                "block "
+                        + block
+                        + " of partition "
+                        + partition
+                        + " was given to a new insert after its part was lost ("
+                        + why
+                        + "), so its rows would never be sent. Reset the connector's offsets and"
+                        + " raise epoch to send the table again");
     }
 
     private static String changed(String reader, String known, Part part) {

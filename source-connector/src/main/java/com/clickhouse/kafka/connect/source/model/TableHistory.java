@@ -26,4 +26,12 @@ public interface TableHistory {
      * @throws RuntimeException as {@link #partEvents}
      */
     List<LoggedStatement> statements(long lookbackSeconds);
+
+    /**
+     * How long the server has run ({@code uptime()}); a smaller value than before means it
+     * restarted.
+     *
+     * @throws RuntimeException as {@link #partEvents}
+     */
+    long uptimeSeconds();
 }

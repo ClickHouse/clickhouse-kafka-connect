@@ -22,6 +22,9 @@ public interface MetadataSource {
     /** The table's active parts, by partition and first block. */
     List<Part> activeParts();
 
+    /** How many rows of {@code partition} carry block number {@code block} now. */
+    long rowsInBlock(String partition, long block);
+
     /** The sort key: each expression as the index names it, with its type. */
     List<List<String>> sortKey();
 

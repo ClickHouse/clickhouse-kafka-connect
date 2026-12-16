@@ -26,6 +26,9 @@ public final class FakeMetadata implements MetadataSource {
     public int activePartsReads;
     public int eligibilityReads;
 
+    /** Rows by {@code partition/block}, for {@link #rowsInBlock}; none unless set. */
+    public final Map<String, Long> blockRows = new HashMap<>();
+
     TableInfo table = new TableInfo("MergeTree", "MergeTree ORDER BY id", "id", UUID);
     String databaseEngine = "Atomic";
     final List<Column> columns = new ArrayList<>(List.of(new Column("id", "UInt64", "", "", true)));
@@ -81,6 +84,11 @@ public final class FakeMetadata implements MetadataSource {
     public List<Part> activeParts() {
         activePartsReads++;
         return List.copyOf(parts);
+    }
+
+    @Override
+    public long rowsInBlock(String partition, long block) {
+        return blockRows.getOrDefault(partition + "/" + block, 0L);
     }
 
     @Override

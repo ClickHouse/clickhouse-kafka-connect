@@ -1,5 +1,6 @@
 package com.clickhouse.kafka.connect.source.connect;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -735,6 +736,55 @@ class TaskLoopTest {
         ReusedBlockNumberException stop =
                 assertThrows(ReusedBlockNumberException.class, loop::poll);
         assertTrue(stop.getMessage().contains("block 40"), stop.getMessage());
+    }
+
+    @Test
+    void aReusedNumberMergedBeforeTheNextCheckStillStopsTheTask() throws InterruptedException {
+        metadata.parts.add(part(40, 40, 0));
+        metadata.parts.add(part(1, 1, 1));
+        TaskLoop loop = loop(slotsOnly(), u -> rows(u, 2));
+        loop.poll();
+        loop.poll();
+        // a cycle sees block 40's part gone while the partition has others
+        metadata.parts.remove(0);
+        now += RuntimeGuards.MIN_INTERVAL_MS;
+        assertNull(loop.poll());
+        // then block 40 is given out again and merged before the next cycle
+        metadata.parts.add(part(1, 41, 2));
+        metadata.blockRows.put("all/40", 2L);
+        now += RuntimeGuards.MIN_INTERVAL_MS;
+        assertThrows(ReusedBlockNumberException.class, loop::poll);
+    }
+
+    @Test
+    void aMergeAcrossADroppedBlockIsNotAReuse() throws InterruptedException {
+        metadata.parts.add(part(40, 40, 0));
+        metadata.parts.add(part(1, 1, 1));
+        TaskLoop loop = loop(slotsOnly(), u -> rows(u, 2));
+        loop.poll();
+        loop.poll();
+        metadata.parts.remove(0);
+        now += RuntimeGuards.MIN_INTERVAL_MS;
+        loop.poll();
+        // a merge's range spans the dropped block 40, which holds no rows
+        metadata.parts.add(part(1, 41, 2));
+        now += RuntimeGuards.MIN_INTERVAL_MS;
+        assertDoesNotThrow(loop::poll);
+    }
+
+    @Test
+    void aPartReadBeforeAServerRestartCreatedAgainStopsTheTask() throws InterruptedException {
+        metadata.parts.add(part(40, 40, 0));
+        TaskLoop loop = loop(slotsOnly(), u -> rows(u, 2));
+        loop.poll();
+        now += RuntimeGuards.MIN_INTERVAL_MS;
+        loop.poll();
+        // the server restarts: an insert creates all_40_40_0 again, and a merge takes it
+        history.uptime = 20;
+        history.partEvents.add(new PartEvent("all_40_40_0", PartEvent.Type.NEW_PART, 2, 5));
+        metadata.parts.set(0, part(40, 41, 1));
+        now += RuntimeGuards.MIN_INTERVAL_MS;
+        assertThrows(ReusedBlockNumberException.class, loop::poll);
     }
 
     @Test

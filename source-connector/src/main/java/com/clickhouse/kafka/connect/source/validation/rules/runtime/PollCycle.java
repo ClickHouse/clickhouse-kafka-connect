@@ -8,6 +8,7 @@ import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.model.TableSnapshot;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * What one task sees of the table in one cycle of the running checks, read together: its
@@ -27,6 +28,9 @@ public final class PollCycle {
     private final List<Part> activeParts;
     private final List<SlotProgress> slots;
     private final List<Plan> plans;
+    private final Set<String> orphansHeldAgain;
+    private final Set<String> fingerprintedBeforeRestart;
+    private final long uptimeSeconds;
 
     private PollCycle(Builder b) {
         this.database = Objects.requireNonNull(b.database, "database");
@@ -40,6 +44,9 @@ public final class PollCycle {
         this.activeParts = List.copyOf(b.activeParts);
         this.slots = List.copyOf(b.slots);
         this.plans = List.copyOf(b.plans);
+        this.orphansHeldAgain = Set.copyOf(b.orphansHeldAgain);
+        this.fingerprintedBeforeRestart = Set.copyOf(b.fingerprintedBeforeRestart);
+        this.uptimeSeconds = b.uptimeSeconds;
     }
 
     /** A cycle of the table {@code database.tableName}. */
@@ -122,6 +129,27 @@ public final class PollCycle {
         return plans;
     }
 
+    /**
+     * The fingerprinted parts an earlier cycle saw gone while their partition had other parts and
+     * nothing held their block, whose block now has rows again: only a new insert can bring them.
+     */
+    public Set<String> orphansHeldAgain() {
+        return orphansHeldAgain;
+    }
+
+    /**
+     * The fingerprinted parts of the last cycle before the server restarted; empty when it didn't.
+     * A {@code NewPart} of one of them since the restart is a new insert under the same number.
+     */
+    public Set<String> fingerprintedBeforeRestart() {
+        return fingerprintedBeforeRestart;
+    }
+
+    /** The server's {@code uptime()}: part events younger than it came after the restart. */
+    public long uptimeSeconds() {
+        return uptimeSeconds;
+    }
+
     /** Sets what a cycle reads; the logs and the blocks default to nothing. */
     public static final class Builder {
         private final String database;
@@ -135,6 +163,9 @@ public final class PollCycle {
         private List<Part> activeParts = List.of();
         private List<SlotProgress> slots = List.of();
         private List<Plan> plans = List.of();
+        private Set<String> orphansHeldAgain = Set.of();
+        private Set<String> fingerprintedBeforeRestart = Set.of();
+        private long uptimeSeconds = Long.MAX_VALUE;
 
         private Builder(String database, String tableName) {
             this.database = database;
@@ -167,6 +198,16 @@ public final class PollCycle {
             this.activeParts = activeParts;
             this.slots = slots;
             this.plans = plans;
+            return this;
+        }
+
+        public Builder reuseHistory(
+                Set<String> orphansHeldAgain,
+                Set<String> fingerprintedBeforeRestart,
+                long uptimeSeconds) {
+            this.orphansHeldAgain = orphansHeldAgain;
+            this.fingerprintedBeforeRestart = fingerprintedBeforeRestart;
+            this.uptimeSeconds = uptimeSeconds;
             return this;
         }
 

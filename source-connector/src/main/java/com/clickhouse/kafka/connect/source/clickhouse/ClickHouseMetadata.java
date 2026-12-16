@@ -94,6 +94,14 @@ public final class ClickHouseMetadata implements MetadataSource {
     }
 
     @Override
+    public long rowsInBlock(String partition, long block) {
+        Map<String, Object> params = new HashMap<>(table);
+        params.put("partition", partition);
+        params.put("block", block);
+        return connection.query(MetadataSql.ROWS_IN_BLOCK, params).get(0).getLong("n");
+    }
+
+    @Override
     public List<List<String>> sortKey() {
         return rows(MetadataSql.INDEX_COLUMNS_DESCRIBED, table, r -> r).stream()
                 .filter(r -> !MetadataSql.INDEX_COLUMNS.contains(r.getString("name")))

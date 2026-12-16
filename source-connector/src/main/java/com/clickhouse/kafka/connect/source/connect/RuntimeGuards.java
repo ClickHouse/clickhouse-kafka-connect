@@ -3,6 +3,7 @@ package com.clickhouse.kafka.connect.source.connect;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.model.MetadataSource;
 import com.clickhouse.kafka.connect.source.model.Part;
+import com.clickhouse.kafka.connect.source.model.PartName;
 import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.model.TableHistory;
@@ -14,7 +15,12 @@ import com.clickhouse.kafka.connect.source.validation.rule.Validator;
 import com.clickhouse.kafka.connect.source.validation.rules.runtime.PollCycle;
 import dev.failsafe.FailsafeExecutor;
 import java.time.Clock;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 
 /**
@@ -51,6 +57,10 @@ final class RuntimeGuards {
     private final Clock clock;
     private final long intervalMs;
     private long lastCycle = Long.MIN_VALUE;
+    // what the block-reuse check needs from earlier cycles
+    private final Set<String> orphaned = new HashSet<>();
+    private Set<String> lastFingerprints = Set.of();
+    private long lastUptime = -1;
 
     private RuntimeGuards(
             SourceConfig config,
@@ -122,25 +132,86 @@ final class RuntimeGuards {
         lastCycle = now;
         PollCycle cycle = retries.get(() -> read(lookbackSeconds, slotsIn, plans));
         Enforcer.running().enforce(rules.validate(cycle));
+        remember(cycle);
     }
 
-    // the part log is read only where ATTACH is checked (below the safe version), the parts only
-    // where block numbers can be reused
+    // An orphan whose block a part's range spans again is a reuse only if the block has rows: a
+    // merge across a dropped block spans it without holding it. An empty one is no orphan any more.
+    private Set<String> orphansHeldAgain(List<Part> parts) {
+        Set<String> held = new HashSet<>();
+        for (String read : Set.copyOf(orphaned)) {
+            PartName name = PartName.parse(read);
+            boolean spanned =
+                    parts.stream()
+                            .anyMatch(
+                                    p ->
+                                            p.partitionId().equals(name.partition())
+                                                    && p.minBlock() <= name.minBlock()
+                                                    && name.minBlock() <= p.maxBlock());
+            if (spanned) {
+                if (metadata.rowsInBlock(name.partition(), name.minBlock()) > 0) {
+                    held.add(read);
+                } else {
+                    orphaned.remove(read);
+                }
+            }
+        }
+        return held;
+    }
+
+    // A fingerprinted part that is gone while its partition has other parts and nothing holds its
+    // block is orphaned: only a new insert can hold that block again. A partition without parts
+    // may be a table loading, so it tells nothing.
+    private void remember(PollCycle cycle) {
+        Set<String> names = new HashSet<>();
+        Map<String, List<Part>> byPartition = new HashMap<>();
+        cycle.activeParts()
+                .forEach(
+                        p ->
+                                byPartition
+                                        .computeIfAbsent(p.partitionId(), k -> new ArrayList<>())
+                                        .add(p));
+        for (SlotProgress slot : cycle.slots()) {
+            List<Part> parts = byPartition.getOrDefault(slot.partition(), List.of());
+            for (String read : slot.fingerprints().keySet()) {
+                names.add(read);
+                long block = PartName.parse(read).minBlock();
+                if (parts.stream().anyMatch(p -> p.name().equals(read))) {
+                    orphaned.remove(read);
+                } else if (!parts.isEmpty()
+                        && parts.stream()
+                                .noneMatch(p -> p.minBlock() <= block && block <= p.maxBlock())) {
+                    orphaned.add(read);
+                }
+            }
+        }
+        orphaned.retainAll(names);
+        lastFingerprints = Set.copyOf(names);
+        lastUptime = cycle.uptimeSeconds();
+    }
+
+    // the part log is read where ATTACH is checked (below the safe version) or block numbers can
+    // be reused (plain MergeTree), the parts and the uptime only where they can be reused
     private PollCycle read(
             long lookbackSeconds,
             Function<List<Part>, List<SlotProgress>> slotsIn,
             List<Plan> plans) {
         String safeVersion = config.failOnAttachBelowVersion();
-        List<Part> parts = tableAtStart.reusesBlockNumbers() ? metadata.activeParts() : List.of();
+        boolean reuse = tableAtStart.reusesBlockNumbers();
+        List<Part> parts = reuse ? metadata.activeParts() : List.of();
+        long uptime = reuse ? history.uptimeSeconds() : Long.MAX_VALUE;
+        boolean restarted = lastUptime >= 0 && uptime < lastUptime;
         return PollCycle.builder(config.database(), config.table())
                 .table(metadata.eligibility(), tableAtStart.uuid())
                 .server(serverVersion, safeVersion)
                 .statements(history.statements(lookbackSeconds))
                 .partEvents(
-                        PollCycle.attachChecked(serverVersion, safeVersion)
+                        reuse || PollCycle.attachChecked(serverVersion, safeVersion)
                                 ? history.partEvents(lookbackSeconds)
                                 : List.of())
                 .blocks(parts, parts.isEmpty() ? List.of() : slotsIn.apply(parts), plans)
+                .reuseHistory(
+                        orphansHeldAgain(parts), restarted ? lastFingerprints : Set.of(), uptime)
                 .build();
     }
 }

@@ -118,7 +118,13 @@ public final class PartLogSource implements TableHistory {
         return new PartEvent(
                 r.getString("part_name"),
                 TYPES.getOrDefault(r.getString("event_type"), PartEvent.Type.OTHER),
-                r.getLong("rows"));
+                r.getLong("rows"),
+                r.getLong("age"));
+    }
+
+    @Override
+    public long uptimeSeconds() {
+        return connection.query(MetadataSql.UPTIME, Map.of()).get(0).getLong("uptime");
     }
 
     private <T> List<T> read(
