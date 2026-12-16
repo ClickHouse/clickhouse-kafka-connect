@@ -22,6 +22,9 @@ public final class Plan {
      */
     public static final int MAX_PLANS_PER_SWEEP = 16;
 
+    /** The sweep number of the snapshot; catch-up rounds number theirs from 1. */
+    public static final int SNAPSHOT_SWEEP = 0;
+
     private final String partition;
     private final int sweep;
     private final int index;

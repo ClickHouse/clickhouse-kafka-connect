@@ -23,8 +23,6 @@ import org.apache.kafka.connect.storage.OffsetStorageReader;
  */
 final class ClosedSetCheck {
 
-    private static final int SNAPSHOT = 0;
-
     private ClosedSetCheck() {}
 
     /**
@@ -100,7 +98,7 @@ final class ClosedSetCheck {
         partitions.removeAll(assignment.closedSets().keySet());
         List<String> missing = new ArrayList<>();
         for (String partition : partitions) {
-            if (OffsetStore.anyCommitted(offsets, table, partition, SNAPSHOT)) {
+            if (OffsetStore.anyCommitted(offsets, table, partition, Plan.SNAPSHOT_SWEEP)) {
                 missing.add(partition);
             }
         }

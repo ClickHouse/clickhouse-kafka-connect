@@ -28,6 +28,7 @@ import com.clickhouse.kafka.connect.source.task.unit.SlotSources;
 import com.clickhouse.kafka.connect.source.task.unit.UnitPolicies;
 import com.clickhouse.kafka.connect.source.task.unit.UnitPolicy;
 import com.clickhouse.kafka.connect.source.task.unit.WorkItem;
+import com.clickhouse.kafka.connect.source.util.Sleeper;
 import dev.failsafe.FailsafeExecutor;
 import java.time.Clock;
 import java.util.ArrayList;
@@ -49,11 +50,6 @@ import org.slf4j.LoggerFactory;
  * returned.
  */
 public final class TaskLoop {
-
-    /** Sleeps between polls and between coverage retries; tests pass one that doesn't wait. */
-    public interface Sleeper {
-        void sleep(long ms) throws InterruptedException;
-    }
 
     static final long COVERAGE_RETRY_MS = 1_000;
 

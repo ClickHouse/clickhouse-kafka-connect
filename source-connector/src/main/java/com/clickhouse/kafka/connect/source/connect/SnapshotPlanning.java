@@ -24,8 +24,6 @@ import java.util.function.Function;
  */
 final class SnapshotPlanning {
 
-    private static final int SNAPSHOT = 0;
-
     private final MetadataSource metadata;
     private final PlanAdoption adoption;
     private final Validators validators;
@@ -62,7 +60,8 @@ final class SnapshotPlanning {
         List<Plan> plans = new ArrayList<>();
         List<Violation> problems = new ArrayList<>();
         for (ClosedSet closed : ClosedSet.of(metadata.activeParts())) {
-            Optional<List<Plan>> committed = adoption.committed(closed.partition(), SNAPSHOT);
+            Optional<List<Plan>> committed =
+                    adoption.committed(closed.partition(), Plan.SNAPSHOT_SWEEP);
             if (committed.isPresent()) {
                 plans.addAll(committed.get());
                 continue;
@@ -79,7 +78,7 @@ final class SnapshotPlanning {
             List<Plan> fresh =
                     planner.plan(
                             closed.partition(),
-                            SNAPSHOT,
+                            Plan.SNAPSHOT_SWEEP,
                             closedSet,
                             keyColumns,
                             metadata.marks(closed.parts(), keyColumns.size()),

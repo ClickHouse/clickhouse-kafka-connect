@@ -24,8 +24,6 @@ import org.apache.kafka.connect.storage.OffsetStorageReader;
 /** What a started connector works with; closing it closes the connection. */
 public final class ConnectorParts implements AutoCloseable {
 
-    private static final int SNAPSHOT = 0;
-
     private final SourceConfig config;
     private final MetadataSource metadata;
     private final OffsetStorageReader offsets;
@@ -78,7 +76,7 @@ public final class ConnectorParts implements AutoCloseable {
                                         validators,
                                         config.maxRowsPerTransaction(),
                                         this::delivered,
-                                        partition -> last.handedOut(partition, SNAPSHOT))
+                                        partition -> last.handedOut(partition, Plan.SNAPSHOT_SWEEP))
                                 .plans();
         List<Map<String, String>> configs = new ArrayList<>();
         for (TaskAssignment task : TaskAssigner.assign(plans, maxTasks, slots)) {

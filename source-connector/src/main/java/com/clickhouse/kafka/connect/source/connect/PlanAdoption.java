@@ -8,6 +8,7 @@ import com.clickhouse.kafka.connect.source.error.IdentityConflictException;
 import com.clickhouse.kafka.connect.source.model.KeyRange;
 import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.PlanUnit;
+import com.clickhouse.kafka.connect.source.util.Sleeper;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -34,12 +35,12 @@ final class PlanAdoption {
 
     private final String table;
     private final OffsetStorageReader offsets;
-    private final TaskLoop.Sleeper sleeper;
+    private final Sleeper sleeper;
 
     /**
      * @param sleeper waits between two reads of an unsettled sweep
      */
-    PlanAdoption(String table, OffsetStorageReader offsets, TaskLoop.Sleeper sleeper) {
+    PlanAdoption(String table, OffsetStorageReader offsets, Sleeper sleeper) {
         this.table = table;
         this.offsets = offsets;
         this.sleeper = sleeper;
