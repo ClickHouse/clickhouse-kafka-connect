@@ -117,6 +117,49 @@ class OffsetCodecTest {
     }
 
     @Test
+    void sweepEntryRoundTrips() {
+        Map<String, Object> key = OffsetKeys.sweep("shop.orders", "202610", 0);
+        assertEquals(Map.of("t", "shop.orders", "p", "202610", "sw", 0L), key);
+        StoredPlan first = StoredPlan.of(plan(3));
+        StoredPlan second = StoredPlan.of(plan(4));
+        Map<String, Object> value = OffsetCodec.encodeSweep(List.of(first, second));
+        assertEquals(
+                Map.of("v", 1L, "s", "done", "phs", first.hash() + "," + second.hash()), value);
+        assertEquals(List.of(first.hash(), second.hash()), OffsetCodec.decodeSweep(key, value));
+    }
+
+    @Test
+    void sweepEntryRefusesAMalformedHashList() {
+        Map<String, Object> key = OffsetKeys.sweep("shop.orders", "202610", 0);
+        String hash = StoredPlan.of(plan(3)).hash();
+        for (String phs :
+                List.of(
+                        "",
+                        "ab12",
+                        hash + "," + hash,
+                        hash + ",",
+                        hash.toUpperCase(java.util.Locale.ROOT))) {
+            Map<String, Object> value = new HashMap<>(Map.of("v", 1L, "s", "done", "phs", phs));
+            assertThrows(
+                    IdentityConflictException.class,
+                    () -> OffsetCodec.decodeSweep(key, value),
+                    phs);
+        }
+    }
+
+    @Test
+    void alterOffsetsChecksASweepEntry() {
+        Map<String, Object> key = OffsetKeys.sweep("shop.orders", "202610", 0);
+        OffsetEntries.check(
+                "shop.orders", key, OffsetCodec.encodeSweep(List.of(StoredPlan.of(plan(3)))));
+        assertThrows(
+                IdentityConflictException.class,
+                () ->
+                        OffsetEntries.check(
+                                "shop.orders", key, Map.of("v", 1L, "s", "done", "phs", "x")));
+    }
+
+    @Test
     void committedPartialStops() {
         assertThrows(
                 PartialCommitException.class,

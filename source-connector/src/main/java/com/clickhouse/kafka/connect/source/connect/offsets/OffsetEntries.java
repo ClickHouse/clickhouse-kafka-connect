@@ -2,6 +2,7 @@ package com.clickhouse.kafka.connect.source.connect.offsets;
 
 import com.clickhouse.kafka.connect.source.error.IdentityConflictException;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Checks an offset entry an operator wants to store, by the shape of its key, with the same decoder
@@ -18,6 +19,7 @@ public final class OffsetEntries {
     private static final String PLAN_HASH = "ph";
     private static final String UNIT = "u";
     private static final String CURSOR = "cursor";
+    private static final Set<String> SWEEP_KEY = Set.of(TABLE, "p", SWEEP);
 
     private OffsetEntries() {}
 
@@ -47,6 +49,8 @@ public final class OffsetEntries {
             } else {
                 OffsetCodec.decodeUnit(key, value);
             }
+        } else if (key.keySet().equals(SWEEP_KEY)) {
+            OffsetCodec.decodeSweep(key, value);
         } else {
             throw new IdentityConflictException("offset " + key + " has no known shape");
         }

@@ -24,6 +24,11 @@ public final class OffsetKeys {
         return key(table, partition, "sw", (long) sweep, "pi", (long) planIndex, "ph", planHash);
     }
 
+    /** Every plan of a sweep of several plans, by hash, committed with its first unit. */
+    public static Map<String, Object> sweep(String table, String partition, int sweep) {
+        return key(table, partition, "sw", (long) sweep);
+    }
+
     /** A tile or ordered-stream unit of a plan. */
     public static Map<String, Object> unit(
             String table, String partition, int sweep, int planIndex, int unit) {

@@ -9,10 +9,13 @@ import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.model.StartSet;
 import com.clickhouse.kafka.connect.source.model.StreamCursor;
 import com.clickhouse.kafka.connect.source.model.UnitProgress;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.StringJoiner;
 import java.util.TreeMap;
 import java.util.function.Supplier;
 
@@ -31,6 +34,7 @@ public final class OffsetCodec {
     private static final String DONE = "done";
     private static final String PARTIAL = "partial";
     private static final String CURSOR = "cursor";
+    private static final String HASH_SEPARATOR = ",";
 
     private OffsetCodec() {}
 
@@ -51,6 +55,32 @@ public final class OffsetCodec {
         StoredPlan plan = parsePlan(key, string(key, value, "pp"));
         checkMatches(key, plan, string(key, key, "ph"));
         return plan;
+    }
+
+    /** The sweep entry: the hashes of a sweep's plans, in plan-index order. */
+    public static Map<String, Object> encodeSweep(List<StoredPlan> plans) {
+        StringJoiner hashes = new StringJoiner(HASH_SEPARATOR);
+        plans.forEach(plan -> hashes.add(plan.hash()));
+        Map<String, Object> value = value(DONE);
+        value.put("phs", hashes.toString());
+        return value;
+    }
+
+    /**
+     * The plan hashes of a sweep entry, in plan-index order: at least one, at most {@link
+     * Plan#MAX_PLANS_PER_SWEEP}, each a plan hash, none twice.
+     */
+    public static List<String> decodeSweep(Map<String, ?> key, Map<String, ?> value) {
+        checked(key, value, Set.of("phs"), DONE);
+        List<String> hashes = List.of(string(key, value, "phs").split(HASH_SEPARATOR, -1));
+        boolean wellFormed =
+                hashes.size() <= Plan.MAX_PLANS_PER_SWEEP
+                        && hashes.stream().allMatch(h -> PlanHash.FORMAT.matcher(h).matches())
+                        && new HashSet<>(hashes).size() == hashes.size();
+        if (!wellFormed) {
+            throw new IdentityConflictException("sweep entry unreadable for " + key);
+        }
+        return hashes;
     }
 
     public static Map<String, Object> encode(UnitProgress unit) {

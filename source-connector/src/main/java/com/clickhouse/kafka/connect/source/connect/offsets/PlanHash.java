@@ -4,6 +4,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.regex.Pattern;
 
 /**
  * The hash a plan is stored and referenced by: the first 128 bits of SHA-256 over the stored JSON
@@ -12,6 +13,10 @@ import java.security.NoSuchAlgorithmException;
 final class PlanHash {
 
     private static final int BYTES = 16;
+
+    /** What a hash looks like: 32 lowercase hex characters. */
+    static final Pattern FORMAT = Pattern.compile("[0-9a-f]{32}");
+
     private static final char[] HEX = "0123456789abcdef".toCharArray();
 
     private PlanHash() {}
