@@ -415,6 +415,31 @@ class TaskLoopTest {
     }
 
     @Test
+    void aPostponedTileDoesntDelayTheTilesStillToRead() throws InterruptedException {
+        Plan big = indexed(0, 10, "1");
+        Plan small = indexed(1, 50, "2");
+        TaskLoop loop =
+                loop(
+                        TaskAssigner.assign(List.of(big, small), 1).get(0),
+                        u -> rows(u, reads.size() == 1 ? 3 : 5));
+        long before = now;
+        assertNull(loop.poll());
+        assertEquals(before, now, "the other tile is read at once");
+        assertEquals(5, loop.poll().size());
+    }
+
+    @Test
+    void onlyPostponedTilesLeftWaitAPollIntervalEachRound() throws InterruptedException {
+        TaskAssignment holdsOnlyTheSecond = TaskAssigner.assign(List.of(FIRST, SECOND), 2).get(1);
+        TaskLoop loop = loop(holdsOnlyTheSecond, u -> rows(u, 2));
+        long before = now;
+        assertNull(loop.poll());
+        assertEquals(before + CONFIG.pollIntervalMs(), now);
+        assertNull(loop.poll());
+        assertEquals(before + 2 * CONFIG.pollIntervalMs(), now);
+    }
+
+    @Test
     void aTileTooSmallToCarryIsSentOnceAnotherTaskCommittedTheSweep() throws InterruptedException {
         TaskAssignment holdsOnlyTheSecond = TaskAssigner.assign(List.of(FIRST, SECOND), 2).get(1);
         TaskLoop loop = loop(holdsOnlyTheSecond, u -> rows(u, 2));

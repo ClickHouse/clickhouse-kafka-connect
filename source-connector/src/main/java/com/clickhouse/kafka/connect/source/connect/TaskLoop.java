@@ -33,9 +33,11 @@ import dev.failsafe.FailsafeExecutor;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.apache.kafka.connect.source.SourceRecord;
 import org.apache.kafka.connect.source.TransactionContext;
@@ -76,6 +78,8 @@ public final class TaskLoop {
     private UnitPolicies policies;
     private SweepCarry sweeps;
     private boolean stale;
+    private final Set<WorkItem> postponed = new HashSet<>();
+    private final Set<String> warnedSweeps = new HashSet<>();
     private volatile String dropped;
 
     public TaskLoop(
@@ -148,14 +152,7 @@ public final class TaskLoop {
         int rows = result.rows().size();
         if (rows > 0 && rows < unitOffsets.recordsNeeded()) {
             if (!sweeps.committedSince(commit.plan())) {
-                LOG.info(
-                        "{} read {} rows, too few to carry the {} plans of its sweep; it waits"
-                                + " until a larger unit, or another task, commits them",
-                        item,
-                        rows,
-                        carry.size());
-                policy.postpone(item);
-                sleeper.sleep(pollIntervalMs);
+                postpone(policy, item, commit.plan(), rows, carry.size());
                 return null;
             }
             carry = List.of();
@@ -167,10 +164,31 @@ public final class TaskLoop {
         }
         // a unit without rows commits nothing; a restart reads it again, which is harmless
         policy.completed(item);
+        postponed.remove(item);
         if (!batch.isEmpty() && !carry.isEmpty()) {
             sweeps.carried(commit.plan());
         }
         return batch.isEmpty() ? null : batch;
+    }
+
+    // A tile too small to carry its sweep goes behind the others. The task waits a poll interval
+    // only once every unit still to read is such a tile, so the others aren't held up.
+    private void postpone(UnitPolicy policy, WorkItem item, Plan plan, int rows, int plans)
+            throws InterruptedException {
+        if (warnedSweeps.add(plan.partition() + "/" + plan.sweep())) {
+            LOG.warn(
+                    "{} read {} rows, too few to carry the {} plans of its sweep; it waits until a"
+                            + " larger unit, or another task, commits them",
+                    item,
+                    rows,
+                    plans);
+        }
+        policy.postpone(item);
+        postponed.add(item);
+        Optional<Work> next = next();
+        if (next.isEmpty() || postponed.contains(next.get().item)) {
+            sleeper.sleep(pollIntervalMs);
+        }
     }
 
     /** Connect reports a record that a transform dropped (no metadata). */
