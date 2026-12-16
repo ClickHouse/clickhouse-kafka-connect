@@ -8,16 +8,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.clickhouse.kafka.connect.source.clickhouse.ClickHouseConnection;
 import com.clickhouse.kafka.connect.source.clickhouse.ClickHouseMetadata;
 import com.clickhouse.kafka.connect.source.clickhouse.ClickHouseServer;
-import com.clickhouse.kafka.connect.source.clickhouse.ClickHouseUnitSource;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
+import com.clickhouse.kafka.connect.source.connect.TaskFactory;
+import com.clickhouse.kafka.connect.source.connect.TaskParts;
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.KeyRange;
 import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.ReadRow;
-import com.clickhouse.kafka.connect.source.model.ReadShape;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
-import com.clickhouse.kafka.connect.source.validation.Validated;
-import com.clickhouse.kafka.connect.source.validation.Validators;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.LocalDate;
@@ -67,24 +65,19 @@ class RecordsIT {
         }
         SourceConfig config = new SourceConfig(props);
         ClickHouseMetadata metadata = new ClickHouseMetadata(connection, config);
-        ReadShape shape = ReadShape.of(metadata.snapshot().columns());
         IntervalSet blocks = IntervalSet.empty();
         for (Part part : metadata.activeParts()) {
             blocks = blocks.union(IntervalSet.range(part.minBlock(), part.maxBlock()));
         }
-        List<ReadRow> rows =
-                ClickHouseUnitSource.open(
-                                connection,
-                                config,
-                                shape,
-                                metadata.snapshot().table().orElseThrow(),
-                                Validated.reads(Validators.builtIn()))
-                        .read(ReadUnit.tile("all", blocks, List.of("id"), KeyRange.all(), null))
-                        .rows();
-        RecordBuilder builder = new RecordBuilder(config, shape);
-        return rows.stream()
-                .map(row -> builder.build(row, Map.of(), Map.of(), 0L))
-                .collect(Collectors.toList());
+        try (TaskParts task = TaskFactory.create(config)) {
+            List<ReadRow> rows =
+                    task.reads()
+                            .read(ReadUnit.tile("all", blocks, List.of("id"), KeyRange.all(), null))
+                            .rows();
+            return rows.stream()
+                    .map(row -> task.records().build(row, Map.of(), Map.of(), 0L))
+                    .collect(Collectors.toList());
+        }
     }
 
     private static Struct value(SourceRecord record) {

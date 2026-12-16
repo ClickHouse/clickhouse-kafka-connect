@@ -4,6 +4,7 @@ import com.clickhouse.data.ClickHouseColumn;
 import com.clickhouse.data.ClickHouseDataType;
 import com.clickhouse.kafka.connect.source.config.BigIntMode;
 import com.clickhouse.kafka.connect.source.config.MapMode;
+import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.config.TypeLabels;
 import java.lang.reflect.Array;
 import java.math.BigDecimal;
@@ -103,6 +104,11 @@ public final class TypeMapping {
     private final TypeLabels labels;
     private final BigIntMode bigInts;
     private final MapMode maps;
+
+    /** The mapping the configured type modes ask for. */
+    public static TypeMapping of(SourceConfig config) {
+        return new TypeMapping(config.typeLabels(), config.bigIntMode(), config.mapMode());
+    }
 
     public TypeMapping(TypeLabels labels, BigIntMode bigInts, MapMode maps) {
         this.labels = Objects.requireNonNull(labels);

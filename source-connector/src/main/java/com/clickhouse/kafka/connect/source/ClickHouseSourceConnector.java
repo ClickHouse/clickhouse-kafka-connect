@@ -1,9 +1,9 @@
 package com.clickhouse.kafka.connect.source;
 
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
+import com.clickhouse.kafka.connect.source.connect.ConnectorFactory;
 import com.clickhouse.kafka.connect.source.validation.Checkpoints;
 import com.clickhouse.kafka.connect.source.validation.Enforcer;
-import com.clickhouse.kafka.connect.source.validation.Validators;
 import com.clickhouse.kafka.connect.source.validation.rules.config.ConfigRules;
 import java.util.ArrayList;
 import java.util.List;
@@ -18,7 +18,7 @@ import org.apache.kafka.connect.source.SourceConnector;
 /** Streams the rows inserted into one ClickHouse table to Kafka, exactly once. */
 public final class ClickHouseSourceConnector extends SourceConnector {
 
-    private final Checkpoints checkpoints = new Checkpoints(Validators.builtIn());
+    private final Checkpoints checkpoints = ConnectorFactory.checkpoints();
 
     @Override
     public String version() {

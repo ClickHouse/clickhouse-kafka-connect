@@ -46,11 +46,10 @@ public final class RecordBuilder {
 
     /**
      * @param shape the columns the reader returns, in its order; the same instance the reader uses
+     * @param mapping how each column's values become Connect values
      * @throws ConfigException if a key column isn't one of them
      */
-    public RecordBuilder(SourceConfig config, ReadShape shape) {
-        TypeMapping mapping =
-                new TypeMapping(config.typeLabels(), config.bigIntMode(), config.mapMode());
+    public RecordBuilder(SourceConfig config, ReadShape shape, TypeMapping mapping) {
         List<Column> columns = shape.columns();
         this.topic = config.topic();
         this.epoch = Long.toString(config.epoch());
