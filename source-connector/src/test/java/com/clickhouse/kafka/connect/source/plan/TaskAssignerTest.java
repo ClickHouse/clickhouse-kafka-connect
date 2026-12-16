@@ -88,6 +88,20 @@ class TaskAssignerTest {
         }
     }
 
+    // tasks.max 1 → 4 → 2: each generation hands every slot to exactly one task
+    @Test
+    void everyGenerationOwnsEachSlotOnce() {
+        for (int tasks : new int[] {1, 4, 2}) {
+            Set<Integer> owned = new HashSet<>();
+            for (TaskAssignment task : TaskAssigner.assign(List.of(plan("a", 5, 5)), tasks, true)) {
+                for (int slot : task.slots()) {
+                    assertTrue(owned.add(slot), "slot " + slot + " twice with " + tasks + " tasks");
+                }
+            }
+            assertEquals(16, owned.size());
+        }
+    }
+
     @Test
     void tasksBeyondSixteenReadTilesOnly() {
         List<TaskAssignment> tasks =

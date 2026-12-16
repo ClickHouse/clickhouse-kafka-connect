@@ -18,6 +18,7 @@ import com.clickhouse.kafka.connect.source.error.IncompleteReadException;
 import com.clickhouse.kafka.connect.source.model.Column;
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.KeyRange;
+import com.clickhouse.kafka.connect.source.model.Mark;
 import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.PlanUnit;
@@ -574,6 +575,82 @@ class TaskLoopTest {
         now += 10_000;
         assertNull(loop.poll());
         assertEquals(1, reads.size(), "delivered in memory, not read again");
+    }
+
+    // B4 (the G2 K5 run): the connector re-planned a partition from offsets read while the old
+    // generation still committed its own plan of it
+    @Test
+    void staleConfigEmitsNothingAfterFencing() throws InterruptedException {
+        Map<String, String> props = new HashMap<>(CONFIG.originalsStrings());
+        props.put("value.converter", "org.apache.kafka.connect.json.JsonConverter");
+        metadata.parts.add(part(1, 1, 0));
+        metadata.marks.add(new Mark("all_1_1_0", 2, java.util.Optional.of(List.of("1"))));
+        ConnectorParts connector =
+                ConnectorParts.of(new SourceConfig(props), metadata, offsets, () -> {});
+        Plan old =
+                Plan.of(
+                        "all",
+                        0,
+                        0,
+                        IntervalSet.of(1),
+                        List.of(List.of("id", "UInt64")),
+                        List.of(
+                                PlanUnit.tile(
+                                        0, KeyRange.between(List.of(), false, List.of("5")), 1),
+                                PlanUnit.tile(
+                                        1, KeyRange.between(List.of("5"), false, List.of()), 1)),
+                        Map.of());
+        // the connector reads no progress and plans again
+        TaskAssignment replanned = TaskConfigs.decode(connector.taskConfigs(props, 1).get(0));
+        // before fencing, the old generation commits a unit of its plan
+        StoredPlan stored = StoredPlan.of(old);
+        offsets.commit(
+                OffsetKeys.plan(TABLE, "all", 0, 0, stored.hash()), OffsetCodec.encode(stored));
+        offsets.commit(
+                OffsetKeys.unit(TABLE, "all", 0, 0, 0),
+                OffsetCodec.encode(UnitProgress.done(stored.hash(), 1)));
+        // after fencing: the new generation sends nothing
+        TaskLoop stale = loop(replanned, u -> rows(u, 2));
+        assertNull(stale.poll());
+        assertNull(stale.poll());
+        assertTrue(reads.isEmpty());
+        // the connector adopts the committed plan; the next generation sends the rest of it
+        assertTrue(connector.reconfigurationReason().isPresent());
+        TaskAssignment adopted = TaskConfigs.decode(connector.taskConfigs(props, 1).get(0));
+        assertEquals(List.of(old), adopted.sweepPlans());
+        List<SourceRecord> batch = loop(adopted, u -> rows(u, 2)).poll();
+        assertEquals(OffsetKeys.unit(TABLE, "all", 0, 0, 1), batch.get(1).sourcePartition());
+        assertEquals(1, reads.size());
+    }
+
+    // a slot task whose config holds no plan of a partition that has a committed sweep
+    @Test
+    void committedSweepMissingFromConfigIsStale() throws InterruptedException {
+        Plan other = plan(1);
+        offsets.commit(
+                OffsetKeys.unit(TABLE, "all", 0, 0, 0),
+                OffsetCodec.encode(
+                        UnitProgress.done(StoredPlan.of(other).hash(), 2), StoredPlan.of(other)));
+        metadata.parts.add(part(40, 40, 0));
+        TaskLoop loop = loop(TaskAssigner.assign(List.of(), 1, true).get(0), u -> rows(u, 2));
+        assertNull(loop.poll());
+        assertNull(loop.poll());
+        assertTrue(reads.isEmpty(), "block 40 may lie in that sweep's closed set");
+    }
+
+    // tasks.max 4 → 2: slot 5 moves from task 1 to task 1 of 2, with its delivered set
+    @Test
+    void aSlotMovedToAnotherTaskContinuesAfterItsDeliveredBlocks() throws InterruptedException {
+        slotDelivered(5);
+        metadata.parts.add(part(5, 5, 0));
+        metadata.parts.add(part(20, 20, 0));
+        assertEquals(5, Slots.slotOf(20));
+        TaskAssignment before = TaskAssigner.assign(List.of(), 4, true).get(1);
+        TaskAssignment after = TaskAssigner.assign(List.of(), 2, true).get(1);
+        assertTrue(before.slots().contains(5) && after.slots().contains(5));
+        TaskLoop loop = loop(after, u -> rows(u, 2));
+        assertEquals(2, loop.poll().size());
+        assertEquals(List.of("all_20_20_0"), parts(reads));
     }
 
     private static List<String> parts(List<ReadUnit> units) {

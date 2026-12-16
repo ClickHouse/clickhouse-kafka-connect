@@ -212,24 +212,25 @@ public final class TaskLoop {
         OffsetsView view = OffsetStore.read(offsets, table, assignment);
         sweeps = new SweepCarry(table, assignment, view, offsets);
         if (!view.mismatches().isEmpty()) {
-            stale = true;
-            LOG.warn(
-                    "this task's plans differ from the committed ones, so it sends nothing until"
-                            + " the connector plans again: {}",
-                    view.mismatches());
+            staleBecause("this task's plans differ from the committed ones", view.mismatches());
         }
         Map<String, List<SlotProgress>> delivered = new HashMap<>();
         for (String partition : assignment.closedSets().keySet()) {
             delivered.put(partition, OffsetStore.slots(offsets, table, partition));
         }
-        Optional<String> overlap = ClosedSetCheck.stale(assignment, view, delivered);
-        if (overlap.isPresent()) {
-            stale = true;
-            LOG.warn(
-                    "this task's closed sets hold blocks the slots delivered, so it sends nothing"
-                            + " until the connector plans again: {}",
-                    overlap.get());
+        if (slots && !incremental) {
+            ClosedSetCheck.unknownSweeps(offsets, table, assignment, metadata.activeParts())
+                    .ifPresent(
+                            why ->
+                                    staleBecause(
+                                            "this task's config lacks a committed snapshot", why));
         }
+        ClosedSetCheck.stale(assignment, view, delivered)
+                .ifPresent(
+                        why ->
+                                staleBecause(
+                                        "this task's closed sets hold blocks the slots delivered",
+                                        why));
         List<UnitRef> pending =
                 assignment.units().stream()
                         .filter(unit -> !view.done(unit))
@@ -238,6 +239,11 @@ public final class TaskLoop {
                 UnitPolicies.forTask(
                         pending,
                         slots ? Optional.of(slotSources(startSet, delivered)) : Optional.empty());
+    }
+
+    private void staleBecause(String what, Object why) {
+        stale = true;
+        LOG.warn("{}, so it sends nothing until the connector plans again: {}", what, why);
     }
 
     // every plan's closed set belongs to the tiles, the start set to nobody, the rest to slots

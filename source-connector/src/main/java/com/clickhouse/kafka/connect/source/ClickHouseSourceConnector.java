@@ -63,7 +63,8 @@ public final class ClickHouseSourceConnector extends SourceConnector {
                         config.catchUpCheckIntervalMs(),
                         started::reconfigurationReason,
                         started::generation,
-                        context()::requestTaskReconfiguration);
+                        context()::requestTaskReconfiguration,
+                        context()::raiseError);
     }
 
     @Override

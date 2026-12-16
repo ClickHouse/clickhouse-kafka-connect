@@ -72,6 +72,20 @@ public final class OffsetStore {
     }
 
     /**
+     * Whether any unit of a partition's sweep is committed: a sweep of one plan commits units of
+     * plan 0, a sweep of several commits its sweep entry with its first unit.
+     */
+    public static boolean anyCommitted(
+            OffsetStorageReader reader, String table, String partition, int sweep) {
+        List<Map<String, Object>> keys = new ArrayList<>();
+        keys.add(OffsetKeys.sweep(table, partition, sweep));
+        for (int unit = 0; unit < Plan.MAX_UNITS; unit++) {
+            keys.add(OffsetKeys.unit(table, partition, sweep, 0, unit));
+        }
+        return !reader.offsets(keys).isEmpty();
+    }
+
+    /**
      * The plan hashes a partition's sweep entry names, if one is committed.
      *
      * @throws com.clickhouse.kafka.connect.source.error.SourceConnectorException if it is

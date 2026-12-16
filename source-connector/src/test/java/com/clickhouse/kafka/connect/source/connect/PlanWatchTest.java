@@ -3,7 +3,10 @@ package com.clickhouse.kafka.connect.source.connect;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.clickhouse.kafka.connect.source.error.IdentityConflictException;
+import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
@@ -15,6 +18,7 @@ class PlanWatchTest {
     private final AtomicInteger checks = new AtomicInteger();
     private final AtomicInteger requests = new AtomicInteger();
     private final AtomicInteger generation = new AtomicInteger();
+    private final List<Exception> raised = new CopyOnWriteArrayList<>();
     private PlanWatch watch;
 
     @AfterEach
@@ -41,7 +45,8 @@ class PlanWatchTest {
                             return reason.get();
                         },
                         generation::get,
-                        requests::incrementAndGet);
+                        requests::incrementAndGet,
+                        raised::add);
     }
 
     @Test
@@ -79,6 +84,20 @@ class PlanWatchTest {
                     return Optional.of("stale");
                 });
         await(() -> requests.get() == 1);
+    }
+
+    // two committed plans for one sweep: the tasks stop too, and nothing can resolve it
+    @Test
+    void aStopFoundByTheCheckFailsTheConnectorAndEndsTheCheck() throws InterruptedException {
+        watch(
+                () -> {
+                    throw new IdentityConflictException("two committed plans");
+                });
+        await(() -> raised.size() == 1);
+        int after = checks.get();
+        Thread.sleep(50);
+        assertEquals(after, checks.get());
+        assertEquals(0, requests.get());
     }
 
     @Test

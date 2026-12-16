@@ -1,9 +1,11 @@
 package com.clickhouse.kafka.connect.source.connect;
 
+import com.clickhouse.kafka.connect.source.error.SourceConnectorException;
 import java.util.Optional;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
@@ -25,6 +27,7 @@ public final class PlanWatch implements AutoCloseable {
     private final Supplier<Optional<String>> reason;
     private final IntSupplier generation;
     private final Runnable requestReconfiguration;
+    private final Consumer<Exception> raiseError;
     private final ScheduledExecutorService scheduler;
     private int requestedIn = -1;
     private int checksSinceRequest;
@@ -32,10 +35,12 @@ public final class PlanWatch implements AutoCloseable {
     private PlanWatch(
             Supplier<Optional<String>> reason,
             IntSupplier generation,
-            Runnable requestReconfiguration) {
+            Runnable requestReconfiguration,
+            Consumer<Exception> raiseError) {
         this.reason = reason;
         this.generation = generation;
         this.requestReconfiguration = requestReconfiguration;
+        this.raiseError = raiseError;
         this.scheduler =
                 Executors.newSingleThreadScheduledExecutor(
                         task -> {
@@ -50,13 +55,16 @@ public final class PlanWatch implements AutoCloseable {
      *
      * @param reason why the tasks need new configs, if they do
      * @param generation counts the task configs handed out so far
+     * @param raiseError fails the connector with a stop the check found, which no new plan can
+     *     resolve; the check ends then
      */
     public static PlanWatch every(
             long intervalMs,
             Supplier<Optional<String>> reason,
             IntSupplier generation,
-            Runnable requestReconfiguration) {
-        PlanWatch watch = new PlanWatch(reason, generation, requestReconfiguration);
+            Runnable requestReconfiguration,
+            Consumer<Exception> raiseError) {
+        PlanWatch watch = new PlanWatch(reason, generation, requestReconfiguration, raiseError);
         watch.scheduler.scheduleWithFixedDelay(
                 watch::check, intervalMs, intervalMs, TimeUnit.MILLISECONDS);
         return watch;
@@ -79,6 +87,10 @@ public final class PlanWatch implements AutoCloseable {
                 checksSinceRequest = 0;
                 requestReconfiguration.run();
             }
+        } catch (SourceConnectorException e) {
+            LOG.error("the check of the committed plans found a stop", e);
+            scheduler.shutdown();
+            raiseError.accept(e);
         } catch (RuntimeException e) {
             // the tasks check their plans themselves; the next check tries again
             LOG.warn("the check of the committed plans failed; it runs again", e);

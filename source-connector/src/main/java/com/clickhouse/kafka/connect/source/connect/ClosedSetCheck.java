@@ -1,8 +1,10 @@
 package com.clickhouse.kafka.connect.source.connect;
 
+import com.clickhouse.kafka.connect.source.connect.offsets.OffsetStore;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetsView;
 import com.clickhouse.kafka.connect.source.error.IdentityConflictException;
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
+import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
@@ -10,6 +12,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
+import org.apache.kafka.connect.storage.OffsetStorageReader;
 
 /**
  * After fencing, before anything is sent: no closed set a task knows may hold a block that a slot
@@ -17,6 +22,8 @@ import java.util.Optional;
  * while a slot delivered the block, and is stale; a plan already being delivered can't be helped.
  */
 final class ClosedSetCheck {
+
+    private static final int SNAPSHOT = 0;
 
     private ClosedSetCheck() {}
 
@@ -71,6 +78,35 @@ final class ClosedSetCheck {
                             }
                         });
         return stale.isEmpty() ? Optional.empty() : Optional.of(String.join("; ", stale));
+    }
+
+    /**
+     * A slot must know every committed closed set of the partitions it reads, or it could claim a
+     * tile's block. The connector hands out every committed sweep, so one the config lacks was
+     * committed after the connector read the offsets.
+     *
+     * @return the active partitions without a closed set in the config whose snapshot sweep has
+     *     committed units, if any
+     */
+    static Optional<String> unknownSweeps(
+            OffsetStorageReader offsets,
+            String table,
+            TaskAssignment assignment,
+            List<Part> activeParts) {
+        Set<String> partitions = new TreeSet<>();
+        for (Part part : activeParts) {
+            partitions.add(part.partitionId());
+        }
+        partitions.removeAll(assignment.closedSets().keySet());
+        List<String> missing = new ArrayList<>();
+        for (String partition : partitions) {
+            if (OffsetStore.anyCommitted(offsets, table, partition, SNAPSHOT)) {
+                missing.add(partition);
+            }
+        }
+        return missing.isEmpty()
+                ? Optional.empty()
+                : Optional.of("partitions " + missing + " have committed snapshot units");
     }
 
     /** The blocks of {@code closedSet} that any of the slots delivered. */
