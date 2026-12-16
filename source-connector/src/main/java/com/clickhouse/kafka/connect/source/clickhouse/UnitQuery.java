@@ -62,7 +62,9 @@ final class UnitQuery {
                 // the marker proves the part is there even if every row was deleted
                 sql.append(ReadSql.IN_PART)
                         .append(ReadSql.UNION_ALL)
-                        .append(select.markers(ReadSql.MARKER_OF_PART));
+                        .append(
+                                select.markers(
+                                        ReadSql.MARKER_OF_PART, ReadSql.ACTIVE_AFTER_THE_SNAPSHOT));
                 break;
             case HOLDING_PART:
                 params.put(ReadSql.PART_NAME, unit.part().orElseThrow());
@@ -71,12 +73,14 @@ final class UnitQuery {
                         .append(ReadSql.AND)
                         .append(KeyPredicate.blocks(unit.requiredBlocks()))
                         .append(ReadSql.UNION_ALL)
-                        .append(select.markers(ReadSql.MARKER_OF_PART));
+                        .append(
+                                select.markers(
+                                        ReadSql.MARKER_OF_PART, ReadSql.ACTIVE_AFTER_THE_SNAPSHOT));
                 break;
             case TILE:
                 sql.append(keyPredicate.sql(unit))
                         .append(ReadSql.UNION_ALL)
-                        .append(select.markers(""));
+                        .append(select.markers("", ReadSql.PRESENT_AT_QUERY_START));
                 break;
             default:
                 throw new IllegalStateException("no query for unit kind " + unit.kind());

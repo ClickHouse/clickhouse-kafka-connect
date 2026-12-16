@@ -230,6 +230,30 @@ class ClickHouseUnitSourceIT {
         assertTrue(result.rows().stream().allMatch(r -> r.part().equals(part.name())));
     }
 
+    // Merged within the last second: the old rule still counted the part, and its 0 rows (it's no
+    // longer in the read's snapshot) passed as a covered, empty block.
+    @Test
+    void aPartReadByNameRightAfterItsMergeIsIncomplete() throws InterruptedException {
+        orders();
+        Part fresh = parts("t").get(1);
+        sql("SYSTEM START MERGES {db}.t");
+        sql("OPTIMIZE TABLE {db}.t FINAL");
+        ReadResult result =
+                source("t").read(ReadUnit.freshPart("all", fresh.name(), fresh.minBlock()));
+        assertFalse(result.isComplete(), result.toString());
+        assertEquals(IntervalSet.of(fresh.minBlock()), result.missing());
+        assertEquals(0, result.rows().size());
+
+        Part holding = parts("t").get(0);
+        sql("INSERT INTO {db}.t SELECT number, 'c' FROM numbers(20, 10)");
+        settle();
+        sql("OPTIMIZE TABLE {db}.t FINAL");
+        ReadResult merged =
+                source("t").read(ReadUnit.mergedAway("all", holding.name(), IntervalSet.of(2)));
+        assertFalse(merged.isComplete(), merged.toString());
+        assertEquals(0, merged.rows().size());
+    }
+
     @Test
     void freshPartNotVisibleIsMissing() throws InterruptedException {
         orders();

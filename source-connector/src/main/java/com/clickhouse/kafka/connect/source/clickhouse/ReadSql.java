@@ -108,6 +108,23 @@ final class ReadSql {
                     + SETTLE_SECONDS
                     + ")";
 
+    /**
+     * A part read by name counts only if it is still active when {@code system.parts} is read. The
+     * table's read snapshot is taken earlier, when the query is planned, so a part active then is
+     * in it. One merged away since may be in the snapshot or not: its rows can't be told from "no
+     * rows", so the read is incomplete. Tiles keep {@link #PRESENT_AT_QUERY_START}: they filter by
+     * block, not by part name, so a part merged before the snapshot is read through the part that
+     * took its blocks.
+     */
+    static final String ACTIVE_AFTER_THE_SNAPSHOT =
+            AND
+                    + PARTS_ALIAS
+                    + ".modification_time < now() - "
+                    + SETTLE_SECONDS
+                    + AND
+                    + PARTS_ALIAS
+                    + ".active";
+
     /** No block is required: a closed set can't be empty, but the predicate must still parse. */
     static final String NO_BLOCKS = "0";
 

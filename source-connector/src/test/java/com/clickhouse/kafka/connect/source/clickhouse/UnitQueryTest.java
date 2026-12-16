@@ -36,6 +36,27 @@ class UnitQueryTest {
                 "202610", IntervalSet.parse("1-65,67,70-71"), List.of("tenant", "ts"), range, null);
     }
 
+    // a part merged away just before the query may be missing from its snapshot: 0 rows, not proof
+    @Test
+    void aPartReadByNameCountsOnlyWhileItIsActive() {
+        UnitQuery query =
+                UnitQuery.of("shop", "orders", ReadShape.of(COLUMNS), List.of("tenant", "ts"));
+        for (ReadUnit unit :
+                List.of(
+                        ReadUnit.freshPart("202610", "202610_9_9_0", 9),
+                        ReadUnit.mergedAway("202610", "202610_1_9_1", IntervalSet.of(3)))) {
+            String marker = markerOf(query.statement(unit).sql());
+            assertTrue(marker.endsWith(" AND __parts.active"), marker);
+            assertFalse(marker.contains("remove_time"), marker);
+        }
+        String tileMarker = markerOf(query.statement(tile(KeyRange.all())).sql());
+        assertTrue(tileMarker.contains("__parts.remove_time >= now() - 1"), tileMarker);
+    }
+
+    private static String markerOf(String sql) {
+        return sql.substring(sql.indexOf(" FROM system.parts"));
+    }
+
     @Test
     void textColumnsStopTheReadOnInvalidUtf8() {
         UnitQuery query =

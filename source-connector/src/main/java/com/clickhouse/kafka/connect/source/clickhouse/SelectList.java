@@ -41,8 +41,13 @@ final class SelectList {
     }
 
     /** {@code SELECT …} of the marker rows, filtered to {@code partFilter} and parts present. */
-    String markers(String partFilter) {
-        return markers + partFilter + ReadSql.PRESENT_AT_QUERY_START;
+    /**
+     * @param partFilter which parts' marker rows: all of the partition's, or one part's
+     * @param presence when a part counts as present ({@link ReadSql#PRESENT_AT_QUERY_START} or
+     *     {@link ReadSql#ACTIVE_AFTER_THE_SNAPSHOT})
+     */
+    String markers(String partFilter, String presence) {
+        return markers + partFilter + presence;
     }
 
     /** The column types the marker rows' defaults take as parameters. */
