@@ -6,6 +6,7 @@ import com.clickhouse.kafka.connect.source.connect.offsets.OffsetEntries;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetKeys;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetStore;
 import com.clickhouse.kafka.connect.source.model.MetadataSource;
+import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.plan.TaskAssigner;
@@ -19,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 import org.apache.kafka.connect.storage.OffsetStorageReader;
 
 /** What a started connector works with; closing it closes the connection. */
@@ -45,7 +47,7 @@ public final class ConnectorParts implements AutoCloseable {
         this.validators = validators;
         this.closeConnection = closeConnection;
         this.adoption = new PlanAdoption(table(), offsets, Thread::sleep);
-        this.check = new PlanCheck(List.of(), adoption, this::delivered);
+        this.check = newCheck(List.of());
     }
 
     /** Checks the table, which may have changed since {@code validate()}. */
@@ -82,7 +84,7 @@ public final class ConnectorParts implements AutoCloseable {
         for (TaskAssignment task : TaskAssigner.assign(plans, maxTasks, slots)) {
             configs.add(TaskConfigs.encode(props, task));
         }
-        check = new PlanCheck(plans, adoption, this::delivered);
+        check = newCheck(plans);
         generation.incrementAndGet();
         return configs;
     }
@@ -94,14 +96,23 @@ public final class ConnectorParts implements AutoCloseable {
 
     /**
      * Why the tasks need new configs, if they do: a sweep was committed under other plans than
-     * those handed out, or a slot delivered a block of a closed set nothing has committed yet.
-     * Reads only the offsets.
+     * those handed out, a slot delivered a block of a closed set nothing has committed yet, or an
+     * active partition no plan was handed out for has committed snapshot units. Reads the offsets,
+     * and now and then the table's active parts.
      *
      * @throws com.clickhouse.kafka.connect.source.error.SourceConnectorException if an offset is
      *     unreadable
      */
     public Optional<String> reconfigurationReason() {
         return check.reconfigurationReason();
+    }
+
+    // a slot task checks the active partitions for a snapshot its config lacks only when tiles and
+    // slots run together, so only then does the check look for one
+    private PlanCheck newCheck(List<Plan> plans) {
+        Supplier<List<Part>> activeParts =
+                config.mode() == Mode.SNAPSHOT_THEN_INCREMENTAL ? metadata::activeParts : List::of;
+        return new PlanCheck(plans, adoption, this::delivered, activeParts);
     }
 
     private List<SlotProgress> delivered(String partition) {

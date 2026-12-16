@@ -99,6 +99,15 @@ final class PlanAdoption {
         return read(partition, sweep, 1);
     }
 
+    /**
+     * Whether any unit of a partition's sweep is committed, as a slot task probes it.
+     *
+     * @see OffsetStore#anyCommitted
+     */
+    boolean anyCommitted(String partition, int sweep) {
+        return OffsetStore.anyCommitted(offsets, table, partition, sweep);
+    }
+
     private CommittedSweep read(String partition, int sweep, int probedPlans) {
         Optional<List<String>> named = OffsetStore.sweepEntry(offsets, table, partition, sweep);
         if (named.isPresent()) {

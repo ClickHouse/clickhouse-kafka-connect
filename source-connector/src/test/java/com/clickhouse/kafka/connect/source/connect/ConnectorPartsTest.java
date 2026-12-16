@@ -129,4 +129,64 @@ class ConnectorPartsTest {
         part(3);
         assertEquals(first, handedOut(4));
     }
+
+    private void commitSnapshotOfAnotherPartition() {
+        metadata.parts.add(new Part("202611_5_5_0", "202611", 5, 5, 0, 1_000, "h"));
+        commitUnit(
+                Plan.of(
+                        "202611",
+                        0,
+                        0,
+                        IntervalSet.of(5),
+                        List.of(List.of("id", "UInt64")),
+                        List.of(PlanUnit.tile(0, KeyRange.all(), 1_000)),
+                        Map.of()),
+                0);
+    }
+
+    // a slot task holds back when an active partition its config lacks has a committed sweep;
+    // the check finds it too, or that task waits for the next rebalance
+    @Test
+    void aCommittedSweepOfAPartitionTheConfigsLackAsksForAReplan() {
+        part(1);
+        handedOut(1);
+        commitSnapshotOfAnotherPartition();
+        assertTrue(parts.reconfigurationReason().orElseThrow().contains("202611"));
+        assertTrue(handedOut(1).stream().anyMatch(p -> p.partition().equals("202611")));
+        assertEquals(Optional.empty(), parts.reconfigurationReason());
+    }
+
+    @Test
+    void aPartitionTheConfigsLackWithNothingCommittedIsNoReason() {
+        part(1);
+        handedOut(1);
+        metadata.parts.add(new Part("202611_5_5_0", "202611", 5, 5, 0, 1_000, "h"));
+        assertEquals(Optional.empty(), parts.reconfigurationReason());
+    }
+
+    @Test
+    void theActivePartsAreReadOncePerSeveralChecks() {
+        part(1);
+        handedOut(1);
+        int before = metadata.activePartsReads;
+        for (int i = 0; i < PlanCheck.ACTIVE_PARTS_EVERY_CHECKS; i++) {
+            parts.reconfigurationReason();
+        }
+        assertEquals(before + 1, metadata.activePartsReads);
+    }
+
+    // without tiles and slots together no task checks for unknown sweeps
+    @Test
+    void theIncrementalCheckNeverReadsTheActiveParts() {
+        Map<String, String> incremental = new HashMap<>(props);
+        incremental.put("mode", "incremental");
+        ConnectorParts parts =
+                ConnectorParts.of(new SourceConfig(incremental), metadata, offsets, () -> {});
+        part(1);
+        parts.taskConfigs(incremental, 1);
+        commitSnapshotOfAnotherPartition();
+        int before = metadata.activePartsReads;
+        assertEquals(Optional.empty(), parts.reconfigurationReason());
+        assertEquals(before, metadata.activePartsReads);
+    }
 }

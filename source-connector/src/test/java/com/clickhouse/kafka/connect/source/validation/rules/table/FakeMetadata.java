@@ -22,6 +22,7 @@ public final class FakeMetadata implements MetadataSource {
     public final List<Part> parts = new ArrayList<>();
     public final List<List<String>> sortKey = new ArrayList<>(List.of(List.of("id", "UInt64")));
     public final List<Mark> marks = new ArrayList<>();
+    public int activePartsReads;
 
     TableInfo table = new TableInfo("MergeTree", "MergeTree ORDER BY id", "id", "u1");
     String databaseEngine = "Atomic";
@@ -51,6 +52,7 @@ public final class FakeMetadata implements MetadataSource {
 
     @Override
     public List<Part> activeParts() {
+        activePartsReads++;
         return List.copyOf(parts);
     }
 

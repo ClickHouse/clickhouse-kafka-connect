@@ -1,7 +1,9 @@
 package com.clickhouse.kafka.connect.source.connect;
 
 import com.clickhouse.kafka.connect.source.connect.offsets.StoredPlan;
+import com.clickhouse.kafka.connect.source.error.SourceConnectorException;
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
+import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
@@ -11,32 +13,46 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import org.apache.kafka.connect.errors.ConnectException;
 
 /**
  * The plans one {@code taskConfigs()} handed out, checked against the offsets while the tasks run
  * (hld-v4 §6 D2). A task whose plans are stale sends nothing and waits; this check finds why, so
  * the connector can plan again: a sweep committed under other plans is adopted, a closed set some
- * slot delivered into is planned again without those blocks. A sweep once seen committed as handed
- * out can't change any more (a committed plan is frozen) and isn't read again.
+ * slot delivered into is planned again without those blocks, and an active partition no plan was
+ * handed out for but whose snapshot has committed units is adopted (a slot task holds back on it,
+ * see {@link ClosedSetCheck#unknownSweeps}). A sweep once seen committed as handed out can't change
+ * any more (a committed plan is frozen) and isn't read again.
  */
 final class PlanCheck {
+
+    /** The active parts are read from ClickHouse once per this many checks only. */
+    static final int ACTIVE_PARTS_EVERY_CHECKS = 12;
 
     private final Map<String, List<Plan>> handedOut;
     private final PlanAdoption adoption;
     private final Function<String, List<SlotProgress>> delivered;
+    private final Supplier<List<Part>> activeParts;
     private final Set<String> settled = ConcurrentHashMap.newKeySet();
+    private final AtomicInteger checks = new AtomicInteger();
 
     /**
      * @param plans every plan handed out, of every sweep
      * @param delivered every slot's committed progress in a partition; none without slots
+     * @param activeParts the table's active parts, for the partitions slot tasks check for a
+     *     committed snapshot their config lacks; none when no task runs tiles and slots together
      */
     PlanCheck(
             List<Plan> plans,
             PlanAdoption adoption,
-            Function<String, List<SlotProgress>> delivered) {
+            Function<String, List<SlotProgress>> delivered,
+            Supplier<List<Part>> activeParts) {
         Map<String, List<Plan>> sweeps = new LinkedHashMap<>();
         for (Plan plan : plans) {
             sweeps.computeIfAbsent(id(plan.partition(), plan.sweep()), k -> new ArrayList<>())
@@ -46,6 +62,7 @@ final class PlanCheck {
         this.handedOut = Map.copyOf(sweeps);
         this.adoption = adoption;
         this.delivered = delivered;
+        this.activeParts = activeParts;
     }
 
     /** The plans handed out for a partition's sweep, by plan index, if any. */
@@ -54,10 +71,12 @@ final class PlanCheck {
     }
 
     /**
-     * Why the tasks need new configs, if they do. Reads only the offsets, never ClickHouse.
+     * Why the tasks need new configs, if they do. Reads the offsets, and the table's active parts
+     * once per {@link #ACTIVE_PARTS_EVERY_CHECKS} calls.
      *
      * @throws com.clickhouse.kafka.connect.source.error.SourceConnectorException if an offset is
      *     unreadable or a sweep has two committed plans; the tasks stop on it themselves
+     * @throws ConnectException if the active parts can't be read; the next check tries again
      */
     Optional<String> reconfigurationReason() {
         for (Map.Entry<String, List<Plan>> e : handedOut.entrySet()) {
@@ -69,7 +88,40 @@ final class PlanCheck {
                 return reason;
             }
         }
+        if (checks.getAndIncrement() % ACTIVE_PARTS_EVERY_CHECKS == 0) {
+            return unknownSweeps();
+        }
         return Optional.empty();
+    }
+
+    // the same probe as a slot task's after fencing, so the check resolves what holds it back
+    private Optional<String> unknownSweeps() {
+        Set<String> partitions = new TreeSet<>();
+        for (Part part : readActiveParts()) {
+            partitions.add(part.partitionId());
+        }
+        partitions.removeIf(p -> handedOut(p, Plan.SNAPSHOT_SWEEP).isPresent());
+        List<String> committed = new ArrayList<>();
+        for (String partition : partitions) {
+            if (adoption.anyCommitted(partition, Plan.SNAPSHOT_SWEEP)) {
+                committed.add(partition);
+            }
+        }
+        return committed.isEmpty()
+                ? Optional.empty()
+                : Optional.of(
+                        "partitions "
+                                + committed
+                                + " have committed snapshot units but no plan was handed out");
+    }
+
+    // ClickHouse's stops are the tasks' to raise; the check only retries
+    private List<Part> readActiveParts() {
+        try {
+            return activeParts.get();
+        } catch (SourceConnectorException e) {
+            throw new ConnectException("the check couldn't read the active parts", e);
+        }
     }
 
     private Optional<String> reason(String id, List<Plan> plans) {
