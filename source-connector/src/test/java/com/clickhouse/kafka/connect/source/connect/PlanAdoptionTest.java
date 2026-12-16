@@ -178,4 +178,49 @@ class PlanAdoptionTest {
         commitUnit(plan(0, range(null, "5"), range("5", null)), 1);
         assertThrows(IdentityConflictException.class, () -> adoption.read("202610", 0));
     }
+
+    private static Plan nullableKeyPlan(int index, PlanUnit... units) {
+        return Plan.of(
+                "202610",
+                0,
+                index,
+                IntervalSet.parse("1-9"),
+                List.of(List.of("id", "Nullable(Float64)")),
+                List.of(units),
+                Map.of());
+    }
+
+    // a nullable float key's edge units spilled alone into plan 1; a read before its sweep entry
+    // is visible must not adopt plan 0 alone
+    @Test
+    void aPlanWithoutTheEdgeUnitsItsKeyNeedsIsUnsettled() {
+        Plan first =
+                nullableKeyPlan(
+                        0,
+                        PlanUnit.tile(0, range(null, "5"), 100),
+                        PlanUnit.tile(1, range("5", null), 100));
+        Plan second =
+                nullableKeyPlan(
+                        1,
+                        PlanUnit.tile(0, KeyRange.all(), "isNull(id)", 10),
+                        PlanUnit.tile(1, KeyRange.all(), "isNaN(id)", 10));
+        commitUnit(first, 0);
+        assertTrue(adoption.readForCheck("202610", 0).isUnsettled());
+        assertTrue(adoption.read("202610", 0).isUnsettled());
+        commitPlanEntry(second);
+        commitSweepEntry(first, second);
+        assertEquals(Optional.of(List.of(first, second)), adoption.committed("202610", 0));
+    }
+
+    @Test
+    void aPlanWithItsEdgeUnitsIsAdoptedAlone() {
+        Plan whole =
+                nullableKeyPlan(
+                        0,
+                        PlanUnit.tile(0, range(null, null), 100),
+                        PlanUnit.tile(1, KeyRange.all(), "isNull(id)", 10),
+                        PlanUnit.tile(2, KeyRange.all(), "isNaN(id)", 10));
+        commitUnit(whole, 0);
+        assertEquals(Optional.of(List.of(whole)), adoption.committed("202610", 0));
+    }
 }

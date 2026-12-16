@@ -85,19 +85,33 @@ public final class TilePlanner {
         for (Tile tile : tiles) {
             units.add(PlanUnit.tile(units.size(), tile.range, tile.rows));
         }
-        String first = keyColumns.get(0).get(0);
-        KeyColumnType firstType = KeyColumnType.of(keyColumns.get(0).get(1));
         // granules starting with NULL or NaN hold the edge rows (both sort last)
         long edgeRows = marks.stream().filter(m -> m.cut().isEmpty()).mapToLong(Mark::rows).sum();
-        if (firstType.nullable()) {
-            units.add(
-                    PlanUnit.tile(units.size(), KeyRange.all(), "isNull(" + first + ")", edgeRows));
-        }
-        if (firstType.floating()) {
-            units.add(
-                    PlanUnit.tile(units.size(), KeyRange.all(), "isNaN(" + first + ")", edgeRows));
+        for (String edge : edgePredicates(keyColumns)) {
+            units.add(PlanUnit.tile(units.size(), KeyRange.all(), edge, edgeRows));
         }
         return split(partition, sweep, closedSet, keyColumns, units, fingerprints);
+    }
+
+    /**
+     * The predicates of the edge units a plan cut on {@code keyColumns} holds, in unit order: the
+     * rows whose first key is NULL, then NaN, which no key range holds. A plan without key columns
+     * is one tile of everything and has none.
+     */
+    public static List<String> edgePredicates(List<List<String>> keyColumns) {
+        if (keyColumns.isEmpty()) {
+            return List.of();
+        }
+        String first = keyColumns.get(0).get(0);
+        KeyColumnType type = KeyColumnType.of(keyColumns.get(0).get(1));
+        List<String> edges = new ArrayList<>();
+        if (type.nullable()) {
+            edges.add("isNull(" + first + ")");
+        }
+        if (type.floating()) {
+            edges.add("isNaN(" + first + ")");
+        }
+        return edges;
     }
 
     // Each cut starts a tile at a granule's first key. A value equal to the current tile's first

@@ -8,6 +8,7 @@ import com.clickhouse.kafka.connect.source.error.IdentityConflictException;
 import com.clickhouse.kafka.connect.source.model.KeyRange;
 import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.PlanUnit;
+import com.clickhouse.kafka.connect.source.plan.TilePlanner;
 import com.clickhouse.kafka.connect.source.util.Sleeper;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -131,7 +132,8 @@ final class PlanAdoption {
         }
         if (!coversTheWholeKey(plan.get().plan())) {
             return CommittedSweep.unsettled(
-                    "plan 0 doesn't cover the whole key, and no sweep entry names the others");
+                    "plan 0 doesn't cover the whole key and its edge values, and no sweep entry"
+                            + " names the others");
         }
         return CommittedSweep.plans(List.of(plan.get().plan()));
     }
@@ -194,8 +196,18 @@ final class PlanAdoption {
         return value == null ? Optional.empty() : Optional.of(OffsetCodec.decodePlan(key, value));
     }
 
-    // The range units, in plan order, must run from an open start to an open end without a gap.
+    // The range units, in plan order, must run from an open start to an open end without a gap,
+    // and the plan must hold the edge units its key needs: the planner may have put those alone
+    // into a later plan, which a torn read doesn't show.
     private static boolean coversTheWholeKey(Plan plan) {
+        List<String> edges = new ArrayList<>();
+        for (PlanUnit unit : plan.units()) {
+            unit.extraPredicate().ifPresent(edges::add);
+        }
+        return edges.equals(TilePlanner.edgePredicates(plan.keyColumns())) && rangesCover(plan);
+    }
+
+    private static boolean rangesCover(Plan plan) {
         Optional<List<String>> reached = Optional.empty();
         boolean first = true;
         for (PlanUnit unit : plan.units()) {
