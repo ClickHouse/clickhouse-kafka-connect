@@ -189,6 +189,8 @@ class ClickHouseSourceConnectorTest {
         props.put("transaction.boundary", "connector");
         props.put("errors.retry.timeout", "-1");
         props.put("max.rows.per.transaction", "1000");
+        props.put("value.converter", "org.apache.kafka.connect.json.JsonConverter");
+        props.put("value.converter.schemas.enable", "true");
         return props;
     }
 
@@ -232,6 +234,15 @@ class ClickHouseSourceConnectorTest {
 
         ConnectException e = assertThrows(ConnectException.class, () -> connector.start(props));
         assertTrue(e.getMessage().contains("errors.tolerance=all"), e.getMessage());
+    }
+
+    @Test
+    void startRefusesWithoutItsOwnValueConverter() {
+        Map<String, String> props = safeProps();
+        props.remove("value.converter");
+
+        ConnectException e = assertThrows(ConnectException.class, () -> connector.start(props));
+        assertTrue(e.getMessage().contains("set value.converter on the connector"), e.getMessage());
     }
 
     @Test

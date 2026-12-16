@@ -248,8 +248,9 @@ class ConverterRoundTripIT {
 
     // column -> how it came back wrong, for every column that didn't come back exactly
     private Map<String, String> losses(ValueConverter valueConverter, Map<String, String> modes) {
-        // the converter isn't in the connector's settings, so its checks let every column through
+        // without a value converter in the settings, the task's checks let every column through
         Map<String, String> props = ClickHouseServer.props(database, "t");
+        props.remove(ClickHouseServer.VALUE_CONVERTER);
         props.putAll(modes);
         Converter converter = valueConverter.create();
         Map<String, String> losses = new TreeMap<>();

@@ -29,7 +29,73 @@ class ConfigRulesTest {
         props.put("exactly.once.support", "required");
         props.put("transaction.boundary", "connector");
         props.put("errors.retry.timeout", "-1");
+        props.put(VALUE_CONVERTER, JSON);
         return props;
+    }
+
+    private static final String VALUE_CONVERTER = "value.converter";
+    private static final String JSON = "org.apache.kafka.connect.json.JsonConverter";
+    private static final List<String> SUPPORTED =
+            List.of(
+                    JSON,
+                    "io.confluent.connect.json.JsonSchemaConverter",
+                    "io.confluent.connect.avro.AvroConverter",
+                    "io.confluent.connect.protobuf.ProtobufConverter");
+
+    // the worker's default converter isn't visible to the connector
+    @ParameterizedTest
+    @ValueSource(strings = {"", " "})
+    void theConnectorMustSetItsOwnValueConverter(String blank) {
+        Map<String, String> props = valid();
+        props.remove(VALUE_CONVERTER);
+        Map<String, List<String>> expected =
+                Map.of(
+                        VALUE_CONVERTER,
+                        List.of(
+                                "set value.converter on the connector, so the connector can check"
+                                        + " every column can be sent exactly"));
+        assertEquals(expected, errors(props, WORKER_3_9));
+        props.put(VALUE_CONVERTER, blank);
+        assertEquals(expected, errors(props, WORKER_3_9));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "org.apache.kafka.connect.json.JsonConverter",
+                " io.confluent.connect.avro.AvroConverter ",
+                "JsonConverter",
+                "Json",
+                "AvroConverter",
+                "Avro",
+                "ProtobufConverter",
+                "Protobuf",
+                "JsonSchemaConverter",
+                "JsonSchema"
+            })
+    void valueConvertersAreNamedByClassOrByConnectsAliases(String converter) {
+        Map<String, String> props = valid();
+        props.put(VALUE_CONVERTER, converter);
+        assertEquals(Map.of(), errors(props, WORKER_3_9));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "org.apache.kafka.connect.storage.StringConverter",
+                "StringConverter",
+                "com.acme.JsonConverter",
+                "json"
+            })
+    void otherValueConvertersAreRefused(String converter) {
+        Map<String, String> props = valid();
+        props.put(VALUE_CONVERTER, converter);
+        List<String> errors = errors(props, WORKER_3_9).get(VALUE_CONVERTER);
+        assertEquals(1, errors == null ? 0 : errors.size(), String.valueOf(errors));
+        assertTrue(errors.get(0).contains(converter.trim()), errors.get(0));
+        for (String supported : SUPPORTED) {
+            assertTrue(errors.get(0).contains(supported), errors.get(0));
+        }
     }
 
     @Test

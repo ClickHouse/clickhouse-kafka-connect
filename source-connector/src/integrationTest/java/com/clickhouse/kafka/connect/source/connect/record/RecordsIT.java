@@ -60,6 +60,8 @@ class RecordsIT {
         // a part counts as present once it's older than a second (second resolution)
         Thread.sleep(2_100);
         Map<String, String> props = ClickHouseServer.props(database, table);
+        // the records as built, before a converter writes them: no converter limits apply
+        props.remove(ClickHouseServer.VALUE_CONVERTER);
         for (int i = 0; i < keyValues.length; i += 2) {
             props.put(keyValues[i], keyValues[i + 1]);
         }

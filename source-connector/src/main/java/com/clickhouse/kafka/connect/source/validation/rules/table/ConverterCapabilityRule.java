@@ -10,8 +10,7 @@ import com.clickhouse.kafka.connect.source.validation.rule.Violation;
 import java.util.Optional;
 
 // The record is exact as built; a value converter that writes it lossily would break that silently,
-// row by row. Only the connector's own value.converter is known: the worker's default isn't
-// visible.
+// row by row. A connector without a value.converter it knows is refused by the settings rules.
 final class ConverterCapabilityRule extends AbstractRule<ColumnOfTable> {
 
     ConverterCapabilityRule() {
@@ -27,11 +26,15 @@ final class ConverterCapabilityRule extends AbstractRule<ColumnOfTable> {
     public Optional<Violation> check(ColumnOfTable c) {
         Column column = c.column();
         ConverterChain converters = c.format().converters();
-        if (!column.isSelected() || converters.refusal(column.type()).isPresent()) {
+        Optional<RecordConverter> converter = c.format().valueConverter();
+        if (!column.isSelected()
+                || converter.isEmpty()
+                || converters.refusal(column.type()).isPresent()) {
             return Optional.empty();
         }
         return ConverterLimits.of(
-                        c.format(), converters.forColumn(column.name(), column.type()).schema())
+                        converter.get(),
+                        converters.forColumn(column.name(), column.type()).schema())
                 .flatMap(
                         limit ->
                                 violation(
@@ -40,7 +43,7 @@ final class ConverterCapabilityRule extends AbstractRule<ColumnOfTable> {
                                                 + " ("
                                                 + column.type()
                                                 + ") can't be written exactly by "
-                                                + c.format().valueConverter().orElseThrow()
+                                                + converter.get()
                                                 + ": "
                                                 + limit));
     }

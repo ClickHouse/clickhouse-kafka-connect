@@ -1,6 +1,6 @@
 package com.clickhouse.kafka.connect.source.validation.rules.table;
 
-import java.util.Arrays;
+import com.clickhouse.kafka.connect.source.config.SupportedConverter;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiFunction;
@@ -13,7 +13,7 @@ import org.apache.kafka.connect.data.Timestamp;
 /**
  * What each value converter the sink connector supports can't write exactly, as found by sending
  * every type through it and reading it back (the converter round-trip tests). Each limit names its
- * fix. A converter the connector doesn't know isn't checked.
+ * fix.
  */
 final class ConverterLimits {
 
@@ -23,23 +23,6 @@ final class ConverterLimits {
     // Protobuf writes these as messages, which can be absent, so their null comes back
     private static final Set<String> SENT_AS_MESSAGES =
             Set.of(Decimal.LOGICAL_NAME, Date.LOGICAL_NAME, Timestamp.LOGICAL_NAME);
-
-    private enum ValueConverter {
-        JSON("org.apache.kafka.connect.json.JsonConverter"),
-        JSON_SCHEMA("io.confluent.connect.json.JsonSchemaConverter"),
-        AVRO("io.confluent.connect.avro.AvroConverter"),
-        PROTOBUF("io.confluent.connect.protobuf.ProtobufConverter");
-
-        private final String className;
-
-        ValueConverter(String className) {
-            this.className = className;
-        }
-
-        static Optional<ValueConverter> of(String className) {
-            return Arrays.stream(values()).filter(c -> c.className.equals(className)).findFirst();
-        }
-    }
 
     // where a schema sits inside a column's
     private enum Slot {
@@ -51,27 +34,25 @@ final class ConverterLimits {
 
     private ConverterLimits() {}
 
-    /** Why the value converter of {@code format} can't write a column of {@code schema} exactly. */
-    static Optional<String> of(RecordFormat format, Schema schema) {
-        Optional<ValueConverter> converter = format.valueConverter().flatMap(ValueConverter::of);
-        if (converter.isEmpty()) {
-            return Optional.empty();
-        }
-        switch (converter.get()) {
+    /** Why {@code converter} can't write a column of {@code schema} exactly. */
+    static Optional<String> of(RecordConverter converter, Schema schema) {
+        SupportedConverter supported = converter.converter();
+        switch (supported) {
             case JSON:
-                return json(schema, format.valueConverterFlag(SCHEMAS_ENABLE, true));
+                return json(schema, converter, converter.flag(SCHEMAS_ENABLE, true));
             case JSON_SCHEMA:
-                return json(schema, true);
+                return json(schema, converter, true);
             case AVRO:
                 return Optional.empty();
             case PROTOBUF:
-                return protobuf(schema, format.valueConverterFlag(OPTIONAL_FOR_NULLABLES, false));
+                return protobuf(schema, converter, converter.flag(OPTIONAL_FOR_NULLABLES, false));
             default:
-                throw new IllegalStateException("no limits for " + converter.get());
+                throw new IllegalStateException("no limits for " + supported);
         }
     }
 
-    private static Optional<String> json(Schema column, boolean withSchemas) {
+    private static Optional<String> json(
+            Schema column, RecordConverter converter, boolean withSchemas) {
         return first(
                 column,
                 Slot.FIELD,
@@ -84,8 +65,9 @@ final class ConverterLimits {
                     }
                     if (!withSchemas && Decimal.LOGICAL_NAME.equals(schema.name())) {
                         return Optional.of(
-                                "without schemas a decimal arrives as base64 text; set"
-                                        + " value.converter.schemas.enable=true, or for UInt64"
+                                "without schemas a decimal arrives as base64 text; set "
+                                        + converter.setting(SCHEMAS_ENABLE)
+                                        + "=true, or for UInt64"
                                         + " and 128/256-bit integers bigint.mode=string");
                     }
                     if (!withSchemas
@@ -93,14 +75,16 @@ final class ConverterLimits {
                             && schema.keySchema().type() != Schema.Type.STRING) {
                         return Optional.of(
                                 "without schemas a Map whose keys aren't text arrives as a list of"
-                                        + " pairs; set map.mode=entries, or"
-                                        + " value.converter.schemas.enable=true");
+                                        + " pairs; set map.mode=entries, or "
+                                        + converter.setting(SCHEMAS_ENABLE)
+                                        + "=true");
                     }
                     return Optional.empty();
                 });
     }
 
-    private static Optional<String> protobuf(Schema column, boolean optionalForNullables) {
+    private static Optional<String> protobuf(
+            Schema column, RecordConverter converter, boolean optionalForNullables) {
         return first(
                 column,
                 Slot.FIELD,
@@ -131,8 +115,9 @@ final class ConverterLimits {
                             && (schema.name() == null
                                     || !SENT_AS_MESSAGES.contains(schema.name()))) {
                         return Optional.of(
-                                "Protobuf writes a null as 0 or empty text; set"
-                                        + " value.converter.optional.for.nullables=true");
+                                "Protobuf writes a null as 0 or empty text; set "
+                                        + converter.setting(OPTIONAL_FOR_NULLABLES)
+                                        + "=true");
                     }
                     return Optional.empty();
                 });

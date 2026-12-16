@@ -74,6 +74,22 @@ class ConverterCapabilityRuleTest {
         assertEquals(List.of(), problems());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"JsonConverter", "Json", " Json "})
+    void aConverterNamedByConnectsAliasIsChecked(String alias) {
+        converter(alias);
+        column("f", "Float64");
+        assertRefused("f", "use the Avro or Protobuf converter");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ProtobufConverter", "Protobuf"})
+    void protobufNamedByItsAliasIsChecked(String alias) {
+        converter(alias);
+        column("a", "Array(Array(Int32))");
+        assertRefused("a", "use the Avro converter");
+    }
+
     @Test
     void avroSendsEveryType() {
         converter(AVRO);

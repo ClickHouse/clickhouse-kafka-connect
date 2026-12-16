@@ -70,6 +70,10 @@ public final class ConfigRules {
                             s ->
                                     "on Kafka Connect below 4.0, set errors.retry.timeout=-1 (KAFKA-18073)");
 
+    static final ConverterSettingRule VALUE_CONVERTER =
+            new ConverterSettingRule(
+                    "config.value-converter", "value.converter", "column", s -> true);
+
     static final Rule<Transform> TRANSFORM_ALLOWED =
             Rule.<Transform>id("config.transform-allowed")
                     .at(Checkpoint.ON_VALIDATE)
@@ -107,6 +111,7 @@ public final class ConfigRules {
                     CONNECTOR_BOUNDARY.id(), "transaction.boundary",
                     NO_TOLERANCE_ALL.id(), "errors.tolerance",
                     UNLIMITED_RETRY.id(), "errors.retry.timeout",
+                    VALUE_CONVERTER.id(), VALUE_CONVERTER.setting(),
                     TRANSFORM_ALLOWED.id(), TRANSFORMS,
                     NO_IDENTITY_HEADERS.id(), TRANSFORMS);
 
@@ -114,7 +119,11 @@ public final class ConfigRules {
 
     public static Validator<ConnectorSettings> settings() {
         return Validator.all(
-                EXACTLY_ONCE_REQUIRED, CONNECTOR_BOUNDARY, NO_TOLERANCE_ALL, UNLIMITED_RETRY);
+                EXACTLY_ONCE_REQUIRED,
+                CONNECTOR_BOUNDARY,
+                NO_TOLERANCE_ALL,
+                UNLIMITED_RETRY,
+                VALUE_CONVERTER);
     }
 
     /** Each transform reports its first problem. */

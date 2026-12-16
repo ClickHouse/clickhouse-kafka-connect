@@ -145,6 +145,8 @@ final class ConnectStack implements AutoCloseable {
         props.put("exactly.once.support", "required");
         props.put("transaction.boundary", "connector");
         props.put("errors.retry.timeout", "-1");
+        props.put("value.converter", "org.apache.kafka.connect.json.JsonConverter");
+        props.put("value.converter.schemas.enable", "true");
         return props;
     }
 
