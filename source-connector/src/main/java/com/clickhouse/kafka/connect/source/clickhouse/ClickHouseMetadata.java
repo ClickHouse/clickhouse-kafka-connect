@@ -79,7 +79,8 @@ public final class ClickHouseMetadata implements MetadataSource {
     }
 
     @Override
-    public List<Mark> marks(Collection<Part> parts, List<List<String>> keyColumns) {
+    public List<Mark> marks(Collection<Part> parts, int keyColumnCount) {
+        List<List<String>> keyColumns = sortKey().subList(0, keyColumnCount);
         StringBuilder sql = new StringBuilder(MetadataSql.MARKS_SELECT);
         StringBuilder order = new StringBuilder();
         List<KeyColumnType> types = new ArrayList<>();

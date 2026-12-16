@@ -20,8 +20,8 @@ public interface MetadataSource {
     List<List<String>> sortKey();
 
     /**
-     * The index marks of {@code parts}, in key order: one per granule with rows, its first key over
-     * {@code keyColumns} (a prefix of {@link #sortKey()}).
+     * The index marks of {@code parts}, in key order: one per granule with rows, with its first key
+     * over the first {@code keyColumns} columns of {@link #sortKey()}.
      */
-    List<Mark> marks(Collection<Part> parts, List<List<String>> keyColumns);
+    List<Mark> marks(Collection<Part> parts, int keyColumns);
 }

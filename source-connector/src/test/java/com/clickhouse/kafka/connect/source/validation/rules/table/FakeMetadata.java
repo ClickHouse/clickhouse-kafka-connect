@@ -54,7 +54,7 @@ final class FakeMetadata implements MetadataSource {
     }
 
     @Override
-    public List<Mark> marks(Collection<Part> parts, List<List<String>> keyColumns) {
+    public List<Mark> marks(Collection<Part> parts, int keyColumns) {
         return List.of();
     }
 }

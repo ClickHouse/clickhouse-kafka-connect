@@ -246,15 +246,14 @@ class ClickHouseMetadataIT {
                 "INSERT INTO {db}.m VALUES ('a''b', 1, 1), ('a''b', 2, 2), ('c\\\\d', nan, 3),"
                         + " ('c\\\\d', nan, 4), ('e', inf, 5), ('e', 1, 6)");
         ClickHouseMetadata metadata = metadata("m");
-        List<List<String>> key = metadata.sortKey();
-        List<Mark> marks = metadata.marks(metadata.activeParts(), key);
+        List<Mark> marks = metadata.marks(metadata.activeParts(), 3);
         assertEquals(3, marks.size(), marks.toString());
         assertEquals(6, marks.stream().mapToLong(Mark::rows).sum());
         // the second granule starts at f = nan: no cut on the full key there
         assertTrue(marks.get(1).cut().isEmpty(), marks.toString());
         assertEquals(List.of("'e'", "1", "6"), marks.get(2).cut().orElseThrow());
         // on the string column alone, every granule has a cut, and each literal finds its rows
-        for (Mark mark : metadata.marks(metadata.activeParts(), key.subList(0, 1))) {
+        for (Mark mark : metadata.marks(metadata.activeParts(), 1)) {
             String literal = mark.cut().orElseThrow().get(0);
             long rows =
                     connection
