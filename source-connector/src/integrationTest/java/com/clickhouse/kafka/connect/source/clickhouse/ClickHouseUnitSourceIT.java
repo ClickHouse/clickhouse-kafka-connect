@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.error.IdentityConflictException;
 import com.clickhouse.kafka.connect.source.error.IneligibleTableException;
+import com.clickhouse.kafka.connect.source.model.ConvertedRead;
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.KeyRange;
 import com.clickhouse.kafka.connect.source.model.Part;
@@ -190,6 +191,53 @@ class ClickHouseUnitSourceIT {
         ReadResult result = source("t").read(tile);
         assertTrue(result.isComplete(), result.toString());
         assertEquals(List.of(5L, 6L, 7L, 8L, 9L, 10L, 11L, 12L, 13L, 14L), ids(result));
+    }
+
+    // each row is converted once, after its checks, as the stream comes in
+    @Test
+    void rowsAreConvertedAsTheyStreamIn() throws InterruptedException {
+        orders();
+        List<String> converted = new java.util.ArrayList<>();
+        ConvertedRead<String> result =
+                source("t")
+                        .read(
+                                ReadUnit.tile(
+                                        "all", closedSet("t"), List.of("id"), KeyRange.all(), null),
+                                row -> {
+                                    converted.add(row.id().toString());
+                                    return "row " + row.values().get(0);
+                                });
+        assertTrue(result.isComplete(), result.toString());
+        assertEquals(20, result.rows().size());
+        assertEquals(converted.size(), result.rows().size(), "one conversion per row");
+        assertTrue(result.rows().contains("row 19"), result.rows().toString());
+    }
+
+    // a conversion that fails ends the read; nothing converted before it is returned
+    @Test
+    void aConversionThatFailsEndsTheRead() throws InterruptedException {
+        orders();
+        int[] converted = {0};
+        IllegalStateException failure =
+                assertThrows(
+                        IllegalStateException.class,
+                        () ->
+                                source("t")
+                                        .read(
+                                                ReadUnit.tile(
+                                                        "all",
+                                                        closedSet("t"),
+                                                        List.of("id"),
+                                                        KeyRange.all(),
+                                                        null),
+                                                row -> {
+                                                    if (++converted[0] == 3) {
+                                                        throw new IllegalStateException("row 3");
+                                                    }
+                                                    return row;
+                                                }));
+        assertEquals("row 3", failure.getMessage());
+        assertEquals(3, converted[0], "the stream stopped at the failing row");
     }
 
     @Test

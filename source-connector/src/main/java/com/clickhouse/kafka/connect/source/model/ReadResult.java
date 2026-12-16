@@ -20,11 +20,16 @@ public final class ReadResult {
      * A part counts once, whether it sent a marker, rows, or both.
      */
     public static ReadResult of(ReadUnit unit, List<ReadRow> rows, Collection<PartName> parts) {
+        return new ReadResult(rows, missing(unit, parts));
+    }
+
+    /** The required blocks of {@code unit} none of {@code parts} holds. */
+    public static IntervalSet missing(ReadUnit unit, Collection<PartName> parts) {
         IntervalSet covered = IntervalSet.empty();
         for (PartName part : parts) {
             covered = covered.union(part.blocks());
         }
-        return new ReadResult(rows, unit.requiredBlocks().minus(covered));
+        return unit.requiredBlocks().minus(covered);
     }
 
     public List<ReadRow> rows() {

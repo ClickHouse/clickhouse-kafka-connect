@@ -97,16 +97,28 @@ public final class RecordBuilder {
     }
 
     /**
-     * @throws org.apache.kafka.connect.errors.DataException if a value can't be sent exactly; names
-     *     the row
-     * @throws IllegalStateException if the row doesn't have one value per column of the shape: the
-     *     reader and this builder were given different shapes, a programming error, never data
+     * The record of {@code row}, with the source partition and offset it carries.
+     *
+     * @throws org.apache.kafka.connect.errors.DataException as {@link #convert}
+     * @throws IllegalStateException as {@link #convert}
      */
     public SourceRecord build(
             ReadRow row,
             Map<String, ?> sourcePartition,
             Map<String, ?> sourceOffset,
             long timestampMs) {
+        return convert(row).toRecord(sourcePartition, sourceOffset, timestampMs);
+    }
+
+    /**
+     * The row converted, before its unit's offsets are known. Safe to call from several threads.
+     *
+     * @throws org.apache.kafka.connect.errors.DataException if a value can't be sent exactly; names
+     *     the row
+     * @throws IllegalStateException if the row doesn't have one value per column of the shape: the
+     *     reader and this builder were given different shapes, a programming error, never data
+     */
+    public RowRecord convert(ReadRow row) {
         List<Object> values = row.values();
         if (values.size() != names.size()) {
             throw new IllegalStateException(
@@ -137,16 +149,6 @@ public final class RecordBuilder {
         headers.addString(ID_HEADER, identity);
         headers.addString(OP_HEADER, INSERT);
         headers.addString(EPOCH_HEADER, epoch);
-        return new SourceRecord(
-                sourcePartition,
-                sourceOffset,
-                topic,
-                null,
-                keySchema,
-                key,
-                valueSchema,
-                value,
-                timestampMs,
-                headers);
+        return new RowRecord(topic, keySchema, key, valueSchema, value, headers);
     }
 }

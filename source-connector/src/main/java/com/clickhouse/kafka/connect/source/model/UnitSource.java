@@ -1,5 +1,7 @@
 package com.clickhouse.kafka.connect.source.model;
 
+import java.util.function.Function;
+
 /** Reads units of work; the ClickHouse adapter implements it. */
 public interface UnitSource {
 
@@ -15,4 +17,16 @@ public interface UnitSource {
      *     util.ReadRetries})
      */
     ReadResult read(ReadUnit unit);
+
+    /**
+     * Reads a unit as {@link #read(ReadUnit)} does, handing each row to {@code convert} once its
+     * checks passed; only what {@code convert} returns is kept. A read cut off or failed drops what
+     * was converted with it. By default the rows are converted after the read.
+     *
+     * @throws RuntimeException as {@link #read(ReadUnit)}, or whatever {@code convert} throws,
+     *     which ends the read
+     */
+    default <T> ConvertedRead<T> read(ReadUnit unit, Function<ReadRow, T> convert) {
+        return ConvertedRead.of(read(unit), convert);
+    }
 }

@@ -7,14 +7,14 @@ import com.clickhouse.kafka.connect.source.connect.offsets.OffsetKeys;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetStore;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetsView;
 import com.clickhouse.kafka.connect.source.connect.record.RecordBuilder;
+import com.clickhouse.kafka.connect.source.connect.record.RowRecord;
 import com.clickhouse.kafka.connect.source.error.DroppedRecordException;
 import com.clickhouse.kafka.connect.source.error.IncompleteReadException;
+import com.clickhouse.kafka.connect.source.model.ConvertedRead;
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.MetadataSource;
 import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.Plan;
-import com.clickhouse.kafka.connect.source.model.ReadResult;
-import com.clickhouse.kafka.connect.source.model.ReadRow;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.model.StartSet;
@@ -77,7 +77,7 @@ public final class TaskLoop {
     private final OffsetStorageReader offsets;
     private final RuntimeGuards guards;
     private final TransactionContext transactions;
-    private final FailsafeExecutor<ReadResult> retries;
+    private final FailsafeExecutor<ConvertedRead<RowRecord>> retries;
     private final Clock clock;
     private final Sleeper sleeper;
     private final long pollIntervalMs;
@@ -96,7 +96,7 @@ public final class TaskLoop {
     private boolean stale;
     private final Set<WorkItem> postponed = new HashSet<>();
     private final Set<String> loggedSweeps = new HashSet<>();
-    private final ReaderPool<Work, Optional<ReadResult>> pool;
+    private final ReaderPool<Work, Optional<ConvertedRead<RowRecord>>> pool;
     // the unit taken from the pool and not yet completed, abandoned or postponed
     private Work handling;
     private volatile String dropped;
@@ -110,7 +110,7 @@ public final class TaskLoop {
             OffsetStorageReader offsets,
             RuntimeGuards guards,
             TransactionContext transactions,
-            FailsafeExecutor<ReadResult> retries,
+            FailsafeExecutor<ConvertedRead<RowRecord>> retries,
             Clock clock,
             Sleeper sleeper) {
         this(
@@ -140,7 +140,7 @@ public final class TaskLoop {
             OffsetStorageReader offsets,
             RuntimeGuards guards,
             TransactionContext transactions,
-            FailsafeExecutor<ReadResult> retries,
+            FailsafeExecutor<ConvertedRead<RowRecord>> retries,
             Clock clock,
             Sleeper sleeper,
             TaskEvents events) {
@@ -222,7 +222,7 @@ public final class TaskLoop {
             sleeper.sleep(pollIntervalMs);
             return null;
         }
-        Optional<ReaderPool.Done<Work, Optional<ReadResult>>> done = pool.take();
+        Optional<ReaderPool.Done<Work, Optional<ConvertedRead<RowRecord>>>> done = pool.take();
         if (done.isEmpty()) {
             return null; // stopped
         }
@@ -263,7 +263,8 @@ public final class TaskLoop {
         }
     }
 
-    private List<SourceRecord> send(UnitPolicy policy, WorkItem item, Optional<ReadResult> read)
+    private List<SourceRecord> send(
+            UnitPolicy policy, WorkItem item, Optional<ConvertedRead<RowRecord>> read)
             throws InterruptedException {
         if (read.isEmpty()) {
             policy.abandon(item);
@@ -271,7 +272,7 @@ public final class TaskLoop {
             sleeper.sleep(COVERAGE_RETRY_MS);
             return null;
         }
-        ReadResult result = read.get();
+        ConvertedRead<RowRecord> result = read.get();
         events.unitRead(item.kind().name(), result.rows().size());
         int rows = result.rows().size();
         Commit commit = policy.commit(item, rows);
@@ -475,13 +476,14 @@ public final class TaskLoop {
     // Coverage is retried, never assumed: a block counts only when a read's own parts cover it.
     // A part read by name that is missing won't come back under that name, so its unit is given
     // up instead (empty), and its blocks are found again in the part that holds them now. A tile
-    // that names its parts names them anew at each attempt. Runs on a reader thread.
-    private Optional<ReadResult> readCovered(Coverage coverage, Supplier<ReadUnit> units)
-            throws InterruptedException {
+    // that names its parts names them anew at each attempt. Runs on a reader thread, which converts
+    // the rows as they stream in; an attempt that isn't complete drops them.
+    private Optional<ConvertedRead<RowRecord>> readCovered(
+            Coverage coverage, Supplier<ReadUnit> units) throws InterruptedException {
         long deadline = clock.millis() + coverageTimeoutMs;
         while (true) {
             ReadUnit unit = units.get();
-            ReadResult result = retries.get(() -> reads.read(unit));
+            ConvertedRead<RowRecord> result = retries.get(() -> reads.read(unit, records::convert));
             if (result.isComplete()) {
                 return Optional.of(result);
             }
@@ -507,17 +509,17 @@ public final class TaskLoop {
         }
     }
 
-    private List<SourceRecord> build(ReadResult result, UnitOffsets unitOffsets) {
-        List<ReadRow> rows = result.rows();
+    private List<SourceRecord> build(ConvertedRead<RowRecord> result, UnitOffsets unitOffsets) {
+        List<RowRecord> rows = result.rows();
         long readAt = clock.millis();
         List<SourceRecord> batch = new ArrayList<>(rows.size());
         for (int i = 0; i < rows.size(); i++) {
             batch.add(
-                    records.build(
-                            rows.get(i),
-                            unitOffsets.partition(i, rows.size()),
-                            unitOffsets.offset(i, rows.size()),
-                            readAt));
+                    rows.get(i)
+                            .toRecord(
+                                    unitOffsets.partition(i, rows.size()),
+                                    unitOffsets.offset(i, rows.size()),
+                                    readAt));
         }
         return batch;
     }

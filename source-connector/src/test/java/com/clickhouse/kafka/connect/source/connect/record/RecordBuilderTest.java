@@ -82,6 +82,17 @@ class RecordBuilderTest {
         assertSame(OFFSET, record.sourceOffset());
     }
 
+    // the reader converts a row as it streams in; its offsets come once the unit is read whole
+    @Test
+    void aRowConvertedBeforeItsOffsetsAreKnownMakesTheSameRecord() {
+        RecordBuilder builder = builder(config(), SHAPE);
+        SourceRecord built = build(builder);
+        SourceRecord later = builder.convert(row()).toRecord(PARTITION, OFFSET, 1_700_000_000_123L);
+        assertEquals(built, later);
+        assertSame(PARTITION, later.sourcePartition());
+        assertSame(OFFSET, later.sourceOffset());
+    }
+
     @Test
     void valueCountThatDoesntMatchTheShapeIsRefused() {
         RecordBuilder builder = builder(config(), SHAPE);

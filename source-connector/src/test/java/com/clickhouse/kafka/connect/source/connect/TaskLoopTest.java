@@ -41,6 +41,7 @@ import com.clickhouse.kafka.connect.source.model.StartSet;
 import com.clickhouse.kafka.connect.source.model.UnitProgress;
 import com.clickhouse.kafka.connect.source.model.UnitSource;
 import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
+import com.clickhouse.kafka.connect.source.task.ReaderPool;
 import com.clickhouse.kafka.connect.source.validation.Validators;
 import com.clickhouse.kafka.connect.source.validation.rules.table.FakeMetadata;
 import dev.failsafe.Failsafe;
@@ -1414,5 +1415,30 @@ class TaskLoopTest {
                         OffsetKeys.unit(TABLE, "all", 0, 0, 0),
                         OffsetKeys.slot(TABLE, "all", Slots.slotOf(41))),
                 partitions(committedLast));
+    }
+
+    // a value that can't be sent fails its read where it streams, not after the read
+    @Test
+    void rowsAreConvertedOnTheReaderThread() {
+        current = readers(CONFIG, 2);
+        TaskLoop loop =
+                loop(
+                        plan(1),
+                        u ->
+                                new ReadResult(
+                                        List.of(
+                                                new ReadRow(
+                                                        RowId.of("all", 1, 0),
+                                                        "all_1_9_1",
+                                                        List.of("not a number"))),
+                                        IntervalSet.empty()));
+        DataException e =
+                assertTimeoutPreemptively(
+                        LIMIT, () -> assertThrows(DataException.class, loop::poll));
+        assertTrue(
+                java.util.Arrays.stream(e.getStackTrace())
+                        .anyMatch(f -> f.getClassName().startsWith(ReaderPool.class.getName())),
+                "converted on a reader thread");
+        assertTrue(committedLast.isEmpty());
     }
 }

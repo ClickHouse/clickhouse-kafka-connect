@@ -4,6 +4,7 @@ import com.clickhouse.client.api.data_formats.ClickHouseBinaryFormatReader;
 import com.clickhouse.client.api.data_formats.internal.BinaryStreamReader;
 import com.clickhouse.client.api.metadata.TableSchema;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
+import com.clickhouse.kafka.connect.source.model.ConvertedRead;
 import com.clickhouse.kafka.connect.source.model.PartName;
 import com.clickhouse.kafka.connect.source.model.ReadGuard;
 import com.clickhouse.kafka.connect.source.model.ReadResult;
@@ -20,10 +21,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Function;
 
 /**
- * Reads units from ClickHouse. Each row is checked as it streams in; rows are returned only when
- * the stream ends cleanly, so a read cut off halfway is never used.
+ * Reads units from ClickHouse. Each row is checked, and converted when asked, as it streams in;
+ * rows are returned only when the stream ends cleanly, so a read cut off halfway is never used.
  */
 public final class ClickHouseUnitSource implements UnitSource {
 
@@ -69,9 +71,16 @@ public final class ClickHouseUnitSource implements UnitSource {
 
     @Override
     public ReadResult read(ReadUnit unit) {
+        ConvertedRead<ReadRow> read = read(unit, row -> row);
+        return new ReadResult(read.rows(), read.missing());
+    }
+
+    // each row is converted as it comes in, so a unit's rows are held once, converted
+    @Override
+    public <T> ConvertedRead<T> read(ReadUnit unit, Function<ReadRow, T> convert) {
         guard.unit(unit);
         UnitQuery.Statement statement = query.statement(unit);
-        List<ReadRow> rows = new ArrayList<>();
+        List<T> rows = new ArrayList<>();
         // the parts the answering server had when the query started, from markers and rows
         Map<String, PartName> parts = new HashMap<>();
         RowCheck check = new RowCheck(unit);
@@ -93,12 +102,12 @@ public final class ClickHouseUnitSource implements UnitSource {
                         if (reader.getLong(at.isData) != 0) {
                             ReadRow row = row(reader, at, name);
                             guard.row(check.at(row, part));
-                            rows.add(row);
+                            rows.add(convert.apply(row));
                         }
                     }
                     return null;
                 });
-        return ReadResult.of(unit, rows, parts.values());
+        return new ConvertedRead<>(rows, ReadResult.missing(unit, parts.values()));
     }
 
     private PartName part(String name) {
