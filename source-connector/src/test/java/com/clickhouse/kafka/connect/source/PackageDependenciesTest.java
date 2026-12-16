@@ -35,6 +35,7 @@ class PackageDependenciesTest {
                     Map.entry("util", Set.of()),
                     Map.entry("config", Set.of()),
                     Map.entry("model", Set.of("error")),
+                    Map.entry("metrics", Set.of("model")),
                     Map.entry("plan", Set.of("model", "error")),
                     Map.entry("task.unit", Set.of("plan", "model", "config", "error")),
                     Map.entry("convert", Set.of("model", "config", "error")),
@@ -44,6 +45,7 @@ class PackageDependenciesTest {
                             Set.of(
                                     "task",
                                     "validation",
+                                    "metrics",
                                     "plan",
                                     "clickhouse",
                                     "convert",
