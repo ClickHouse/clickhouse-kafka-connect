@@ -61,6 +61,30 @@ public final class Slots {
         return IntervalSet.of(positions);
     }
 
+    /**
+     * The positions of the slot's blocks that lie in {@code blocks}, whichever slots the blocks
+     * belong to. A range of blocks becomes one range of positions, so a large merged part costs its
+     * ranges, not its blocks.
+     */
+    public static IntervalSet positionsWithin(int slot, IntervalSet blocks) {
+        IntervalSet positions = IntervalSet.empty();
+        for (long[] range : blocks.ranges()) {
+            long first = position(range[0]);
+            long last = position(range[1]);
+            // each position holds one block of the slot, increasing; only the ends can fall out
+            if (blockAt(slot, first) < range[0]) {
+                first++;
+            }
+            if (blockAt(slot, last) > range[1]) {
+                last--;
+            }
+            if (first <= last) {
+                positions = positions.union(IntervalSet.range(first, last));
+            }
+        }
+        return positions;
+    }
+
     /** The blocks at these positions. One range per block, so meant for small sets. */
     public static IntervalSet toBlocks(int slot, IntervalSet positions) {
         long[] blocks = new long[Math.toIntExact(positions.count())];

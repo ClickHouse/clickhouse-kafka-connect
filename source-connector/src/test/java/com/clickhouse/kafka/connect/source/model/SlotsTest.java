@@ -91,4 +91,32 @@ class SlotsTest {
                 IllegalArgumentException.class,
                 () -> Slots.toPositions(5, IntervalSet.range(0, 50_000_000)));
     }
+
+    @Test
+    void positionsWithinMatchBlockByBlock() {
+        java.util.Random random = new java.util.Random(3);
+        for (int run = 0; run < 200; run++) {
+            long a = random.nextInt(5_000);
+            long b = a + random.nextInt(300);
+            IntervalSet blocks = IntervalSet.range(a, b);
+            for (int slot = 0; slot < Slots.COUNT; slot++) {
+                IntervalSet expected = IntervalSet.empty();
+                for (long block = a; block <= b; block++) {
+                    if (Slots.slotOf(block) == slot) {
+                        expected = expected.union(IntervalSet.of(Slots.position(block)));
+                    }
+                }
+                assertEquals(
+                        expected,
+                        Slots.positionsWithin(slot, blocks),
+                        a + "-" + b + " slot " + slot);
+            }
+        }
+    }
+
+    @Test
+    void sizeCountsValues() {
+        assertEquals(5, IntervalSet.parse("1-3,7,9").size());
+        assertEquals(0, IntervalSet.empty().size());
+    }
 }

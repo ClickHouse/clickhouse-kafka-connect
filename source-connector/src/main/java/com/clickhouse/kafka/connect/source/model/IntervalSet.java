@@ -73,6 +73,15 @@ public final class IntervalSet {
         return new IntervalSet(bounds);
     }
 
+    /** How many values it holds. */
+    public long size() {
+        long size = 0;
+        for (long[] range : ranges()) {
+            size += range[1] - range[0] + 1;
+        }
+        return size;
+    }
+
     public boolean isEmpty() {
         return bounds.length == 0;
     }
