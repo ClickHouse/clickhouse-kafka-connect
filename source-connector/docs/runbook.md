@@ -201,6 +201,12 @@ curl -X PUT -H "Content-Type: application/json" \
 curl -X PUT "http://<worker>/connectors/<name>/resume"
 ```
 
+> **Caution (seen on Kafka Connect 3.9.1, not yet explained):** for an exactly-once connector the
+> reset returned HTTP 200 and `GET …/offsets` showed every entry as null, but the resumed connector
+> and its task still read the old offsets. Until this is understood, re-create the connector under
+> a new name with a new offsets topic to send a table again, and raise `epoch` so the total-loss
+> tripwire lets the re-send through.
+
 Raise `epoch` only together with a reset; it's written to every record's `ch.ep` header.
 
 ### Edit offsets
