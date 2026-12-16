@@ -11,6 +11,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * The connector's connection to ClickHouse. Queries take server-side parameters ({@code
@@ -20,9 +21,8 @@ import java.util.function.Function;
 public final class ClickHouseConnection implements AutoCloseable {
 
     // Appended to every read, so a user profile can't shorten a result: LIMIT or an overflow mode
-    // of "break" would silently drop rows (parts, columns, unit rows), so limits must throw. It's
-    // in the query's SETTINGS clause because client-v2 0.11.3 doesn't pass "limit" on as a server
-    // setting. All exist on the minimum supported server (25.8).
+    // of "break" would silently drop rows (parts, columns, unit rows), so limits must throw.
+    // Written into the SQL, so every query path carries them. All exist on 25.8, the minimum.
     static final String COMPLETE_RESULTS =
             " SETTINGS limit = 0, offset = 0, result_overflow_mode = 'throw',"
                     + " read_overflow_mode = 'throw', read_overflow_mode_leaf = 'throw',"
@@ -76,20 +76,25 @@ public final class ClickHouseConnection implements AutoCloseable {
                 new QuerySettings().setFormat(ClickHouseFormat.RowBinaryWithNamesAndTypes);
         serverSettings.forEach(settings::serverSetting);
         QueryResponse response = client.query(sql + COMPLETE_RESULTS, params, settings).join();
-        RuntimeException failure = null;
+        return closing(response, () -> handler.apply(client.newBinaryFormatReader(response)));
+    }
+
+    // Not try-with-resources: QueryResponse.close() may throw InterruptedException (-Xlint:try).
+    static <T> T closing(AutoCloseable resource, Supplier<T> body) {
+        Throwable failure = null;
         try {
-            return handler.apply(client.newBinaryFormatReader(response));
-        } catch (RuntimeException e) {
+            return body.get();
+        } catch (Throwable e) { // also a checked exception some client paths throw sneakily
             failure = e;
             throw e;
         } finally {
-            close(response, failure);
+            close(resource, failure);
         }
     }
 
-    private static void close(QueryResponse response, RuntimeException failure) {
+    private static void close(AutoCloseable resource, Throwable failure) {
         try {
-            response.close();
+            resource.close();
         } catch (Exception e) {
             if (e instanceof InterruptedException) {
                 Thread.currentThread().interrupt();
