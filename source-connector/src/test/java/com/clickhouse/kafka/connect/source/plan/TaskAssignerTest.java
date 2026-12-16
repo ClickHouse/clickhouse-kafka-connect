@@ -103,4 +103,35 @@ class TaskAssignerTest {
             assertEquals(List.of(), task.slots());
         }
     }
+
+    // a slot needs every closed set, not every plan: each task probes only its own sweeps
+    @Test
+    void slotTasksGetEveryClosedSetButOnlyTheirOwnSweeps() {
+        Plan a = plan("a", 50);
+        Plan b =
+                Plan.of(
+                        "b",
+                        0,
+                        0,
+                        IntervalSet.parse("3-9"),
+                        List.of(),
+                        List.of(PlanUnit.tile(0, KeyRange.all(), 40)),
+                        Map.of());
+        List<TaskAssignment> tasks = TaskAssigner.assign(List.of(a, b), 4, true);
+        assertEquals(List.of(a), tasks.get(0).sweepPlans());
+        assertEquals(List.of(b), tasks.get(1).sweepPlans());
+        assertEquals(List.of(), tasks.get(2).sweepPlans());
+        for (TaskAssignment task : tasks) {
+            assertEquals(
+                    Map.of("a", IntervalSet.of(1), "b", IntervalSet.parse("3-9")),
+                    task.closedSets());
+        }
+    }
+
+    @Test
+    void withoutSlotsNoClosedSetsTravel() {
+        for (TaskAssignment task : TaskAssigner.assign(List.of(plan("a", 5, 5)), 2, false)) {
+            assertEquals(Map.of(), task.closedSets());
+        }
+    }
 }

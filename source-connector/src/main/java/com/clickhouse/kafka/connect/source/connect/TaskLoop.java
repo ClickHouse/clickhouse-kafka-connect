@@ -12,7 +12,6 @@ import com.clickhouse.kafka.connect.source.error.IncompleteReadException;
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.MetadataSource;
 import com.clickhouse.kafka.connect.source.model.Part;
-import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.ReadResult;
 import com.clickhouse.kafka.connect.source.model.ReadRow;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
@@ -204,9 +203,7 @@ public final class TaskLoop {
     // every plan's closed set belongs to the tiles, the start set to nobody, the rest to slots
     private SlotSources slotSources(StartSet startSet) {
         Map<String, IntervalSet> closed = new HashMap<>(startSet.blocksByPartition());
-        for (Plan plan : assignment.sweepPlans()) {
-            closed.merge(plan.partition(), plan.closedSet(), IntervalSet::union);
-        }
+        assignment.closedSets().forEach((p, blocks) -> closed.merge(p, blocks, IntervalSet::union));
         return new SlotSources(
                 assignment.slots(),
                 metadata::activeParts,

@@ -2,6 +2,7 @@ package com.clickhouse.kafka.connect.source.connect;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.clickhouse.kafka.connect.source.error.IdentityConflictException;
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
@@ -58,5 +59,15 @@ class TaskConfigsTest {
         assertEquals(
                 List.of(1, 5, 9, 13),
                 TaskConfigs.decode(TaskConfigs.encode(Map.of(), task)).slots());
+    }
+
+    @Test
+    void taskConfigRoundTripsTheClosedSetsAsIntervalStrings() {
+        TaskAssignment task = TaskAssigner.assign(List.of(PLAN), 4, true).get(2);
+        Map<String, String> config = TaskConfigs.encode(Map.of(), task);
+        assertTrue(config.get(TaskConfigs.ASSIGNMENT).contains("\"202610\":\"1-65,67-131\""));
+        TaskAssignment decoded = TaskConfigs.decode(config);
+        assertEquals(Map.of("202610", IntervalSet.parse("1-65,67-131")), decoded.closedSets());
+        assertEquals(task.sweepPlans(), decoded.sweepPlans());
     }
 }

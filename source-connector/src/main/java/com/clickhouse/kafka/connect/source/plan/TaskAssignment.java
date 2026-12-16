@@ -1,8 +1,11 @@
 package com.clickhouse.kafka.connect.source.plan;
 
+import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.Plan;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 
 /**
  * One task's work: its units, largest first, the plans they belong to, and every plan of those
@@ -15,6 +18,7 @@ public final class TaskAssignment {
     private final List<Plan> plans;
     private final List<Plan> sweepPlans;
     private final List<Integer> slots;
+    private final Map<String, IntervalSet> closedSets;
 
     /**
      * @param sweepPlans every plan of each partition's sweep this task touches, with its own
@@ -24,11 +28,25 @@ public final class TaskAssignment {
     }
 
     /**
-     * @param slots the slots whose new blocks this task reads, in every partition
+     * @param slots the slots whose new blocks this task reads, in every partition; they don't claim
+     *     the blocks of {@code sweepPlans}' closed sets
      */
     public TaskAssignment(
             int taskId, List<UnitRef> units, List<Plan> sweepPlans, List<Integer> slots) {
+        this(taskId, units, sweepPlans, slots, closedSetsOf(sweepPlans));
+    }
+
+    /**
+     * @param closedSets the blocks every plan of each partition holds, which the slots never claim
+     */
+    public TaskAssignment(
+            int taskId,
+            List<UnitRef> units,
+            List<Plan> sweepPlans,
+            List<Integer> slots,
+            Map<String, IntervalSet> closedSets) {
         this.taskId = taskId;
+        this.closedSets = Map.copyOf(closedSets);
         this.slots = List.copyOf(slots);
         this.units = List.copyOf(units);
         this.sweepPlans = List.copyOf(sweepPlans);
@@ -51,6 +69,20 @@ public final class TaskAssignment {
 
     public List<Integer> slots() {
         return slots;
+    }
+
+    /** The union of every plan's closed set, by partition: the blocks that belong to the tiles. */
+    public Map<String, IntervalSet> closedSets() {
+        return closedSets;
+    }
+
+    /** The union of the plans' closed sets, by partition. */
+    public static Map<String, IntervalSet> closedSetsOf(List<Plan> plans) {
+        Map<String, IntervalSet> closed = new TreeMap<>();
+        for (Plan plan : plans) {
+            closed.merge(plan.partition(), plan.closedSet(), IntervalSet::union);
+        }
+        return closed;
     }
 
     /** Every plan of the sweeps of its units, its own included. */

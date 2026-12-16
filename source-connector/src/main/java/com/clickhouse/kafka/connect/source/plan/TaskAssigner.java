@@ -1,10 +1,12 @@
 package com.clickhouse.kafka.connect.source.plan;
 
+import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.Slots;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Hands the units of the plans to tasks, largest first, each to the task with the fewest rows so
@@ -50,6 +52,8 @@ public final class TaskAssigner {
             assigned.get(least).add(unit);
             load[least] += unit.estimatedRows();
         }
+        // a slot must know every closed set, or it could claim a tile's block
+        Map<String, IntervalSet> closedSets = slots ? TaskAssignment.closedSetsOf(plans) : Map.of();
         List<TaskAssignment> result = new ArrayList<>();
         for (int t = 0; t < tasks; t++) {
             List<Integer> owned = new ArrayList<>();
@@ -62,9 +66,9 @@ public final class TaskAssigner {
                     new TaskAssignment(
                             t,
                             assigned.get(t),
-                            // a slot must know every closed set, or it could claim a tile's block
-                            slots ? plans : sweepPlans(plans, assigned.get(t)),
-                            owned));
+                            sweepPlans(plans, assigned.get(t)),
+                            owned,
+                            closedSets));
         }
         return result;
     }

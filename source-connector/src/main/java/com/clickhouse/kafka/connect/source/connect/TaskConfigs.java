@@ -2,6 +2,7 @@ package com.clickhouse.kafka.connect.source.connect;
 
 import com.clickhouse.kafka.connect.source.connect.offsets.StoredPlan;
 import com.clickhouse.kafka.connect.source.error.IdentityConflictException;
+import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
 import com.clickhouse.kafka.connect.source.plan.UnitRef;
@@ -27,6 +28,7 @@ public final class TaskConfigs {
     private static final String PLANS = "plans";
     private static final String UNITS = "units";
     private static final String SLOTS = "slots";
+    private static final String CLOSED_SETS = "closed";
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -44,6 +46,9 @@ public final class TaskConfigs {
         }
         ArrayNode slots = assignment.putArray(SLOTS);
         task.slots().forEach(slots::add);
+        ObjectNode closedSets = assignment.putObject(CLOSED_SETS);
+        task.closedSets()
+                .forEach((partition, blocks) -> closedSets.put(partition, blocks.toString()));
         Map<String, String> config = new HashMap<>(connector);
         config.put(TASK_ID, Integer.toString(task.taskId()));
         config.put(ASSIGNMENT, assignment.toString());
@@ -69,7 +74,12 @@ public final class TaskConfigs {
             for (JsonNode slot : assignment.get(SLOTS)) {
                 slots.add(slot.intValue());
             }
-            return new TaskAssignment(Integer.parseInt(config.get(TASK_ID)), units, plans, slots);
+            Map<String, IntervalSet> closedSets = new HashMap<>();
+            for (Map.Entry<String, JsonNode> e : assignment.get(CLOSED_SETS).properties()) {
+                closedSets.put(e.getKey(), IntervalSet.parse(e.getValue().textValue()));
+            }
+            return new TaskAssignment(
+                    Integer.parseInt(config.get(TASK_ID)), units, plans, slots, closedSets);
         } catch (JsonProcessingException | RuntimeException e) {
             throw new IdentityConflictException("the task's assignment is unreadable", e);
         }
