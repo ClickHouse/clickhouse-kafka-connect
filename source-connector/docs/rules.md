@@ -15,6 +15,7 @@ Checked by `validate()`, where each problem shows against its setting, and again
 | `config.errors-tolerance` | `errors.tolerance` isn't `all` | ON_VALIDATE | REFUSE | `SETTINGS` (`IneligibleTableException`) |
 | `config.errors-retry-timeout` | below Kafka Connect 4.0, `errors.retry.timeout` is `-1` | ON_VALIDATE | REFUSE | `SETTINGS` (`IneligibleTableException`) |
 | `config.value-converter` | `value.converter` is set on the connector, to the JSON, JSON Schema, Avro or Protobuf converter | ON_VALIDATE | REFUSE | `SETTINGS` (`IneligibleTableException`) |
+| `config.key-converter` | with `record.key.columns`, `key.converter` is set on the connector, to the JSON, JSON Schema, Avro or Protobuf converter | ON_VALIDATE | REFUSE | `SETTINGS` (`IneligibleTableException`) |
 | `config.transform-allowed` | each transform changes records but never drops or reorders them, or changes their column types | ON_VALIDATE | REFUSE | `SETTINGS` (`IneligibleTableException`) |
 | `config.transform-identity-headers` | no transform writes the `ch.*` identity headers | ON_VALIDATE | REFUSE | `SETTINGS` (`IneligibleTableException`) |
 
@@ -39,7 +40,7 @@ Checked at start for each column; a column reports its first problem.
 | `column.reserved-name` | the name isn't one the reader uses (`__p`, `__part`, `_block_number`, …) | ON_START | REFUSE | `SETTINGS` (`IneligibleTableException`) |
 | `column.aggregate-state` | a sent column doesn't hold aggregate states | ON_START | REFUSE | `SETTINGS` (`IneligibleTableException`) |
 | `column.mappable-type` | a sent column's type can be sent exactly | ON_START | REFUSE | `SETTINGS` (`IneligibleTableException`) |
-| `column.converter-capability` | the connector's `value.converter` writes a sent column's values exactly | ON_START | REFUSE | `SETTINGS` (`IneligibleTableException`) |
+| `column.converter-capability` | the connector's `value.converter`, and `key.converter` for a key column, write a sent column's values exactly | ON_START | REFUSE | `SETTINGS` (`IneligibleTableException`) |
 | `column.stable-sort-key-default` | a sort-key column with a non-deterministic default is stored in every part | ON_START | REFUSE | `SETTINGS` (`IneligibleTableException`) |
 
 ## Planning

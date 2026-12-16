@@ -42,6 +42,45 @@ class ConfigRulesTest {
                     "io.confluent.connect.avro.AvroConverter",
                     "io.confluent.connect.protobuf.ProtobufConverter");
 
+    private static final String KEY_CONVERTER = "key.converter";
+    private static final String KEY_COLUMNS = "record.key.columns";
+
+    @Test
+    void keyColumnsNeedTheConnectorsOwnKeyConverter() {
+        Map<String, String> props = valid();
+        props.put(KEY_COLUMNS, " id , tenant ");
+        assertEquals(
+                Map.of(
+                        KEY_CONVERTER,
+                        List.of(
+                                "set key.converter on the connector, so the connector can check"
+                                        + " every key column can be sent exactly")),
+                errors(props, WORKER_3_9));
+        props.put(KEY_CONVERTER, "Avro");
+        assertEquals(Map.of(), errors(props, WORKER_3_9));
+    }
+
+    @Test
+    void otherKeyConvertersAreRefusedWithKeyColumns() {
+        Map<String, String> props = valid();
+        props.put(KEY_COLUMNS, "id");
+        props.put(KEY_CONVERTER, "org.apache.kafka.connect.storage.StringConverter");
+        List<String> errors = errors(props, WORKER_3_9).get(KEY_CONVERTER);
+        assertEquals(1, errors == null ? 0 : errors.size(), String.valueOf(errors));
+        assertTrue(errors.get(0).contains(SUPPORTED.get(0)), errors.get(0));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", " , "})
+    void withoutKeyColumnsAnyKeyConverterWritesTheNullKey(String keyColumns) {
+        Map<String, String> props = valid();
+        props.put(KEY_COLUMNS, keyColumns);
+        props.put(KEY_CONVERTER, "org.apache.kafka.connect.storage.StringConverter");
+        assertEquals(Map.of(), errors(props, WORKER_3_9));
+        props.remove(KEY_COLUMNS);
+        assertEquals(Map.of(), errors(props, WORKER_3_9));
+    }
+
     // the worker's default converter isn't visible to the connector
     @ParameterizedTest
     @ValueSource(strings = {"", " "})

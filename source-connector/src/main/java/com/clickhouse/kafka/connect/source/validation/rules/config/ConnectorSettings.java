@@ -1,5 +1,6 @@
 package com.clickhouse.kafka.connect.source.validation.rules.config;
 
+import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
@@ -31,6 +32,12 @@ public final class ConnectorSettings {
                 .filter(alias -> !alias.isEmpty())
                 .map(alias -> new Transform(alias, props))
                 .collect(Collectors.toUnmodifiableList());
+    }
+
+    // the key is null without key columns, whatever the key converter
+    boolean hasKeyColumns() {
+        return Arrays.stream(get(SourceConfig.RECORD_KEY_COLUMNS, "").split(","))
+                .anyMatch(c -> !c.isBlank());
     }
 
     // Connect's own default is poll

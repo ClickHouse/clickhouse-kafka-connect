@@ -8,9 +8,10 @@ import com.clickhouse.kafka.connect.source.validation.rule.Checkpoint;
 import com.clickhouse.kafka.connect.source.validation.rule.Severity;
 import com.clickhouse.kafka.connect.source.validation.rule.Violation;
 import java.util.Optional;
+import org.apache.kafka.connect.data.Schema;
 
-// The record is exact as built; a value converter that writes it lossily would break that silently,
-// row by row. A connector without a value.converter it knows is refused by the settings rules.
+// The record is exact as built; a converter that writes it lossily would break that silently, row
+// by row. A connector without the converters it needs is refused by the settings rules.
 final class ConverterCapabilityRule extends AbstractRule<ColumnOfTable> {
 
     ConverterCapabilityRule() {
@@ -19,22 +20,29 @@ final class ConverterCapabilityRule extends AbstractRule<ColumnOfTable> {
                 Checkpoint.ON_START,
                 Severity.REFUSE,
                 ReasonCode.SETTINGS,
-                "the connector's `value.converter` writes a sent column's values exactly");
+                "the connector's `value.converter`, and `key.converter` for a key column, write a"
+                        + " sent column's values exactly");
     }
 
     @Override
     public Optional<Violation> check(ColumnOfTable c) {
         Column column = c.column();
         ConverterChain converters = c.format().converters();
-        Optional<RecordConverter> converter = c.format().valueConverter();
-        if (!column.isSelected()
-                || converter.isEmpty()
-                || converters.refusal(column.type()).isPresent()) {
+        if (!column.isSelected() || converters.refusal(column.type()).isPresent()) {
             return Optional.empty();
         }
-        return ConverterLimits.of(
-                        converter.get(),
-                        converters.forColumn(column.name(), column.type()).schema())
+        Schema schema = converters.forColumn(column.name(), column.type()).schema();
+        Optional<Violation> value =
+                c.format().valueConverter().flatMap(v -> limit(column, v, schema, ""));
+        if (value.isPresent() || !c.format().isKeyColumn(column.name())) {
+            return value;
+        }
+        return c.format().keyConverter().flatMap(k -> limit(column, k, schema, " in the key"));
+    }
+
+    private Optional<Violation> limit(
+            Column column, RecordConverter converter, Schema schema, String where) {
+        return ConverterLimits.of(converter, schema)
                 .flatMap(
                         limit ->
                                 violation(
@@ -42,8 +50,10 @@ final class ConverterCapabilityRule extends AbstractRule<ColumnOfTable> {
                                                 + column.name()
                                                 + " ("
                                                 + column.type()
-                                                + ") can't be written exactly by "
-                                                + converter.get()
+                                                + ") can't be written exactly"
+                                                + where
+                                                + " by "
+                                                + converter
                                                 + ": "
                                                 + limit));
     }

@@ -18,13 +18,18 @@ final class ConverterSettingRule extends AbstractRule<ConnectorSettings> {
     private final Predicate<ConnectorSettings> needed;
 
     ConverterSettingRule(
-            String id, String setting, String columns, Predicate<ConnectorSettings> needed) {
+            String id,
+            String setting,
+            String columns,
+            String neededWhen,
+            Predicate<ConnectorSettings> needed) {
         super(
                 id,
                 Checkpoint.ON_VALIDATE,
                 Severity.REFUSE,
                 ReasonCode.SETTINGS,
-                "`"
+                neededWhen
+                        + "`"
                         + setting
                         + "` is set on the connector, to the JSON, JSON Schema, Avro or Protobuf"
                         + " converter");

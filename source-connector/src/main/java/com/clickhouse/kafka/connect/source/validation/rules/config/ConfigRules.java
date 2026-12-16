@@ -72,7 +72,15 @@ public final class ConfigRules {
 
     static final ConverterSettingRule VALUE_CONVERTER =
             new ConverterSettingRule(
-                    "config.value-converter", "value.converter", "column", s -> true);
+                    "config.value-converter", "value.converter", "column", "", s -> true);
+
+    static final ConverterSettingRule KEY_CONVERTER =
+            new ConverterSettingRule(
+                    "config.key-converter",
+                    "key.converter",
+                    "key column",
+                    "with `record.key.columns`, ",
+                    ConnectorSettings::hasKeyColumns);
 
     static final Rule<Transform> TRANSFORM_ALLOWED =
             Rule.<Transform>id("config.transform-allowed")
@@ -107,13 +115,22 @@ public final class ConfigRules {
 
     private static final Map<String, String> SETTING_BY_RULE =
             Map.of(
-                    EXACTLY_ONCE_REQUIRED.id(), "exactly.once.support",
-                    CONNECTOR_BOUNDARY.id(), "transaction.boundary",
-                    NO_TOLERANCE_ALL.id(), "errors.tolerance",
-                    UNLIMITED_RETRY.id(), "errors.retry.timeout",
-                    VALUE_CONVERTER.id(), VALUE_CONVERTER.setting(),
-                    TRANSFORM_ALLOWED.id(), TRANSFORMS,
-                    NO_IDENTITY_HEADERS.id(), TRANSFORMS);
+                    EXACTLY_ONCE_REQUIRED.id(),
+                    "exactly.once.support",
+                    CONNECTOR_BOUNDARY.id(),
+                    "transaction.boundary",
+                    NO_TOLERANCE_ALL.id(),
+                    "errors.tolerance",
+                    UNLIMITED_RETRY.id(),
+                    "errors.retry.timeout",
+                    VALUE_CONVERTER.id(),
+                    VALUE_CONVERTER.setting(),
+                    KEY_CONVERTER.id(),
+                    KEY_CONVERTER.setting(),
+                    TRANSFORM_ALLOWED.id(),
+                    TRANSFORMS,
+                    NO_IDENTITY_HEADERS.id(),
+                    TRANSFORMS);
 
     private ConfigRules() {}
 
@@ -123,7 +140,8 @@ public final class ConfigRules {
                 CONNECTOR_BOUNDARY,
                 NO_TOLERANCE_ALL,
                 UNLIMITED_RETRY,
-                VALUE_CONVERTER);
+                VALUE_CONVERTER,
+                KEY_CONVERTER);
     }
 
     /** Each transform reports its first problem. */

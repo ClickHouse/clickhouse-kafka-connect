@@ -90,6 +90,42 @@ class ConverterCapabilityRuleTest {
         assertRefused("a", "use the Avro converter");
     }
 
+    private void keyConverter(String className, String... converterSettings) {
+        settings.put("key.converter", className);
+        for (int i = 0; i < converterSettings.length; i += 2) {
+            settings.put("key.converter." + converterSettings[i], converterSettings[i + 1]);
+        }
+    }
+
+    @Test
+    void keyColumnsAreCheckedWithTheKeyConverter() {
+        converter(AVRO);
+        keyConverter("Json");
+        settings.put("record.key.columns", "id,f");
+        column("f", "Float64");
+        column("g", "Float64");
+        assertRefused("f", "use the Avro or Protobuf converter");
+        assertTrue(problems().get(0).contains("in the key"), problems().toString());
+    }
+
+    @Test
+    void theKeyConvertersOwnSettingsAreNamedInTheFix() {
+        converter(AVRO);
+        keyConverter(JSON, "schemas.enable", "false");
+        settings.put("record.key.columns", "d");
+        column("d", "Decimal(10, 2)");
+        assertRefused("d", "key.converter.schemas.enable=true");
+    }
+
+    @Test
+    void aKeyColumnIsCheckedWithBothConverters() {
+        converter(JSON);
+        keyConverter(AVRO);
+        settings.put("record.key.columns", "f");
+        column("f", "Float64");
+        assertRefused("f", "use the Avro or Protobuf converter");
+    }
+
     @Test
     void avroSendsEveryType() {
         converter(AVRO);
