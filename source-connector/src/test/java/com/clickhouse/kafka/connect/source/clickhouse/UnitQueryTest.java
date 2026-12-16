@@ -58,6 +58,35 @@ class UnitQueryTest {
     }
 
     @Test
+    void keyExpressionsAreParenthesized() {
+        // NOT binds looser than >=: bare, "NOT archived >= 0" would mean NOT (archived >= 0)
+        UnitQuery query =
+                UnitQuery.of(
+                        "d",
+                        "t",
+                        ReadShape.of(List.of(new Column("tenant", "UInt8", "", "", true))),
+                        List.of("tenant", "NOT archived"));
+        ReadUnit unit =
+                ReadUnit.tile(
+                        "all",
+                        IntervalSet.of(1),
+                        List.of("tenant", "NOT archived"),
+                        KeyRange.between(List.of("1", "0"), false, List.of("2")),
+                        null);
+        String sql = query.statement(unit).sql();
+        assertTrue(sql.contains("((tenant) = 1 AND (NOT archived) >= 0)"), sql);
+        assertTrue(sql.contains("(tenant) < 2"), sql);
+        ReadUnit equal =
+                ReadUnit.tile(
+                        "all",
+                        IntervalSet.of(1),
+                        List.of("tenant", "NOT archived"),
+                        KeyRange.equalTo(List.of("1", "0")),
+                        null);
+        assertTrue(query.statement(equal).sql().contains("((tenant) = 1 AND (NOT archived) = 0)"));
+    }
+
+    @Test
     void planKeyThatIsAPrefixOfTheSortKeyIsAccepted() {
         ReadUnit unit =
                 ReadUnit.tile(
@@ -67,7 +96,7 @@ class UnitQueryTest {
                         KeyRange.between(List.of("7"), false, List.of("9")),
                         null);
         String sql = QUERY.statement(unit).sql();
-        assertTrue(sql.contains("tenant >= 7 AND tenant < 9"), sql);
+        assertTrue(sql.contains("(tenant) >= 7 AND (tenant) < 9"), sql);
     }
 
     @Test
@@ -184,8 +213,8 @@ class UnitQueryTest {
         String sql = QUERY.statement(tile(range)).sql();
         assertTrue(
                 sql.contains(
-                        "(tenant > 7 OR (tenant = 7 AND ts >= '2026-10-01 08:26:54'))"
-                                + " AND tenant < 12"),
+                        "((tenant) > 7 OR ((tenant) = 7 AND (ts) >= '2026-10-01 08:26:54'))"
+                                + " AND (tenant) < 12"),
                 sql);
     }
 
@@ -193,7 +222,7 @@ class UnitQueryTest {
     void predicateUsesTheStoredLiteralsVerbatim() {
         KeyRange range = KeyRange.equalTo(List.of("'O\\'Brien'"));
         String sql = QUERY.statement(tile(range)).sql();
-        assertTrue(sql.contains("tenant = 'O\\'Brien'"), sql);
+        assertTrue(sql.contains("(tenant) = 'O\\'Brien'"), sql);
     }
 
     @Test

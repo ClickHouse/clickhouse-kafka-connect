@@ -84,7 +84,7 @@ final class UnitQuery {
         }
         sql.append(" AND ").append(blockPredicate(unit.requiredBlocks()));
         List<String> key = trustedKey(unit);
-        String range = keyPredicate(key, unit.range());
+        String range = keyPredicate(parenthesized(key), unit.range());
         if (!range.isEmpty()) {
             sql.append(" AND ").append(range);
         }
@@ -239,6 +239,12 @@ final class UnitQuery {
                 .append(SETTLE_SECONDS)
                 .append(')')
                 .toString();
+    }
+
+    // A key expression can contain an operator that binds looser than a comparison (NOT archived):
+    // in parentheses, (NOT archived) >= 0 compares the key, not NOT (archived >= 0).
+    private static List<String> parenthesized(List<String> key) {
+        return key.stream().map(e -> "(" + e + ")").collect(Collectors.toUnmodifiableList());
     }
 
     // A prefix is accepted: MODIFY ORDER BY can only append, so an older plan's key is a prefix.

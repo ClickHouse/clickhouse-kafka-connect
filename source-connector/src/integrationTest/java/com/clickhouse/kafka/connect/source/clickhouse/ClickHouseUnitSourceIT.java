@@ -467,4 +467,23 @@ class ClickHouseUnitSourceIT {
             sql("DROP SETTINGS PROFILE IF EXISTS " + user);
         }
     }
+
+    @Test
+    void sortKeyWithAnOperatorSelectsTheRightRows() throws InterruptedException {
+        sql(
+                "CREATE TABLE {db}.n (tenant UInt8, archived UInt8) ENGINE = MergeTree"
+                        + " ORDER BY (tenant, NOT archived)"
+                        + BLOCK_SETTINGS);
+        sql("INSERT INTO {db}.n VALUES (1, 0), (1, 1), (2, 0)");
+        settle();
+        // keys in order: (1, 0), (1, 1), (2, 1); the range [(1, 0), (2)) holds the first two
+        ReadUnit tile =
+                ReadUnit.tile(
+                        "all",
+                        closedSet("n"),
+                        List.of("tenant", "NOT archived"),
+                        KeyRange.between(List.of("1", "0"), false, List.of("2")),
+                        null);
+        assertEquals(2, source("n").read(tile).rows().size());
+    }
 }
