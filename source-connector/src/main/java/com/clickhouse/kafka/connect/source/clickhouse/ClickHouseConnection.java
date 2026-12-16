@@ -64,16 +64,22 @@ public final class ClickHouseConnection implements AutoCloseable {
 
     /**
      * Streams a query's rows in {@code RowBinaryWithNamesAndTypes} through {@code handler}. The
-     * response is closed when the handler returns; the client reports an error that arrives in the
-     * middle of the stream as an exception from the reader.
+     * response is closed when the handler returns. A query error comes back as a {@code
+     * ServerException} with its code before any row; a connection lost while reading the body
+     * throws from the reader.
      */
     public <T> T stream(
             String sql,
             Map<String, Object> params,
             Map<String, String> serverSettings,
             Function<ClickHouseBinaryFormatReader, T> handler) {
+        // wait_end_of_query: the server finishes the query before it sends the body, so an error
+        // part-way through comes back as a coded ServerException instead of a cut-off stream. The
+        // cost is that the server buffers one unit's result (spilling to disk past its buffer).
         QuerySettings settings =
-                new QuerySettings().setFormat(ClickHouseFormat.RowBinaryWithNamesAndTypes);
+                new QuerySettings()
+                        .setFormat(ClickHouseFormat.RowBinaryWithNamesAndTypes)
+                        .waitEndOfQuery(true);
         serverSettings.forEach(settings::serverSetting);
         QueryResponse response = client.query(sql + COMPLETE_RESULTS, params, settings).join();
         return closing(response, () -> handler.apply(client.newBinaryFormatReader(response)));

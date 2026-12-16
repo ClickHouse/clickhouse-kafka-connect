@@ -2,6 +2,7 @@ package com.clickhouse.kafka.connect.source.clickhouse;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -438,8 +439,8 @@ class ClickHouseUnitSourceIT {
                             new ClickHouseMetadata(connection, config).table().orElseThrow());
             ReadUnit tile =
                     ReadUnit.tile("all", closedSet("big"), List.of("id"), KeyRange.all(), null);
-            // client-v2 0.11.3: the server drops the connection without the closing chunk, so the
-            // reader fails (ClientException caused by "Premature end of chunk coded message body")
+            // wait_end_of_query: the server finishes the query before it sends the result, so
+            // an error part-way through arrives as its own coded exception, not as a broken body
             java.util.concurrent.atomic.AtomicInteger attempts =
                     new java.util.concurrent.atomic.AtomicInteger();
             RuntimeException e =
@@ -458,10 +459,12 @@ class ClickHouseUnitSourceIT {
                                                     }));
             // deterministic: retrying would fail forever with -1, so it must not be retried
             assertEquals(1, attempts.get());
+            com.clickhouse.client.api.ServerException server =
+                    assertInstanceOf(com.clickhouse.client.api.ServerException.class, e);
+            assertEquals(395, server.getCode()); // FUNCTION_THROW_IF_VALUE_IS_NON_ZERO
             assertTrue(
-                    e.toString().contains("ClientException")
-                            || String.valueOf(e.getCause()).contains("Premature end of chunk"),
-                    e.toString());
+                    server.getMessage().contains("column s holds a value that is not valid UTF-8"),
+                    server.getMessage());
         } finally {
             sql("DROP USER IF EXISTS " + user);
             sql("DROP SETTINGS PROFILE IF EXISTS " + user);
