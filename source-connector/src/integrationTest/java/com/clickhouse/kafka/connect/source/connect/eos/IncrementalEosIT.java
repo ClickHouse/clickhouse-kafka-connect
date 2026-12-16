@@ -41,13 +41,19 @@ class IncrementalEosIT {
     }
 
     private static String table(String database) {
+        return table(database, "");
+    }
+
+    private static String table(String database, String partitionBy) {
         clickhouse.execute("CREATE DATABASE " + database);
         String table = database + ".orders";
         clickhouse.execute(
                 "CREATE TABLE "
                         + table
                         + " (id UInt64, tenant UInt32, note String)"
-                        + " ENGINE = MergeTree ORDER BY (tenant, id)"
+                        + " ENGINE = MergeTree"
+                        + partitionBy
+                        + " ORDER BY (tenant, id)"
                         + BLOCK_SETTINGS);
         return table;
     }
@@ -133,6 +139,30 @@ class IncrementalEosIT {
             pause();
         }
         awaitExactCopy(table, "inc-restart");
+    }
+
+    // A partition born after the first plan is the slots' alone. The restart plans the snapshot
+    // again, and that partition has no committed tile: its plan must leave out what the slots sent.
+    @Test
+    void aPartitionCreatedAfterThePlanIsNotSentAgainAfterARestart() {
+        String table = table("inc_parts", " PARTITION BY intDiv(id, 1000000)");
+        insert(table, 0, 100_000);
+        startConnector("inc-parts", "inc_parts", "snapshot_then_incremental", 2);
+        // the snapshot is planned and sent before the new partition exists
+        awaitExactCopy(table, "inc-parts");
+        for (int i = 0; i < 8; i++) {
+            insert(table, 1_000_000L + i * 1_000L, 1_000);
+            pause();
+        }
+        // every block of the new partition is delivered by its slot before the restart
+        awaitExactCopy(table, "inc-parts");
+        stack.restartWorker();
+        for (int i = 8; i < 12; i++) {
+            insert(table, 1_000_000L + i * 1_000L, 1_000);
+            insert(table, 2_000_000L + i * 1_000L, 1_000);
+            pause();
+        }
+        awaitExactCopy(table, "inc-parts");
     }
 
     @Test
