@@ -104,6 +104,30 @@ public final class OffsetStore {
     }
 
     /**
+     * The catch-up rounds among {@code candidates} (sweeps by partition) whose sweep entry is
+     * committed, as {@code partition/sweep}: a round's first committed unit carries its entry, so
+     * one key per round tells whether it has committed units.
+     */
+    public static List<String> committedRounds(
+            OffsetStorageReader reader, String table, Map<String, List<Integer>> candidates) {
+        List<Map<String, Object>> keys = new ArrayList<>();
+        candidates.forEach(
+                (partition, sweeps) -> {
+                    for (int sweep : sweeps) {
+                        keys.add(OffsetKeys.sweep(table, partition, sweep));
+                    }
+                });
+        Map<Map<String, Object>, Map<String, Object>> found = committed(reader, keys);
+        List<String> rounds = new ArrayList<>();
+        for (Map<String, Object> key : keys) {
+            if (found.containsKey(key)) {
+                rounds.add(key.get("p") + "/" + key.get("sw"));
+            }
+        }
+        return rounds;
+    }
+
+    /**
      * The plan hashes a partition's sweep entry names, if one is committed.
      *
      * @throws com.clickhouse.kafka.connect.source.error.SourceConnectorException if it is

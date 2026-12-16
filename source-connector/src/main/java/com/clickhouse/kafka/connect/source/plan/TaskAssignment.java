@@ -3,11 +3,13 @@ package com.clickhouse.kafka.connect.source.plan;
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.Plan;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
+import java.util.stream.Collectors;
 
 /**
  * One task's work: its units, the plans it holds whole, and the hashes of every plan of the sweeps
@@ -23,6 +25,7 @@ public final class TaskAssignment {
     private final List<SweepHashes> sweeps;
     private final List<Integer> slots;
     private final Map<String, IntervalSet> closedSets;
+    private final Map<String, List<Integer>> rounds;
 
     /**
      * @param heldPlans the plans this task holds whole: those of its units, and every plan of each
@@ -31,6 +34,7 @@ public final class TaskAssignment {
      * @param slots the slots whose new blocks this task reads, in every partition; they don't claim
      *     the blocks of {@code closedSets}
      * @param closedSets the blocks every plan of each partition holds, which the slots never claim
+     * @param rounds the catch-up rounds of each partition handed out to any task of the generation
      * @throws IllegalArgumentException if a unit's plan isn't held, or a held plan's sweep or hash
      *     is missing from {@code sweeps}
      */
@@ -40,13 +44,24 @@ public final class TaskAssignment {
             List<Plan> heldPlans,
             List<SweepHashes> sweeps,
             List<Integer> slots,
-            Map<String, IntervalSet> closedSets) {
+            Map<String, IntervalSet> closedSets,
+            Map<String, List<Integer>> rounds) {
         this.taskId = taskId;
         this.units = List.copyOf(units);
         this.heldPlans = List.copyOf(heldPlans);
         this.sweeps = List.copyOf(sweeps);
         this.slots = List.copyOf(slots);
         this.closedSets = Map.copyOf(closedSets);
+        Map<String, List<Integer>> sorted = new TreeMap<>();
+        rounds.forEach(
+                (p, numbers) ->
+                        sorted.put(
+                                p,
+                                numbers.stream()
+                                        .sorted()
+                                        .distinct()
+                                        .collect(Collectors.toUnmodifiableList())));
+        this.rounds = Collections.unmodifiableMap(sorted);
         List<Plan> plans = new ArrayList<>();
         for (UnitRef unit : units) {
             if (!heldPlans.contains(unit.plan())) {
@@ -80,6 +95,29 @@ public final class TaskAssignment {
     /** The union of every plan's closed set, by partition: the blocks that belong to the tiles. */
     public Map<String, IntervalSet> closedSets() {
         return closedSets;
+    }
+
+    /**
+     * The catch-up rounds handed out to the generation, by partition, in sweep order: a committed
+     * round of an active partition not among them is one the connector didn't know of.
+     */
+    public Map<String, List<Integer>> rounds() {
+        return rounds;
+    }
+
+    /** The catch-up rounds among the plans, by partition. */
+    public static Map<String, List<Integer>> roundsOf(List<Plan> plans) {
+        Map<String, List<Integer>> rounds = new TreeMap<>();
+        for (Plan plan : plans) {
+            if (Plan.isRound(plan.sweep())) {
+                List<Integer> sweeps =
+                        rounds.computeIfAbsent(plan.partition(), p -> new ArrayList<>());
+                if (!sweeps.contains(plan.sweep())) {
+                    sweeps.add(plan.sweep());
+                }
+            }
+        }
+        return rounds;
     }
 
     /** The union of the plans' closed sets, by partition. */

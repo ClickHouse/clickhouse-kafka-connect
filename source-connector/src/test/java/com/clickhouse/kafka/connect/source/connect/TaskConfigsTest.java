@@ -72,6 +72,24 @@ class TaskConfigsTest {
         assertEquals(task.sweeps(), decoded.sweeps());
     }
 
+    @Test
+    void taskConfigRoundTripsTheRoundsHandedOut() {
+        Plan round =
+                Plan.of(
+                        "202610",
+                        3,
+                        0,
+                        IntervalSet.parse("140-150"),
+                        List.of(List.of("tenant", "UInt32")),
+                        List.of(PlanUnit.tile(0, KeyRange.all(), 900)),
+                        Map.of());
+        TaskAssignment task = Assignments.of(List.of(PLAN, round), 3, true).get(2);
+        assertEquals(Map.of("202610", List.of(3)), task.rounds());
+        assertEquals(
+                Map.of("202610", List.of(3)),
+                TaskConfigs.decode(TaskConfigs.encode(Map.of(), task)).rounds());
+    }
+
     private static Plan tiles(String partition, int index, int units) {
         List<PlanUnit> list = new ArrayList<>();
         for (int i = 0; i < units; i++) {

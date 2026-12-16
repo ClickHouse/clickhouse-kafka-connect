@@ -76,6 +76,7 @@ public final class TaskLoop {
     private final TaskEvents events;
 
     private final boolean incremental;
+    private final boolean roundsPossible;
     private final String controlTopic;
     private boolean startSent;
     private UnitPolicies policies;
@@ -133,6 +134,8 @@ public final class TaskLoop {
         this.metadata = metadata;
         this.slots = config.mode() != Mode.SNAPSHOT && !assignment.slots().isEmpty();
         this.incremental = config.mode() == Mode.INCREMENTAL;
+        // catch-up rounds read the slots' backlogs, so any mode with slots may have them
+        this.roundsPossible = config.mode() != Mode.SNAPSHOT;
         this.controlTopic = config.topic() + StartRecord.CONTROL_TOPIC_SUFFIX;
         this.offsets = offsets;
         this.transactions = transactions;
@@ -281,13 +284,20 @@ public final class TaskLoop {
         for (String partition : assignment.closedSets().keySet()) {
             delivered.put(partition, OffsetStore.slots(offsets, table, partition));
         }
+        List<Part> activeParts = roundsPossible ? metadata.activeParts() : List.of();
         if (slots && !incremental) {
-            ClosedSetCheck.unknownSweeps(offsets, table, assignment, metadata.activeParts())
+            ClosedSetCheck.unknownSweeps(offsets, table, assignment, activeParts)
                     .ifPresent(
                             why ->
                                     staleBecause(
                                             "this task's config lacks a committed snapshot", why));
         }
+        ClosedSetCheck.unknownRounds(offsets, table, assignment, activeParts)
+                .ifPresent(
+                        why ->
+                                staleBecause(
+                                        "this task's config lacks a committed catch-up round",
+                                        why));
         ClosedSetCheck.stale(assignment, view, delivered)
                 .ifPresent(
                         why ->

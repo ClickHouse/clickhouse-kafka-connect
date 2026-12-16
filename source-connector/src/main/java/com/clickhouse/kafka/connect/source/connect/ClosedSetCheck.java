@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import org.apache.kafka.connect.storage.OffsetStorageReader;
 
@@ -106,6 +107,47 @@ final class ClosedSetCheck {
         return missing.isEmpty()
                 ? Optional.empty()
                 : Optional.of("partitions " + missing + " have committed snapshot units");
+    }
+
+    /**
+     * A slot, or a tile of a new plan, could send again the blocks of a catch-up round the
+     * connector didn't know of when it planned: one committed by the previous generation after the
+     * connector read the offsets.
+     *
+     * @return the rounds of active partitions the generation didn't hand out but that have
+     *     committed units, if any
+     */
+    static Optional<String> unknownRounds(
+            OffsetStorageReader offsets,
+            String table,
+            TaskAssignment assignment,
+            List<Part> activeParts) {
+        List<String> committed =
+                OffsetStore.committedRounds(
+                        offsets, table, roundsNotHandedOut(assignment.rounds(), activeParts));
+        return committed.isEmpty()
+                ? Optional.empty()
+                : Optional.of("catch-up rounds " + committed + " have committed units");
+    }
+
+    /** Rounds 1 to 63 of every active partition, but those handed out, by partition. */
+    static Map<String, List<Integer>> roundsNotHandedOut(
+            Map<String, List<Integer>> handedOut, List<Part> activeParts) {
+        Map<String, List<Integer>> rounds = new TreeMap<>();
+        for (Part part : activeParts) {
+            rounds.computeIfAbsent(
+                    part.partitionId(),
+                    p -> {
+                        List<Integer> sweeps = new ArrayList<>();
+                        for (int sweep = 1; sweep <= Plan.LAST_ROUND; sweep++) {
+                            if (!handedOut.getOrDefault(p, List.of()).contains(sweep)) {
+                                sweeps.add(sweep);
+                            }
+                        }
+                        return sweeps;
+                    });
+        }
+        return rounds;
     }
 
     /** The blocks of {@code closedSet} that any of the slots delivered. */

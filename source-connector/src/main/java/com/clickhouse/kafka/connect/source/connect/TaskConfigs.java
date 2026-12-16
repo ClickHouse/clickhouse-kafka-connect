@@ -32,6 +32,7 @@ public final class TaskConfigs {
     private static final String SLOTS = "slots";
     private static final String CLOSED_SETS = "closed";
     private static final String SWEEPS = "sweeps";
+    private static final String ROUNDS = "rounds";
     private static final String PARTITION = "p";
     private static final String SWEEP = "sw";
     private static final String HASHES = "phs";
@@ -82,6 +83,13 @@ public final class TaskConfigs {
         ObjectNode closedSets = assignment.putObject(CLOSED_SETS);
         task.closedSets()
                 .forEach((partition, blocks) -> closedSets.put(partition, blocks.toString()));
+        ObjectNode rounds = assignment.putObject(ROUNDS);
+        task.rounds()
+                .forEach(
+                        (partition, handedOut) -> {
+                            ArrayNode numbers = rounds.putArray(partition);
+                            handedOut.forEach(numbers::add);
+                        });
         Map<String, String> config = new HashMap<>(connector);
         config.put(TASK_ID, Integer.toString(task.taskId()));
         config.put(ASSIGNMENT, assignment.toString());
@@ -121,8 +129,20 @@ public final class TaskConfigs {
             for (Map.Entry<String, JsonNode> e : assignment.get(CLOSED_SETS).properties()) {
                 closedSets.put(e.getKey(), IntervalSet.parse(e.getValue().textValue()));
             }
+            Map<String, List<Integer>> rounds = new HashMap<>();
+            for (Map.Entry<String, JsonNode> e : assignment.get(ROUNDS).properties()) {
+                List<Integer> numbers = new ArrayList<>();
+                e.getValue().forEach(n -> numbers.add(n.intValue()));
+                rounds.put(e.getKey(), numbers);
+            }
             return new TaskAssignment(
-                    Integer.parseInt(config.get(TASK_ID)), units, plans, sweeps, slots, closedSets);
+                    Integer.parseInt(config.get(TASK_ID)),
+                    units,
+                    plans,
+                    sweeps,
+                    slots,
+                    closedSets,
+                    rounds);
         } catch (JsonProcessingException | RuntimeException e) {
             throw new IdentityConflictException("the task's assignment is unreadable", e);
         }

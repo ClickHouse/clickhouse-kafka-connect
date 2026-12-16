@@ -142,12 +142,17 @@ public final class ConnectorParts implements AutoCloseable {
         return new PlanStatus(checked.generation, checked.check.reconfigurationReason());
     }
 
-    // a slot task checks the active partitions for a snapshot its config lacks only when tiles and
-    // slots run together, so only then does the check look for one
+    // tasks check the active partitions for a round their config lacks in any mode with slots,
+    // and slot tasks for a snapshot only when tiles and slots run together
     private PlanCheck newCheck(List<Plan> plans) {
         Supplier<List<Part>> activeParts =
-                config.mode() == Mode.SNAPSHOT_THEN_INCREMENTAL ? metadata::activeParts : List::of;
-        return new PlanCheck(plans, adoption, this::delivered, activeParts);
+                config.mode() == Mode.SNAPSHOT ? List::of : metadata::activeParts;
+        return new PlanCheck(
+                plans,
+                adoption,
+                this::delivered,
+                activeParts,
+                config.mode() == Mode.SNAPSHOT_THEN_INCREMENTAL);
     }
 
     private List<SlotProgress> delivered(String partition) {

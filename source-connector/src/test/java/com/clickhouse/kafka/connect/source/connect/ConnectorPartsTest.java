@@ -186,9 +186,9 @@ class ConnectorPartsTest {
         assertEquals(before + 1, metadata.activePartsReads);
     }
 
-    // without tiles and slots together no task checks for unknown sweeps
+    // without tiles and slots together no task checks for an unknown snapshot, only for rounds
     @Test
-    void theIncrementalCheckNeverReadsTheActiveParts() {
+    void theIncrementalCheckLooksForUnknownRoundsButNoSnapshot() {
         Map<String, String> incremental = new HashMap<>(props);
         incremental.put("mode", "incremental");
         ConnectorParts parts =
@@ -196,6 +196,34 @@ class ConnectorPartsTest {
         part(1);
         parts.taskConfigs(incremental, 1);
         commitSnapshotOfAnotherPartition();
+        assertEquals(Optional.empty(), parts.reconfigurationReason());
+        Plan round =
+                Plan.of(
+                        "all",
+                        4,
+                        0,
+                        IntervalSet.of(1),
+                        List.of(List.of("id", "UInt64")),
+                        List.of(PlanUnit.tile(0, KeyRange.all(), 1_000)),
+                        Map.of());
+        StoredPlan stored = StoredPlan.of(round);
+        offsets.commit(OffsetKeys.sweep(TABLE, "all", 4), OffsetCodec.encodeSweep(List.of(stored)));
+        for (int i = 1; i < PlanCheck.ACTIVE_PARTS_EVERY_CHECKS; i++) {
+            parts.reconfigurationReason();
+        }
+        assertTrue(
+                parts.reconfigurationReason().orElseThrow().contains("all/4"),
+                "a round committed after the connector read the offsets");
+    }
+
+    @Test
+    void theSnapshotModeCheckNeverReadsTheActiveParts() {
+        Map<String, String> snapshot = new HashMap<>(props);
+        snapshot.put("mode", "snapshot");
+        ConnectorParts parts =
+                ConnectorParts.of(new SourceConfig(snapshot), metadata, offsets, () -> {});
+        part(1);
+        parts.taskConfigs(snapshot, 1);
         int before = metadata.activePartsReads;
         assertEquals(Optional.empty(), parts.reconfigurationReason());
         assertEquals(before, metadata.activePartsReads);

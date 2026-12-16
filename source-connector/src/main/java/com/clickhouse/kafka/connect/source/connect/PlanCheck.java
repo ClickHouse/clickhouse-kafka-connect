@@ -44,6 +44,8 @@ final class PlanCheck {
     private final PlanAdoption adoption;
     private final Function<String, List<SlotProgress>> delivered;
     private final Supplier<List<Part>> activeParts;
+    private final boolean checksSnapshot;
+    private final Map<String, List<Integer>> rounds;
     private final Set<String> settled = ConcurrentHashMap.newKeySet();
     private final Map<String, Probe> probes = new ConcurrentHashMap<>();
     private final AtomicInteger checks = new AtomicInteger();
@@ -51,14 +53,17 @@ final class PlanCheck {
     /**
      * @param plans every plan handed out, of every sweep
      * @param delivered every slot's committed progress in a partition; none without slots
-     * @param activeParts the table's active parts, for the partitions slot tasks check for a
-     *     committed snapshot their config lacks; none when no task runs tiles and slots together
+     * @param activeParts the table's active parts, for the partitions tasks check for a committed
+     *     snapshot or catch-up round their config lacks; none when no task has slots
+     * @param checksSnapshot whether slot tasks check for a snapshot their config lacks: only when
+     *     tiles and slots run together
      */
     PlanCheck(
             List<Plan> plans,
             PlanAdoption adoption,
             Function<String, List<SlotProgress>> delivered,
-            Supplier<List<Part>> activeParts) {
+            Supplier<List<Part>> activeParts,
+            boolean checksSnapshot) {
         Map<String, List<Plan>> sweeps = new LinkedHashMap<>();
         for (Plan plan : plans) {
             sweeps.computeIfAbsent(id(plan.partition(), plan.sweep()), k -> new ArrayList<>())
@@ -69,6 +74,8 @@ final class PlanCheck {
         this.adoption = adoption;
         this.delivered = delivered;
         this.activeParts = activeParts;
+        this.checksSnapshot = checksSnapshot;
+        this.rounds = TaskAssignment.roundsOf(plans);
     }
 
     /** The plans handed out for a partition's sweep, by plan index, if any. */
@@ -103,10 +110,20 @@ final class PlanCheck {
         return Optional.empty();
     }
 
-    // the same probe as a slot task's after fencing, so the check resolves what holds it back
+    // the same probes as a task's after fencing, so the check resolves what holds it back
     private Optional<String> unknownSweeps() {
+        List<Part> parts = readActiveParts();
+        List<String> rounds =
+                adoption.committedRounds(ClosedSetCheck.roundsNotHandedOut(this.rounds, parts));
+        if (!rounds.isEmpty()) {
+            return Optional.of(
+                    "catch-up rounds " + rounds + " have committed units but weren't handed out");
+        }
+        if (!checksSnapshot) {
+            return Optional.empty();
+        }
         Set<String> partitions = new TreeSet<>();
-        for (Part part : readActiveParts()) {
+        for (Part part : parts) {
             partitions.add(part.partitionId());
         }
         partitions.removeIf(p -> handedOut(p, Plan.SNAPSHOT_SWEEP).isPresent());

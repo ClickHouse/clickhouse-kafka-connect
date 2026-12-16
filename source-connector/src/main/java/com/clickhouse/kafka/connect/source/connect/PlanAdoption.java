@@ -119,6 +119,15 @@ final class PlanAdoption {
         return OffsetStore.anyCommitted(offsets, table, partition, sweep);
     }
 
+    /**
+     * The catch-up rounds among {@code candidates} with committed units.
+     *
+     * @see OffsetStore#committedRounds
+     */
+    List<String> committedRounds(Map<String, List<Integer>> candidates) {
+        return OffsetStore.committedRounds(offsets, table, candidates);
+    }
+
     private CommittedSweep read(String partition, int sweep, int probedPlans) {
         Optional<List<String>> named = OffsetStore.sweepEntry(offsets, table, partition, sweep);
         if (named.isPresent()) {

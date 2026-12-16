@@ -840,6 +840,52 @@ class TaskLoopTest {
     }
 
     // Connect's reader answers every key it's asked for, null when nothing is committed
+    private void commitRoundEntry(Plan round) {
+        StoredPlan stored = StoredPlan.of(round);
+        offsets.commit(
+                OffsetKeys.plan(TABLE, round.partition(), round.sweep(), 0, stored.hash()),
+                OffsetCodec.encode(stored));
+        offsets.commit(
+                OffsetKeys.sweep(TABLE, round.partition(), round.sweep()),
+                OffsetCodec.encodeSweep(List.of(stored)));
+    }
+
+    // committed by the old generation after the connector read the offsets: a slot would send
+    // its blocks again
+    @Test
+    void aCommittedRoundMissingFromTheGenerationIsStale() throws InterruptedException {
+        commitRoundEntry(round(5, 1));
+        metadata.parts.add(part(20, 29, 1));
+        TaskLoop loop = loop(Assignments.of(List.of(), 1, true).get(0), u -> rows(u, 2));
+        assertNull(loop.poll());
+        assertTrue(reads.isEmpty(), "blocks 20-29 are that round's");
+    }
+
+    @Test
+    void aTileOnlyTaskIsStaleOnAnUnknownRoundToo() throws InterruptedException {
+        current = config("snapshot_then_incremental");
+        commitRoundEntry(round(5, 1));
+        metadata.parts.add(part(20, 29, 1));
+        List<TaskAssignment> tasks = Assignments.of(List.of(plan(17)), 17, true);
+        assertTrue(tasks.get(16).slots().isEmpty());
+        TaskLoop loop = loop(tasks.get(16), u -> rows(u, 2));
+        assertNull(loop.poll());
+        assertTrue(reads.isEmpty());
+    }
+
+    // another task of the generation holds it; the config lists every round handed out
+    @Test
+    void aRoundAnotherTaskHoldsIsKnown() throws InterruptedException {
+        Plan round = round(5, 1);
+        commitRoundEntry(round);
+        metadata.parts.add(part(41, 41, 0));
+        List<TaskAssignment> tasks = Assignments.of(List.of(round), 2, true);
+        TaskAssignment slotsOnly = tasks.get(0).units().isEmpty() ? tasks.get(0) : tasks.get(1);
+        assertEquals(Map.of("all", List.of(5)), slotsOnly.rounds());
+        TaskLoop loop = loop(slotsOnly, u -> rows(u, 2));
+        assertEquals(2, loop.poll().size());
+    }
+
     @Test
     void anActivePartitionWithNothingCommittedMissingFromTheConfigIsNotStale()
             throws InterruptedException {

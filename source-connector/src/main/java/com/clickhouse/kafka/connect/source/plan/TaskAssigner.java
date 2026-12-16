@@ -47,6 +47,7 @@ public final class TaskAssigner {
         Map<String, SweepHashes> sweeps = sweepHashes(plans, planHash);
         // a slot must know every closed set, or it could claim a tile's block
         Map<String, IntervalSet> closedSets = slots ? TaskAssignment.closedSetsOf(plans) : Map.of();
+        Map<String, List<Integer>> rounds = TaskAssignment.roundsOf(plans);
         List<TaskAssignment> result = new ArrayList<>();
         for (int t = 0; t < tasks; t++) {
             List<Integer> owned = new ArrayList<>();
@@ -70,7 +71,8 @@ public final class TaskAssigner {
                             held,
                             touched,
                             owned,
-                            closedSets));
+                            closedSets,
+                            rounds));
         }
         return result;
     }
