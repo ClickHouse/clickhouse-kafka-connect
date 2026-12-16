@@ -43,10 +43,12 @@ class PackageDependenciesTest {
                     Map.entry("validation", Set.of("model", "error")),
                     Map.entry("validation.rule", Set.of("error")),
                     Map.entry("validation.rules.read", Set.of("validation.rule", "model", "error")),
-                    Map.entry("validation.rules.config", Set.of("config", "error")),
+                    Map.entry(
+                            "validation.rules.config",
+                            Set.of("validation.rule", "config", "error")),
                     Map.entry(
                             "validation.rules.table",
-                            Set.of("model", "config", "error", "convert")));
+                            Set.of("validation.rule", "model", "config", "error", "convert")));
 
     @Test
     void packagesDependOnlyDownwards() throws IOException {

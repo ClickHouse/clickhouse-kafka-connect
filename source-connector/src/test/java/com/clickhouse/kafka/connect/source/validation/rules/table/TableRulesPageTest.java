@@ -3,8 +3,7 @@ package com.clickhouse.kafka.connect.source.validation.rules.table;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.clickhouse.kafka.connect.source.RulesPage;
-import com.clickhouse.kafka.connect.source.model.Rule;
-import java.util.ArrayList;
+import com.clickhouse.kafka.connect.source.validation.rule.Rule;
 import java.util.List;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
@@ -14,15 +13,15 @@ class TableRulesPageTest {
 
     @Test
     void tableRulesArePublished() {
-        List<String> ids = new ArrayList<>(List.of(TableRules.EXISTS_ID));
-        ids.addAll(TableRules.TABLE.stream().map(Rule::id).collect(Collectors.toList()));
+        List<String> ids =
+                TableRules.table().rules().stream().map(Rule::id).collect(Collectors.toList());
         assertEquals(ids, RulesPage.ids("Table"));
     }
 
     @Test
     void columnRulesArePublished() {
         assertEquals(
-                TableRules.COLUMN.stream().map(Rule::id).collect(Collectors.toList()),
+                TableRules.column().rules().stream().map(Rule::id).collect(Collectors.toList()),
                 RulesPage.ids("Column"));
     }
 }

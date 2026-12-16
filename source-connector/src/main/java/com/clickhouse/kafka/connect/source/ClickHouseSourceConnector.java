@@ -1,21 +1,24 @@
 package com.clickhouse.kafka.connect.source;
 
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
-import com.clickhouse.kafka.connect.source.validation.rules.config.ExactlyOnceSettings;
+import com.clickhouse.kafka.connect.source.validation.Checkpoints;
+import com.clickhouse.kafka.connect.source.validation.Enforcer;
+import com.clickhouse.kafka.connect.source.validation.Validators;
+import com.clickhouse.kafka.connect.source.validation.rules.config.ConfigRules;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 import org.apache.kafka.common.config.Config;
 import org.apache.kafka.common.config.ConfigDef;
 import org.apache.kafka.common.config.ConfigValue;
 import org.apache.kafka.common.utils.AppInfoParser;
 import org.apache.kafka.connect.connector.Task;
-import org.apache.kafka.connect.errors.ConnectException;
 import org.apache.kafka.connect.source.SourceConnector;
 
 /** Streams the rows inserted into one ClickHouse table to Kafka, exactly once. */
 public final class ClickHouseSourceConnector extends SourceConnector {
+
+    private final Checkpoints checkpoints = new Checkpoints(Validators.builtIn());
 
     @Override
     public String version() {
@@ -26,14 +29,7 @@ public final class ClickHouseSourceConnector extends SourceConnector {
     public void start(Map<String, String> props) {
         new SourceConfig(props);
         // A stored config can reach start() without validate(), e.g. after an upgrade.
-        Map<String, List<String>> errors =
-                ExactlyOnceSettings.errors(props, AppInfoParser.getVersion());
-        if (!errors.isEmpty()) {
-            throw new ConnectException(
-                    errors.values().stream()
-                            .flatMap(List::stream)
-                            .collect(Collectors.joining("; ")));
-        }
+        Enforcer.atStart().enforce(checkpoints.settings(props, AppInfoParser.getVersion()));
     }
 
     @Override
@@ -53,7 +49,9 @@ public final class ClickHouseSourceConnector extends SourceConnector {
     @Override
     public Config validate(Map<String, String> props) {
         Config config = super.validate(props);
-        ExactlyOnceSettings.errors(props, AppInfoParser.getVersion())
+        Enforcer.forConfig(
+                        checkpoints.settings(props, AppInfoParser.getVersion()),
+                        ConfigRules::settingOf)
                 .forEach(
                         (key, messages) ->
                                 config.configValues()

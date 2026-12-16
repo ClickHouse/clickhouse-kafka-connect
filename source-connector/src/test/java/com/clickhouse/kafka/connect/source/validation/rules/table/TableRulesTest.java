@@ -7,17 +7,30 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.clickhouse.kafka.connect.source.error.IneligibleTableException;
 import com.clickhouse.kafka.connect.source.model.Column;
 import com.clickhouse.kafka.connect.source.model.TableInfo;
+import com.clickhouse.kafka.connect.source.model.TableSnapshot;
+import com.clickhouse.kafka.connect.source.validation.Checkpoints;
+import com.clickhouse.kafka.connect.source.validation.Enforcer;
+import com.clickhouse.kafka.connect.source.validation.Validators;
+import com.clickhouse.kafka.connect.source.validation.rule.Violation;
 import java.util.List;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class TableRulesTest {
 
+    private static List<String> problems(TableSnapshot snapshot) {
+        return new Checkpoints(Validators.builtIn())
+                .table(snapshot).violations().stream()
+                        .map(Violation::message)
+                        .collect(Collectors.toList());
+    }
+
     private final FakeMetadata metadata = new FakeMetadata();
 
     private List<String> problems() {
-        return TableRules.problems(metadata.snapshot());
+        return problems(metadata.snapshot());
     }
 
     private void assertOneProblemContaining(String text) {
@@ -198,7 +211,11 @@ class TableRulesTest {
         metadata.settings.clear();
         assertThrows(
                 IneligibleTableException.class,
-                () -> TableRules.requireEligible(metadata.snapshot()));
+                () ->
+                        Enforcer.atStart()
+                                .enforce(
+                                        new Checkpoints(Validators.builtIn())
+                                                .table(metadata.snapshot())));
     }
 
     @ParameterizedTest

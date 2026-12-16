@@ -1,0 +1,48 @@
+package com.clickhouse.kafka.connect.source.validation.rules.config;
+
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+/** The connector's properties with the version of the Kafka Connect worker running it. */
+public final class ConnectorSettings {
+
+    private final Map<String, String> props;
+    private final String workerVersion;
+
+    public ConnectorSettings(Map<String, String> props, String workerVersion) {
+        // Connect passes null values through, so this isn't Map.copyOf
+        this.props = Collections.unmodifiableMap(new HashMap<>(props));
+        this.workerVersion = workerVersion;
+    }
+
+    /** Each configured transform, in the order Connect applies them. */
+    public List<Transform> transforms() {
+        String transforms = props.get("transforms");
+        if (transforms == null || transforms.isBlank()) {
+            return List.of();
+        }
+        return Arrays.stream(transforms.split(","))
+                .map(String::trim)
+                .filter(alias -> !alias.isEmpty())
+                .map(alias -> new Transform(alias, props))
+                .collect(Collectors.toUnmodifiableList());
+    }
+
+    String get(String key, String defaultValue) {
+        return props.getOrDefault(key, defaultValue);
+    }
+
+    // Connect reads exactly.once.support and transaction.boundary case-insensitively and trimmed.
+    String normalized(String key, String defaultValue) {
+        return get(key, defaultValue).trim().toLowerCase(Locale.ROOT);
+    }
+
+    String workerVersion() {
+        return workerVersion;
+    }
+}

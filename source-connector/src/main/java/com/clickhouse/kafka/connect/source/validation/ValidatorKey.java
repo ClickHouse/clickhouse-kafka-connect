@@ -2,7 +2,11 @@ package com.clickhouse.kafka.connect.source.validation;
 
 import com.clickhouse.kafka.connect.source.model.ResultHeader;
 import com.clickhouse.kafka.connect.source.model.RowCheck;
+import com.clickhouse.kafka.connect.source.model.TableSnapshot;
+import com.clickhouse.kafka.connect.source.validation.rules.config.ConnectorSettings;
+import com.clickhouse.kafka.connect.source.validation.rules.config.Transform;
 import com.clickhouse.kafka.connect.source.validation.rules.read.QueryInput;
+import com.clickhouse.kafka.connect.source.validation.rules.table.ColumnOfTable;
 
 /**
  * Names one validator in the catalogue, typed by what it checks: {@code get(ROW)} is a {@code
@@ -12,6 +16,10 @@ import com.clickhouse.kafka.connect.source.validation.rules.read.QueryInput;
  */
 public final class ValidatorKey<S> {
 
+    public static final ValidatorKey<ConnectorSettings> CONFIG = new ValidatorKey<>("config", true);
+    public static final ValidatorKey<Transform> TRANSFORM = new ValidatorKey<>("transform", true);
+    public static final ValidatorKey<TableSnapshot> TABLE = new ValidatorKey<>("table", true);
+    public static final ValidatorKey<ColumnOfTable> COLUMN = new ValidatorKey<>("column", true);
     public static final ValidatorKey<QueryInput> QUERY_INPUT =
             new ValidatorKey<>("query-input", false);
     public static final ValidatorKey<ResultHeader> RESULT = new ValidatorKey<>("result", false);

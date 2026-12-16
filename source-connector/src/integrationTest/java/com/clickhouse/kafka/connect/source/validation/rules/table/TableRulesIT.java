@@ -7,12 +7,24 @@ import com.clickhouse.kafka.connect.source.clickhouse.ClickHouseConnection;
 import com.clickhouse.kafka.connect.source.clickhouse.ClickHouseMetadata;
 import com.clickhouse.kafka.connect.source.clickhouse.ClickHouseServer;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
+import com.clickhouse.kafka.connect.source.model.TableSnapshot;
+import com.clickhouse.kafka.connect.source.validation.Checkpoints;
+import com.clickhouse.kafka.connect.source.validation.Validators;
+import com.clickhouse.kafka.connect.source.validation.rule.Violation;
 import java.util.List;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 class TableRulesIT {
+
+    private static List<String> problems(TableSnapshot snapshot) {
+        return new Checkpoints(Validators.builtIn())
+                .table(snapshot).violations().stream()
+                        .map(Violation::message)
+                        .collect(Collectors.toList());
+    }
 
     private static final String BLOCK_SETTINGS =
             " SETTINGS enable_block_number_column = 1, enable_block_offset_column = 1";
@@ -40,7 +52,7 @@ class TableRulesIT {
         ClickHouseMetadata metadata =
                 new ClickHouseMetadata(
                         connection, new SourceConfig(ClickHouseServer.props(database, table)));
-        return TableRules.problems(metadata.snapshot());
+        return problems(metadata.snapshot());
     }
 
     @Test

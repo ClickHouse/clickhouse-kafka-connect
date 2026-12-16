@@ -4,8 +4,12 @@ import com.clickhouse.kafka.connect.source.error.Stops;
 import com.clickhouse.kafka.connect.source.validation.rule.Severity;
 import com.clickhouse.kafka.connect.source.validation.rule.ValidationReport;
 import com.clickhouse.kafka.connect.source.validation.rule.Violation;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -77,6 +81,25 @@ public final class Enforcer {
             default:
                 throw new IllegalStateException("no action for " + violation.severity());
         }
+    }
+
+    /**
+     * The blocking problems by the setting {@code validate()} shows them against; warnings are
+     * logged.
+     */
+    public static Map<String, List<String>> forConfig(
+            ValidationReport report, Function<String, String> settingOfRule) {
+        Map<String, List<String>> errors = new LinkedHashMap<>();
+        for (Violation violation : report.violations()) {
+            if (violation.severity().blocks()) {
+                errors.computeIfAbsent(
+                                settingOfRule.apply(violation.ruleId()), k -> new ArrayList<>())
+                        .add(violation.message());
+            } else {
+                warn(violation);
+            }
+        }
+        return errors;
     }
 
     private static void warn(Violation violation) {

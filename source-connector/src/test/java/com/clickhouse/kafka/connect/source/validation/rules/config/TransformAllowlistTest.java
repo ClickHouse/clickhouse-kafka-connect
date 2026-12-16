@@ -3,6 +3,7 @@ package com.clickhouse.kafka.connect.source.validation.rules.config;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.clickhouse.kafka.connect.source.validation.rule.Violation;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -12,12 +13,18 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class TransformAllowlistTest {
 
+    private static Optional<String> refusal(String alias, Map<String, String> props) {
+        return ConfigRules.transform()
+                .firstViolation(new Transform(alias, props))
+                .map(Violation::message);
+    }
+
     private static final String PKG = "org.apache.kafka.connect.transforms.";
 
     private static Optional<String> check(String type, Map<String, String> extra) {
         Map<String, String> props = new HashMap<>(extra);
         props.put("transforms.t.type", type);
-        return TransformAllowlist.refusal("t", props);
+        return refusal("t", props);
     }
 
     private static Optional<String> check(String type) {
@@ -54,7 +61,7 @@ class TransformAllowlistTest {
 
     @Test
     void missingTypeIsRefused() {
-        assertTrue(TransformAllowlist.refusal("t", Map.of()).isPresent());
+        assertTrue(refusal("t", Map.of()).isPresent());
     }
 
     @Test

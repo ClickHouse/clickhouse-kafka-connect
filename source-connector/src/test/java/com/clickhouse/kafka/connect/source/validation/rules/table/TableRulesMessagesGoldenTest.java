@@ -3,20 +3,29 @@ package com.clickhouse.kafka.connect.source.validation.rules.table;
 import com.clickhouse.kafka.connect.source.Golden;
 import com.clickhouse.kafka.connect.source.model.Column;
 import com.clickhouse.kafka.connect.source.model.TableInfo;
+import com.clickhouse.kafka.connect.source.model.TableSnapshot;
+import com.clickhouse.kafka.connect.source.validation.Checkpoints;
+import com.clickhouse.kafka.connect.source.validation.Validators;
+import com.clickhouse.kafka.connect.source.validation.rule.Violation;
+import java.util.List;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 /** Every table refusal message, exactly: moving the checks into rules must not change them. */
 class TableRulesMessagesGoldenTest {
 
+    private static List<String> problems(TableSnapshot snapshot) {
+        return new Checkpoints(Validators.builtIn())
+                .table(snapshot).violations().stream()
+                        .map(Violation::message)
+                        .collect(Collectors.toList());
+    }
+
     private static String problems(String name, Consumer<FakeMetadata> setUp) {
         FakeMetadata metadata = new FakeMetadata();
         setUp.accept(metadata);
-        return "-- "
-                + name
-                + "\n"
-                + String.join("\n", TableRules.problems(metadata.snapshot()))
-                + "\n";
+        return "-- " + name + "\n" + String.join("\n", problems(metadata.snapshot())) + "\n";
     }
 
     @Test

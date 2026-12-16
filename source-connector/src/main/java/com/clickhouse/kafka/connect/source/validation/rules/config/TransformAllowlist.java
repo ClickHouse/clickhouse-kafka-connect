@@ -1,8 +1,6 @@
 package com.clickhouse.kafka.connect.source.validation.rules.config;
 
 import java.util.Arrays;
-import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -40,31 +38,18 @@ final class TransformAllowlist {
                     PKG + "HeaderFrom$Value",
                     PKG + "InsertHeader");
 
-    private static final String IDENTITY_HEADER_PREFIX = "ch.";
+    static final String IDENTITY_HEADER_PREFIX = "ch.";
 
     private TransformAllowlist() {}
 
-    /** Why the transform with this alias can't be used, or empty if it can. */
-    static Optional<String> refusal(String alias, Map<String, String> props) {
-        String type = props.get("transforms." + alias + ".type");
-        if (type == null || !ALLOWED.contains(type.trim())) {
-            return Optional.of(
-                    "transform "
-                            + alias
-                            + " ("
-                            + type
-                            + ") is not allowed: it can drop or reorder records");
-        }
-        if (writesIdentityHeader(props.get("transforms." + alias + ".header"))
-                || writesIdentityHeader(props.get("transforms." + alias + ".headers"))) {
-            return Optional.of(
-                    "transform "
-                            + alias
-                            + " may not write the "
-                            + IDENTITY_HEADER_PREFIX
-                            + "* identity headers");
-        }
-        return Optional.empty();
+    static boolean allows(Transform transform) {
+        String type = transform.property("type");
+        return type != null && ALLOWED.contains(type.trim());
+    }
+
+    static boolean writesIdentityHeader(Transform transform) {
+        return writesIdentityHeader(transform.property("header"))
+                || writesIdentityHeader(transform.property("headers"));
     }
 
     private static boolean writesIdentityHeader(String headers) {
