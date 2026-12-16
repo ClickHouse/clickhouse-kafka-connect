@@ -1,5 +1,6 @@
 package com.clickhouse.kafka.connect.source.task.unit;
 
+import com.clickhouse.kafka.connect.source.plan.UnitRef;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -19,6 +20,11 @@ public final class UnitPolicies {
         // EnumMap values come in kind order, and the sort is stable
         ordered.sort(Comparator.comparingInt(UnitPolicy::priority));
         this.byPriority = List.copyOf(ordered);
+    }
+
+    /** The policies of a task in {@code snapshot} mode: its tiles not yet delivered. */
+    public static UnitPolicies snapshot(List<UnitRef> pendingTiles) {
+        return of(List.of(new SnapshotTilePolicy(pendingTiles)));
     }
 
     /**

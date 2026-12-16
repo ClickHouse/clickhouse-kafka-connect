@@ -1,26 +1,30 @@
 package com.clickhouse.kafka.connect.source.task.unit;
 
-import java.util.Map;
+import com.clickhouse.kafka.connect.source.model.Plan;
+import java.util.Objects;
 
-/**
- * What a unit's last record carries: the source partition and offset Connect commits with the
- * records, in one transaction.
- */
+/** What a complete read of a tile commits: the tile, of its frozen plan, with its rows. */
 public final class Commit {
 
-    private final Map<String, ?> sourcePartition;
-    private final Map<String, ?> sourceOffset;
+    private final Plan plan;
+    private final int unit;
+    private final long rows;
 
-    public Commit(Map<String, ?> sourcePartition, Map<String, ?> sourceOffset) {
-        this.sourcePartition = Map.copyOf(sourcePartition);
-        this.sourceOffset = Map.copyOf(sourceOffset);
+    public Commit(Plan plan, int unit, long rows) {
+        this.plan = Objects.requireNonNull(plan);
+        this.unit = unit;
+        this.rows = rows;
     }
 
-    public Map<String, ?> sourcePartition() {
-        return sourcePartition;
+    public Plan plan() {
+        return plan;
     }
 
-    public Map<String, ?> sourceOffset() {
-        return sourceOffset;
+    public int unit() {
+        return unit;
+    }
+
+    public long rows() {
+        return rows;
     }
 }

@@ -1,0 +1,196 @@
+package com.clickhouse.kafka.connect.source.connect;
+
+import com.clickhouse.kafka.connect.source.config.SourceConfig;
+import com.clickhouse.kafka.connect.source.connect.offsets.OffsetKeys;
+import com.clickhouse.kafka.connect.source.connect.offsets.OffsetStore;
+import com.clickhouse.kafka.connect.source.connect.offsets.OffsetsView;
+import com.clickhouse.kafka.connect.source.connect.record.RecordBuilder;
+import com.clickhouse.kafka.connect.source.error.DroppedRecordException;
+import com.clickhouse.kafka.connect.source.error.IncompleteReadException;
+import com.clickhouse.kafka.connect.source.model.ReadResult;
+import com.clickhouse.kafka.connect.source.model.ReadRow;
+import com.clickhouse.kafka.connect.source.model.ReadUnit;
+import com.clickhouse.kafka.connect.source.model.UnitSource;
+import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
+import com.clickhouse.kafka.connect.source.plan.UnitRef;
+import com.clickhouse.kafka.connect.source.task.unit.Commit;
+import com.clickhouse.kafka.connect.source.task.unit.UnitPolicies;
+import com.clickhouse.kafka.connect.source.task.unit.UnitPolicy;
+import com.clickhouse.kafka.connect.source.task.unit.WorkItem;
+import dev.failsafe.FailsafeExecutor;
+import java.time.Clock;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.stream.Collectors;
+import org.apache.kafka.connect.source.SourceRecord;
+import org.apache.kafka.connect.source.TransactionContext;
+import org.apache.kafka.connect.storage.OffsetStorageReader;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * One task's poll loop (hld-v4 §6 D4): each {@code poll()} reads one unit whole, proves its
+ * coverage, and hands its records to Connect as one transaction, ended at its last record. Progress
+ * lives in memory and in the offsets the records carry; nothing is promoted until the batch is
+ * returned.
+ */
+public final class TaskLoop {
+
+    /** Sleeps between polls and between coverage retries; tests pass one that doesn't wait. */
+    public interface Sleeper {
+        void sleep(long ms) throws InterruptedException;
+    }
+
+    static final long COVERAGE_RETRY_MS = 1_000;
+
+    private static final Logger LOG = LoggerFactory.getLogger(TaskLoop.class);
+
+    private final String table;
+    private final TaskAssignment assignment;
+    private final UnitSource reads;
+    private final RecordBuilder records;
+    private final OffsetStorageReader offsets;
+    private final TransactionContext transactions;
+    private final FailsafeExecutor<ReadResult> retries;
+    private final Clock clock;
+    private final Sleeper sleeper;
+    private final long pollIntervalMs;
+    private final long coverageTimeoutMs;
+
+    private UnitPolicies policies;
+    private boolean stale;
+    private volatile String dropped;
+
+    public TaskLoop(
+            SourceConfig config,
+            TaskAssignment assignment,
+            UnitSource reads,
+            RecordBuilder records,
+            OffsetStorageReader offsets,
+            TransactionContext transactions,
+            FailsafeExecutor<ReadResult> retries,
+            Clock clock,
+            Sleeper sleeper) {
+        this.table = OffsetKeys.table(config.database(), config.table());
+        this.assignment = assignment;
+        this.reads = reads;
+        this.records = records;
+        this.offsets = offsets;
+        this.transactions = transactions;
+        this.retries = retries;
+        this.clock = clock;
+        this.sleeper = sleeper;
+        this.pollIntervalMs = config.pollIntervalMs();
+        this.coverageTimeoutMs = config.coverageTimeoutMs();
+    }
+
+    /**
+     * @return the records of one unit, or {@code null} when there's nothing to send
+     * @throws com.clickhouse.kafka.connect.source.error.SourceConnectorException to stop the task
+     */
+    public List<SourceRecord> poll() throws InterruptedException {
+        if (dropped != null) {
+            throw new DroppedRecordException(
+                    "a transform or converter dropped " + dropped + "; its row would be lost");
+        }
+        if (policies == null) {
+            start();
+        }
+        Optional<Work> next = stale ? Optional.empty() : next();
+        if (next.isEmpty()) {
+            sleeper.sleep(pollIntervalMs);
+            return null;
+        }
+        UnitPolicy policy = next.get().policy;
+        WorkItem item = next.get().item;
+        ReadResult result = readCovered(policy.readUnit(item));
+        List<SourceRecord> batch = build(result, policy.commit(item, result));
+        if (!batch.isEmpty()) {
+            transactions.commitTransaction(batch.get(batch.size() - 1));
+        }
+        // a unit without rows commits nothing; a restart reads it again, which is harmless
+        policy.completed(item);
+        return batch.isEmpty() ? null : batch;
+    }
+
+    /** Connect reports a record that a transform dropped (no metadata). */
+    public void dropped(SourceRecord record) {
+        dropped = String.valueOf(record.headers().lastWithName(RecordBuilder.ID_HEADER).value());
+    }
+
+    // after fencing: the offsets are final, so done tiles are skipped and a stale plan is found
+    private void start() {
+        OffsetsView view = OffsetStore.read(offsets, table, assignment);
+        if (!view.mismatches().isEmpty()) {
+            stale = true;
+            LOG.warn(
+                    "this task's plans differ from the committed ones, so it sends nothing until"
+                            + " the connector plans again: {}",
+                    view.mismatches());
+        }
+        List<UnitRef> pending =
+                assignment.units().stream()
+                        .filter(unit -> !view.done(unit))
+                        .collect(Collectors.toList());
+        policies = UnitPolicies.snapshot(pending);
+    }
+
+    private Optional<Work> next() {
+        for (UnitPolicy policy : policies.byPriority()) {
+            Optional<WorkItem> item = policy.next();
+            if (item.isPresent()) {
+                return Optional.of(new Work(policy, item.get()));
+            }
+        }
+        return Optional.empty();
+    }
+
+    // coverage is retried, never assumed: a block counts only when a read's own parts cover it
+    private ReadResult readCovered(ReadUnit unit) throws InterruptedException {
+        long deadline = clock.millis() + coverageTimeoutMs;
+        while (true) {
+            ReadResult result = retries.get(() -> reads.read(unit));
+            if (result.isComplete()) {
+                return result;
+            }
+            if (clock.millis() >= deadline) {
+                throw new IncompleteReadException(
+                        "blocks "
+                                + result.missing()
+                                + " of "
+                                + unit
+                                + " still not covered after "
+                                + coverageTimeoutMs
+                                + " ms");
+            }
+            sleeper.sleep(COVERAGE_RETRY_MS);
+        }
+    }
+
+    private List<SourceRecord> build(ReadResult result, Commit commit) {
+        List<ReadRow> rows = result.rows();
+        UnitOffsets unitOffsets = new UnitOffsets(table, commit);
+        long readAt = clock.millis();
+        List<SourceRecord> batch = new ArrayList<>(rows.size());
+        for (int i = 0; i < rows.size(); i++) {
+            batch.add(
+                    records.build(
+                            rows.get(i),
+                            unitOffsets.partition(i, rows.size()),
+                            unitOffsets.offset(i, rows.size()),
+                            readAt));
+        }
+        return batch;
+    }
+
+    private static final class Work {
+        final UnitPolicy policy;
+        final WorkItem item;
+
+        Work(UnitPolicy policy, WorkItem item) {
+            this.policy = policy;
+            this.item = item;
+        }
+    }
+}

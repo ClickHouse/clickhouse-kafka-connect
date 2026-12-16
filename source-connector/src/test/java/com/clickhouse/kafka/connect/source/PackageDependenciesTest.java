@@ -36,12 +36,13 @@ class PackageDependenciesTest {
                     Map.entry("config", Set.of()),
                     Map.entry("model", Set.of("error")),
                     Map.entry("plan", Set.of("model", "error")),
-                    Map.entry("task.unit", Set.of("model", "config", "error")),
+                    Map.entry("task.unit", Set.of("plan", "model", "config", "error")),
                     Map.entry("convert", Set.of("model", "config", "error")),
                     Map.entry("clickhouse", Set.of("config", "model", "error", "util")),
                     Map.entry(
                             "connect",
                             Set.of(
+                                    "task",
                                     "validation",
                                     "plan",
                                     "clickhouse",
@@ -50,7 +51,7 @@ class PackageDependenciesTest {
                                     "model",
                                     "error",
                                     "util")),
-                    Map.entry("connect.offsets", Set.of("model", "error")),
+                    Map.entry("connect.offsets", Set.of("plan", "model", "error")),
                     Map.entry("connect.record", Set.of("model", "config", "error", "convert")),
                     Map.entry("validation", Set.of("model", "error")),
                     Map.entry("validation.rule", Set.of("error")),

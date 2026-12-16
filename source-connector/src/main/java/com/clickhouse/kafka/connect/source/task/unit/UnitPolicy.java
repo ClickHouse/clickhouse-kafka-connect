@@ -2,11 +2,12 @@ package com.clickhouse.kafka.connect.source.task.unit;
 
 import com.clickhouse.kafka.connect.source.model.ReadResult;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
+import java.util.Optional;
 
 /**
- * How one kind of data unit is read, proven complete and recorded. The poll loop uses only this
- * contract, so a new kind is a new policy. Finding pending work and skipping what a restart already
- * delivered join it in phase 5, with the task state and the offsets they read.
+ * How one kind of data unit is found, read, proven complete and recorded. The poll loop uses only
+ * this contract, so a new kind is a new policy. A policy keeps its own pending work, in memory: a
+ * unit is taken off only when {@link #completed} says its batch was handed to Connect.
  */
 public interface UnitPolicy {
 
@@ -21,9 +22,15 @@ public interface UnitPolicy {
         return kind().coverage();
     }
 
+    /** The next unit to read, if any; the same one again until it's completed. */
+    Optional<WorkItem> next();
+
     /** What to read: a tile, a part, or a holding part and its blocks. */
     ReadUnit readUnit(WorkItem item);
 
-    /** The partition and offset the unit's last record commits, from a complete read. */
+    /** What the unit's records commit, from a complete read. */
     Commit commit(WorkItem item, ReadResult result);
+
+    /** The unit's batch was handed to Connect: don't read it again in this task's life. */
+    void completed(WorkItem item);
 }

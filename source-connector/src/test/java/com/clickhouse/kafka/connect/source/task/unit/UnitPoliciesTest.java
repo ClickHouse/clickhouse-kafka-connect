@@ -8,6 +8,7 @@ import com.clickhouse.kafka.connect.source.model.ReadUnit;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
@@ -21,14 +22,22 @@ class UnitPoliciesTest {
             }
 
             @Override
+            public Optional<WorkItem> next() {
+                return Optional.empty();
+            }
+
+            @Override
             public ReadUnit readUnit(WorkItem item) {
                 return ReadUnit.freshPart("all", "all_1_1_0", 1);
             }
 
             @Override
             public Commit commit(WorkItem item, ReadResult result) {
-                return new Commit(Map.of("p", "all"), Map.of("v", 1L));
+                throw new UnsupportedOperationException();
             }
+
+            @Override
+            public void completed(WorkItem item) {}
         };
     }
 

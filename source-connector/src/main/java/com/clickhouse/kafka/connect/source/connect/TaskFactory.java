@@ -7,14 +7,20 @@ import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.connect.record.RecordBuilder;
 import com.clickhouse.kafka.connect.source.convert.BuiltInConverters;
 import com.clickhouse.kafka.connect.source.convert.ConverterChain;
+import com.clickhouse.kafka.connect.source.error.SourceConnectorException;
 import com.clickhouse.kafka.connect.source.model.ReadShape;
 import com.clickhouse.kafka.connect.source.model.TableInfo;
 import com.clickhouse.kafka.connect.source.model.TableSnapshot;
 import com.clickhouse.kafka.connect.source.model.UnitSource;
+import com.clickhouse.kafka.connect.source.util.ReadRetries;
 import com.clickhouse.kafka.connect.source.validation.Checkpoints;
 import com.clickhouse.kafka.connect.source.validation.Enforcer;
 import com.clickhouse.kafka.connect.source.validation.Validated;
 import com.clickhouse.kafka.connect.source.validation.Validators;
+import java.time.Clock;
+import java.util.Map;
+import org.apache.kafka.connect.source.SourceTaskContext;
+import org.apache.kafka.connect.source.TransactionContext;
 
 /** Builds a task's objects once, at start, and hands each its collaborators. */
 public final class TaskFactory {
@@ -28,6 +34,31 @@ public final class TaskFactory {
      * @throws com.clickhouse.kafka.connect.source.error.IneligibleTableException listing every
      *     problem the table has now
      */
+    /**
+     * The task's poll loop, over the parts {@link #create} built.
+     *
+     * @throws com.clickhouse.kafka.connect.source.error.SourceConnectorException if the config's
+     *     assignment can't be read
+     */
+    public static TaskLoop loop(
+            SourceConfig config,
+            Map<String, String> props,
+            TaskParts parts,
+            SourceTaskContext context,
+            TransactionContext transactions) {
+        return new TaskLoop(
+                config,
+                TaskConfigs.decode(props),
+                parts.reads(),
+                parts.records(),
+                context.offsetStorageReader(),
+                transactions,
+                ReadRetries.executor(
+                        config.transientRetryTimeoutMs(), SourceConnectorException.class),
+                Clock.systemUTC(),
+                Thread::sleep);
+    }
+
     public static TaskParts create(SourceConfig config) {
         Validators validators = ConnectorFactory.validators();
         ClickHouseConnection connection = ClickHouseConnection.open(config);

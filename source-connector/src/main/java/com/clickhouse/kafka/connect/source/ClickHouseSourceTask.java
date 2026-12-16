@@ -1,26 +1,71 @@
 package com.clickhouse.kafka.connect.source;
 
+import com.clickhouse.kafka.connect.source.config.SourceConfig;
+import com.clickhouse.kafka.connect.source.connect.TaskFactory;
+import com.clickhouse.kafka.connect.source.connect.TaskLoop;
+import com.clickhouse.kafka.connect.source.connect.TaskParts;
+import com.clickhouse.kafka.connect.source.error.IneligibleTableException;
 import java.util.List;
 import java.util.Map;
+import org.apache.kafka.clients.producer.RecordMetadata;
 import org.apache.kafka.connect.source.SourceRecord;
 import org.apache.kafka.connect.source.SourceTask;
+import org.apache.kafka.connect.source.TransactionContext;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /** Reads the units of work assigned to it and sends their rows. */
 public final class ClickHouseSourceTask extends SourceTask {
+
+    private static final Logger LOG = LoggerFactory.getLogger(ClickHouseSourceTask.class);
+
+    private TaskParts parts;
+    private TaskLoop loop;
 
     @Override
     public String version() {
         return Version.ARTIFACT_VERSION;
     }
 
+    /**
+     * @throws com.clickhouse.kafka.connect.source.error.IneligibleTableException if the worker
+     *     doesn't run exactly-once, or the table can't be read exactly once
+     */
     @Override
-    public void start(Map<String, String> props) {}
-
-    @Override
-    public List<SourceRecord> poll() {
-        return null;
+    public void start(Map<String, String> props) {
+        SourceConfig config = new SourceConfig(props);
+        TransactionContext transactions = context.transactionContext();
+        if (transactions == null) {
+            throw new IneligibleTableException(
+                    "the worker must run with exactly.once.source.support=enabled and this"
+                            + " connector with transaction.boundary=connector");
+        }
+        parts = TaskFactory.create(config);
+        loop = TaskFactory.loop(config, props, parts, context, transactions);
     }
 
     @Override
-    public void stop() {}
+    public List<SourceRecord> poll() throws InterruptedException {
+        return loop.poll();
+    }
+
+    // no metadata: a transform dropped the record, so its row would never arrive
+    @Override
+    public void commitRecord(SourceRecord record, RecordMetadata metadata) {
+        if (metadata == null) {
+            loop.dropped(record);
+        }
+    }
+
+    @Override
+    public void stop() {
+        if (parts != null) {
+            try {
+                parts.close();
+            } catch (RuntimeException e) {
+                LOG.warn("closing the ClickHouse connection failed", e);
+            }
+            parts = null;
+        }
+    }
 }
