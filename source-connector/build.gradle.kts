@@ -102,6 +102,8 @@ testing {
             }
             targets.all {
                 testTask.configure {
+                    // the long end-to-end runs have their own task, validationTest
+                    useJUnitPlatform { excludeTags("validation") }
                     shouldRunAfter(tasks.test)
                     // the many-task gate counts millions of row identities in memory
                     maxHeapSize = "3g"
@@ -118,6 +120,34 @@ testing {
             }
         }
     }
+}
+
+// Gate G-F: the long end-to-end runs (crash matrix at 10M rows, injected faults, converters through
+// the worker, an upgrade between two builds), tagged "validation" in the integrationTest sources.
+//   ./gradlew :source-connector:validationTest [-Pvalidation.rows=N] [-Pvalidation.worker.heap=4g]
+//       -Pupgrade.from.jar=<old plugin jar> -Pupgrade.to.jar=<new plugin jar>
+val integrationTestSources = sourceSets["integrationTest"]
+tasks.register<Test>("validationTest") {
+    group = "verification"
+    description = "Runs the end-to-end validation (tag 'validation'); takes an hour or more"
+    testClassesDirs = integrationTestSources.output.classesDirs
+    classpath = integrationTestSources.runtimeClasspath
+    useJUnitPlatform { includeTags("validation") }
+    shouldRunAfter(tasks.named("integrationTest"))
+    // ten million row identities, packed, twice, plus the consumer
+    maxHeapSize = (findProperty("validation.test.heap") ?: "4g").toString()
+    dependsOn(tasks.shadowJar)
+    systemProperty("source.plugin.jar", tasks.shadowJar.get().archiveFile.get().asFile.absolutePath)
+    listOf("validation.rows", "validation.worker.heap", "upgrade.from.jar", "upgrade.to.jar")
+        .forEach { key -> findProperty(key)?.let { systemProperty(key, it.toString()) } }
+    System.getenv("CLICKHOUSE_VERSION")?.let { systemProperty("clickhouse.version", it) }
+    // every scenario prints its counts and timings
+    testLogging {
+        events("passed", "failed", "skipped")
+        showStandardStreams = true
+        exceptionFormat = TestExceptionFormat.FULL
+    }
+    outputs.upToDateWhen { false }
 }
 
 tasks.test {
