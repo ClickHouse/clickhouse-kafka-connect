@@ -315,7 +315,7 @@ class ConverterRoundTripIT {
                 ((Struct) back.value()).get(field.name()));
     }
 
-    private static List<SourceRecord> records(Map<String, String> props) {
+    static List<SourceRecord> records(Map<String, String> props) {
         SourceConfig config = new SourceConfig(props);
         try (ClickHouseConnection connection = ClickHouseConnection.open(config);
                 TaskParts task = TaskFactory.create(config)) {
