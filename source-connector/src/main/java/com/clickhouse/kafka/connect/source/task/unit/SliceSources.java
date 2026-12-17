@@ -22,6 +22,16 @@ public interface SliceSources {
     String hash(Plan slicePlan);
 
     /**
+     * Before a slice of {@code block} is read from {@code part}, the part holding it now: where
+     * block numbers can be reused, a part as inserted must be the one {@code slicePlan} was cut
+     * from (its {@code fp}).
+     *
+     * @throws com.clickhouse.kafka.connect.source.error.ReusedBlockNumberException if it is another
+     *     insert under the block's number
+     */
+    void requirePlannedPart(Plan slicePlan, long block, Part part);
+
+    /**
      * The slices committed for a block its slot entry says is being sliced by {@code
      * slicePlanHash}, with that plan.
      *

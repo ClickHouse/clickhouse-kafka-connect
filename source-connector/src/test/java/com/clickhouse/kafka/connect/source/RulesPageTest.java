@@ -99,6 +99,12 @@ class RulesPageTest {
                 List.of(ValidatorKey.RUNTIME));
         section(
                 out,
+                "Key slices",
+                "Checked by a task before it reads each key slice of a huge new block: the part it"
+                        + " reads the slice from. The first problem stops the task.",
+                List.of(ValidatorKey.SLICE_PART));
+        section(
+                out,
                 "Fresh start",
                 "Checked when the connector starts, with the total-loss tripwire on"
                         + " (`tripwire.kafka.bootstrap.servers`): the end of the topic and of its"

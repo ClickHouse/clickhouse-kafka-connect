@@ -2,6 +2,7 @@ package com.clickhouse.kafka.connect.source.task.unit;
 
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.Part;
+import com.clickhouse.kafka.connect.source.model.PartName;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.model.Slots;
@@ -117,21 +118,24 @@ final class SlotScanner {
         return withFingerprints(progress, w.partSource());
     }
 
-    /** The last slice of a huge block read from {@code read}: the block added to its slot. */
-    SlotProgress delivered(SlicedBlock block, Part read) {
+    /**
+     * The last slice of a huge block is committed: the block added to its slot, with the
+     * fingerprint its slice plan was cut from.
+     */
+    SlotProgress delivered(SlicedBlock block) {
         SlotProgress progress =
                 sources.book
                         .progress(block.partition(), block.slot())
                         .withBlock(block.block(), sources.closedSets.apply(block.partition()));
-        return withFingerprints(progress, read);
+        return withPlanFingerprint(progress, block);
     }
 
     /**
-     * A slice of a huge block read from {@code read} is committed: the block is the slot's from now
-     * on, with the fingerprint of its part as inserted, so a reused block number stops the task
-     * before the next slice.
+     * The first slice of a huge block is committed: the block is the slot's from now on, with the
+     * fingerprint its slice plan was cut from, whatever part holds the block now, so a reused block
+     * number stops the task before the rest of the slices.
      */
-    SlotProgress slicing(SlicedBlock block, Part read) {
+    SlotProgress slicing(SlicedBlock block) {
         SlotProgress progress =
                 sources.book
                         .progress(block.partition(), block.slot())
@@ -139,7 +143,25 @@ final class SlotScanner {
                                 block.block(),
                                 block.hash(),
                                 sources.closedSets.apply(block.partition()));
-        return withFingerprints(progress, read);
+        return withPlanFingerprint(progress, block);
+    }
+
+    // the part as inserted the slices were planned on, never the part read at commit: a slice
+    // plan's fingerprint is the only one every slice was checked against
+    private SlotProgress withPlanFingerprint(SlotProgress progress, SlicedBlock block) {
+        if (!sources.fingerprints) {
+            return progress;
+        }
+        Map<String, String> asInserted = new HashMap<>();
+        block.plan()
+                .partFingerprints()
+                .forEach(
+                        (part, hash) -> {
+                            if (!PartName.parse(part).isMutated()) {
+                                asInserted.put(part, hash);
+                            }
+                        });
+        return progress.withPartFingerprints(asInserted, parts);
     }
 
     SlotProgress progress(String partition, int slot) {

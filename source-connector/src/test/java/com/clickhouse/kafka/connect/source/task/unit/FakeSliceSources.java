@@ -8,7 +8,10 @@ import com.clickhouse.kafka.connect.source.model.Plan;
 import java.util.ArrayList;
 import java.util.List;
 
-/** A table without marks, so no part can be cut into key slices, and no committed slices. */
+/**
+ * A table without marks, so no part can be cut into key slices, and no committed slices; its block
+ * numbers are never reused, so any part may be sliced.
+ */
 final class FakeSliceSources implements SliceSources {
 
     final List<List<String>> keyColumns = new ArrayList<>(List.of(List.of("id", "UInt64")));
@@ -34,6 +37,9 @@ final class FakeSliceSources implements SliceSources {
     public String hash(Plan slicePlan) {
         return Integer.toHexString(slicePlan.hashCode());
     }
+
+    @Override
+    public void requirePlannedPart(Plan slicePlan, long block, Part part) {}
 
     @Override
     public CommittedSlices committed(String partition, int slot, long block, String hash) {

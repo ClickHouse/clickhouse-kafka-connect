@@ -121,6 +121,26 @@ public final class SlotProgress {
     }
 
     /**
+     * This progress with {@code asInserted}, fingerprints of parts as inserted that the slot read
+     * (by part name), then only the fingerprints {@link #withFingerprints(List)} keeps.
+     *
+     * @throws IllegalArgumentException if a fingerprint isn't keyed by a part name
+     */
+    public SlotProgress withPartFingerprints(
+            Map<String, String> asInserted, List<Part> activeParts) {
+        Map<String, String> updated = new HashMap<>(fingerprints);
+        for (Map.Entry<String, String> read : asInserted.entrySet()) {
+            PartName.problem(read.getKey())
+                    .ifPresent(
+                            problem -> {
+                                throw new IllegalArgumentException("fingerprint of " + problem);
+                            });
+            updated.put(read.getKey(), Objects.requireNonNull(read.getValue()));
+        }
+        return withOnly(updated, activeParts);
+    }
+
+    /**
      * This progress without the fingerprints of parts a merge or mutation replaced: an active part
      * other than the one fingerprinted holds the block. At most {@link #MAX_FINGERPRINTS} stay, of
      * the newest blocks.

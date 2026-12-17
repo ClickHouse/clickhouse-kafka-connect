@@ -13,6 +13,7 @@ import com.clickhouse.kafka.connect.source.validation.ValidatorKey;
 import com.clickhouse.kafka.connect.source.validation.Validators;
 import com.clickhouse.kafka.connect.source.validation.rule.Validator;
 import com.clickhouse.kafka.connect.source.validation.rules.runtime.PollCycle;
+import com.clickhouse.kafka.connect.source.validation.rules.runtime.SliceRead;
 import dev.failsafe.FailsafeExecutor;
 import java.time.Clock;
 import java.util.ArrayList;
@@ -49,6 +50,7 @@ final class RuntimeGuards {
 
     private final SourceConfig config;
     private final Validator<PollCycle> rules;
+    private final Validator<SliceRead> sliceParts;
     private final MetadataSource metadata;
     private final TableHistory history;
     private final TableInfo tableAtStart;
@@ -65,6 +67,7 @@ final class RuntimeGuards {
     private RuntimeGuards(
             SourceConfig config,
             Validator<PollCycle> rules,
+            Validator<SliceRead> sliceParts,
             MetadataSource metadata,
             TableHistory history,
             TableInfo tableAtStart,
@@ -73,6 +76,7 @@ final class RuntimeGuards {
             Clock clock) {
         this.config = config;
         this.rules = rules;
+        this.sliceParts = sliceParts;
         this.metadata = metadata;
         this.history = history;
         this.tableAtStart = tableAtStart;
@@ -99,6 +103,7 @@ final class RuntimeGuards {
         return new RuntimeGuards(
                 config,
                 validators.get(ValidatorKey.RUNTIME),
+                validators.get(ValidatorKey.SLICE_PART),
                 metadata,
                 history,
                 tableAtStart,
@@ -110,6 +115,18 @@ final class RuntimeGuards {
     /** Whether slots keep part fingerprints, for the block-reuse check. */
     boolean fingerprintsSlots() {
         return tableAtStart.reusesBlockNumbers();
+    }
+
+    /**
+     * Before a key slice of {@code block} is read from {@code part}, where block numbers can be
+     * reused: a part as inserted must be the one the slice plan was cut from.
+     *
+     * @throws com.clickhouse.kafka.connect.source.error.ReusedBlockNumberException if it isn't
+     */
+    void checkSlicePart(Plan slicePlan, long block, Part part) {
+        if (tableAtStart.reusesBlockNumbers()) {
+            Enforcer.running().enforce(sliceParts.validate(new SliceRead(slicePlan, block, part)));
+        }
     }
 
     /**

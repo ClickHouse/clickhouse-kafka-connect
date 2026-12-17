@@ -24,6 +24,11 @@ public final class RuntimeRules {
                 new BlockReuseRule());
     }
 
+    /** Before each key slice of a huge block is read: the part is the one its plan was cut from. */
+    public static Validator<SliceRead> slicePart() {
+        return Validator.first(new SlicePartRule());
+    }
+
     /** At connector start, with the tripwire on: the offsets and the topics agree. */
     public static Validator<FreshStart> freshStart() {
         return Validator.first(new TotalLossTripwireRule());

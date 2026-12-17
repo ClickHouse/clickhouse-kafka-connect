@@ -17,11 +17,17 @@ final class TaskSlices implements SliceSources {
     private final String table;
     private final MetadataSource metadata;
     private final OffsetStorageReader offsets;
+    private final RuntimeGuards guards;
 
-    TaskSlices(String table, MetadataSource metadata, OffsetStorageReader offsets) {
+    TaskSlices(
+            String table,
+            MetadataSource metadata,
+            OffsetStorageReader offsets,
+            RuntimeGuards guards) {
         this.table = table;
         this.metadata = metadata;
         this.offsets = offsets;
+        this.guards = guards;
     }
 
     // the key prefix the snapshot's tiles are cut on
@@ -38,6 +44,11 @@ final class TaskSlices implements SliceSources {
     @Override
     public String hash(Plan slicePlan) {
         return StoredPlan.of(slicePlan).hash();
+    }
+
+    @Override
+    public void requirePlannedPart(Plan slicePlan, long block, Part part) {
+        guards.checkSlicePart(slicePlan, block, part);
     }
 
     @Override

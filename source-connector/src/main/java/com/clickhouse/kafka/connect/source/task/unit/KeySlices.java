@@ -2,6 +2,7 @@ package com.clickhouse.kafka.connect.source.task.unit;
 
 import com.clickhouse.kafka.connect.source.model.CommittedSlices;
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
+import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.model.Slots;
@@ -124,6 +125,16 @@ final class KeySlices {
                 w.partition(),
                 w.partRows(),
                 plan.get().units().size());
+    }
+
+    /**
+     * Before a slice of {@code block} is read from {@code part}.
+     *
+     * @throws com.clickhouse.kafka.connect.source.error.ReusedBlockNumberException if the part is
+     *     another insert under the block's number than the one its slice plan was cut from
+     */
+    void requirePlannedPart(SlicedBlock block, Part part) {
+        sources.requirePlannedPart(block.plan(), block.block(), part);
     }
 
     /** The positions of the blocks read in slices in a slot of a partition, in slot space. */

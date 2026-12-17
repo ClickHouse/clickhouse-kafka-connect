@@ -10,6 +10,7 @@ import com.clickhouse.kafka.connect.source.validation.rules.plan.PlannedTaskConf
 import com.clickhouse.kafka.connect.source.validation.rules.read.QueryInput;
 import com.clickhouse.kafka.connect.source.validation.rules.runtime.FreshStart;
 import com.clickhouse.kafka.connect.source.validation.rules.runtime.PollCycle;
+import com.clickhouse.kafka.connect.source.validation.rules.runtime.SliceRead;
 import com.clickhouse.kafka.connect.source.validation.rules.table.ColumnOfTable;
 
 /**
@@ -34,6 +35,8 @@ public final class ValidatorKey<S> {
     public static final ValidatorKey<String> PART_NAME = new ValidatorKey<>("part-name", false);
     public static final ValidatorKey<RowCheck> ROW = new ValidatorKey<>("row", false);
     public static final ValidatorKey<PollCycle> RUNTIME = new ValidatorKey<>("runtime", false);
+    public static final ValidatorKey<SliceRead> SLICE_PART =
+            new ValidatorKey<>("slice-part", false);
     public static final ValidatorKey<FreshStart> FRESH_START =
             new ValidatorKey<>("fresh-start", false);
 

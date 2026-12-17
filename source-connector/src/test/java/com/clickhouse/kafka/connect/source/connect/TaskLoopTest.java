@@ -1862,4 +1862,44 @@ class TaskLoopTest {
         assertTrue(stop.getMessage().contains("block 41"), stop.getMessage());
         assertEquals(1, reads.size());
     }
+
+    // the first slice read nothing, then the part was lost and its number given to a new insert
+    // under the same name: the slice plan's fingerprint no longer matches, so no slice is read
+    @Test
+    void aReusedNumberAfterEmptySlicesStopsBeforeTheNextSlice() throws InterruptedException {
+        hugeBlock("0", "500", "1000");
+        KeyRange first = slicePlanOfHuge().units().get(0).range();
+        TaskLoop loop = loop(slotsOnly(), u -> rows(u, u.range().equals(first) ? 0 : 3));
+        assertNull(loop.poll(), "an empty slice sends nothing");
+        metadata.parts.set(0, new Part(HUGE, "all", 41, 41, 0, 1_500, "other"));
+        now += 10_000;
+        ReusedBlockNumberException stop =
+                assertThrows(ReusedBlockNumberException.class, loop::poll);
+        assertTrue(stop.getMessage().contains("block 41"), stop.getMessage());
+        assertEquals(1, reads.size(), "no slice read from the new insert");
+        assertTrue(committedLast.isEmpty());
+    }
+
+    // the block merged before its first slice with rows: the slot entry that opens it keeps the
+    // fingerprint its slice plan was made from, not one of the holding part
+    @Test
+    void aBlockOpenedFromItsHoldingPartKeepsThePlansFingerprint() throws InterruptedException {
+        hugeBlock("0", "500", "1000");
+        Plan slices = slicePlanOfHuge();
+        KeyRange first = slices.units().get(0).range();
+        TaskLoop loop = loop(slotsOnly(), u -> rows(u, u.range().equals(first) ? 0 : 3));
+        assertNull(loop.poll());
+        metadata.parts.clear();
+        metadata.parts.add(new Part("all_41_41_1", "all", 41, 41, 1, 1_500, "m"));
+        now += 10_000;
+        List<SourceRecord> opening = null;
+        for (int poll = 0; poll < 3 && opening == null; poll++) {
+            opening = loop.poll();
+        }
+        assertNotNull(opening);
+        Map<String, Object> slotKey = OffsetKeys.slot(TABLE, "all", HUGE_SLOT);
+        SlotProgress slot = OffsetCodec.decodeSlot(slotKey, opening.get(0).sourceOffset());
+        assertEquals(Map.of(41L, StoredPlan.of(slices).hash()), slot.slicing());
+        assertEquals(Map.of(HUGE, "h"), slot.fingerprints());
+    }
 }

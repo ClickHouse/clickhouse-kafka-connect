@@ -458,7 +458,7 @@ public final class TaskLoop {
                 pollIntervalMs,
                 maxRows,
                 guards.fingerprintsSlots(),
-                new TaskSlices(table, metadata, offsets));
+                new TaskSlices(table, metadata, offsets, guards));
     }
 
     // as delivered so far, for the block-reuse check; nothing before the slots are loaded

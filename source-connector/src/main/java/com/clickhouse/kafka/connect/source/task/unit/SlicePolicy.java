@@ -14,8 +14,10 @@ import java.util.OptionalInt;
  * The key slices of the huge blocks of the task's slots (hld-v4 §8.3, I-05), in plan order, block
  * after block. Each slice is read from the part holding its block when it is handed out, its fresh
  * part or the part a merge moved it to, so a merge mid-slices changes only where the rest are read.
- * The first slice committed names the block in its slot entry as being sliced; the last adds it to
- * the slot's delivered set; the others commit only their own entry.
+ * Before a slice is read from a part as inserted, that part must be the one the slice plan was cut
+ * from, or the block's number went to another insert. The first slice committed names the block in
+ * its slot entry as being sliced; the last adds it to the slot's delivered set; the others commit
+ * only their own entry. Both slot entries keep the plan's fingerprint, never the holding part's.
  */
 final class SlicePolicy implements UnitPolicy {
 
@@ -43,6 +45,7 @@ final class SlicePolicy implements UnitPolicy {
             if (part.isEmpty()) {
                 continue;
             }
+            slices.requirePlannedPart(block, part.get());
             boolean opened = opened(block);
             OptionalInt slice = block.handOut(opened);
             if (slice.isPresent()) {
@@ -96,7 +99,7 @@ final class SlicePolicy implements UnitPolicy {
                             block.block(),
                             w.slice,
                             rows,
-                            scanner.delivered(block, w.part),
+                            scanner.delivered(block),
                             false,
                             true);
         } else if (rows == 0 || opened(block)) {
@@ -111,7 +114,7 @@ final class SlicePolicy implements UnitPolicy {
                             block.block(),
                             w.slice,
                             rows,
-                            scanner.slicing(block, w.part),
+                            scanner.slicing(block),
                             true,
                             false);
         }

@@ -43,6 +43,7 @@ class CatalogueTest {
                         "part-name",
                         "row",
                         "runtime",
+                        "slice-part",
                         "fresh-start"),
                 BUILT_IN.keys().stream().map(ValidatorKey::name).collect(Collectors.toList()));
     }
@@ -70,7 +71,8 @@ class CatalogueTest {
                         ValidatorKey.QUERY_INPUT,
                         ValidatorKey.RESULT,
                         ValidatorKey.PART_NAME,
-                        ValidatorKey.ROW)) {
+                        ValidatorKey.ROW,
+                        ValidatorKey.SLICE_PART)) {
             assertTrue(!key.acceptsUserRules(), key.name());
             BUILT_IN.get(key)
                     .rules()

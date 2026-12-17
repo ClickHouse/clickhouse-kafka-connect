@@ -34,6 +34,7 @@ public final class Validators {
                 .register(ValidatorKey.PART_NAME, ReadRules.partName())
                 .register(ValidatorKey.ROW, ReadRules.row())
                 .register(ValidatorKey.RUNTIME, RuntimeRules.eachPoll(TableRules.table()))
+                .register(ValidatorKey.SLICE_PART, RuntimeRules.slicePart())
                 .register(ValidatorKey.FRESH_START, RuntimeRules.freshStart());
     }
 
