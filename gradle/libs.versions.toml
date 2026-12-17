@@ -26,7 +26,7 @@ kafkaConnectDatagen = "0.6.7"
 testcontainers = "2.0.5"
 orgJson = "20260814"
 libprotobuf = "3.25.9"
-commonsLang3 = "3.21.0"
+commonsLang3 = "3.22.0"
 slf4j = "2.0.20"
 
 # Plugins
