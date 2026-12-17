@@ -22,10 +22,11 @@ import java.util.Optional;
  * next insert the same number, under the same part name with another {@code hash_of_all_files}).
  * The task already counts that block as delivered, so the new rows would never be sent.
  *
- * <p>Each part as inserted (fresh, never mutated) at a block this task already delivered must be
- * the part it read: a slot's fingerprint, or the fingerprints of the plan whose closed set holds
- * the block. A changed hash, or a part where the slot read a merge or the plan saw none, stops the
- * task. Blocks below a slot's capped fingerprint list aren't checked.
+ * <p>Each part as inserted (fresh, never mutated) at a block this task already delivered, or whose
+ * key slices it has begun, must be the part it read: a slot's fingerprint, or the fingerprints of
+ * the plan whose closed set holds the block. A changed hash, or a part where the slot read a merge
+ * or the plan saw none, stops the task. Blocks below a slot's capped fingerprint list aren't
+ * checked.
  *
  * <p>A merge can take the new part before a cycle sees it, so two more signs count: a block whose
  * read part an earlier cycle saw gone (its partition had other parts, nothing held the block) holds
@@ -93,7 +94,8 @@ final class BlockReuseRule extends AbstractRule<PollCycle> {
     private static Optional<String> slotProblem(Map<String, SlotProgress> slots, Part part) {
         long block = part.minBlock();
         SlotProgress slot = slots.get(part.partitionId() + "/" + Slots.slotOf(block));
-        if (slot == null || !slot.contains(block)) {
+        // a block being sliced is read from its part as inserted until its last slice
+        if (slot == null || !(slot.contains(block) || slot.slicing().containsKey(block))) {
             return Optional.empty();
         }
         String known = slot.fingerprints().get(part.name());

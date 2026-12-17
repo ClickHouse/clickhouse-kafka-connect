@@ -111,7 +111,7 @@ final class SlicePolicy implements UnitPolicy {
                             block.block(),
                             w.slice,
                             rows,
-                            scanner.slicing(block),
+                            scanner.slicing(block, w.part),
                             true,
                             false);
         }

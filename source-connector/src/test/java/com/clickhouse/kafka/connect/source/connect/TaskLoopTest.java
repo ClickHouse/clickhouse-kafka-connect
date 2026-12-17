@@ -1582,7 +1582,10 @@ class TaskLoopTest {
         String hash = StoredPlan.of(slices).hash();
         TaskLoop loop = loop(slotsOnly(), u -> rows(u, 3));
         Map<String, Object> slotKey = OffsetKeys.slot(TABLE, "all", HUGE_SLOT);
-        SlotProgress slicing = hugeSlot().withSlicing(41, hash, IntervalSet.empty());
+        SlotProgress slicing =
+                hugeSlot()
+                        .withSlicing(41, hash, IntervalSet.empty())
+                        .withFingerprint(metadata.parts.get(0), metadata.parts);
 
         List<SourceRecord> first = loop.poll();
         assertEquals(List.of(slotKey, slicePlanKey(slices), sliceKey(0)), partitions(first));
@@ -1598,9 +1601,7 @@ class TaskLoopTest {
 
         List<SourceRecord> last = loop.poll();
         assertEquals(List.of(slicePlanKey(slices), slotKey, slotKey), partitions(last));
-        SlotProgress delivered =
-                slicing.withBlock(41, IntervalSet.empty())
-                        .withFingerprint(metadata.parts.get(0), metadata.parts);
+        SlotProgress delivered = slicing.withBlock(41, IntervalSet.empty());
         assertEquals(OffsetCodec.encode(delivered), last.get(2).sourceOffset());
         assertTrue(delivered.slicing().isEmpty());
 
@@ -1845,5 +1846,20 @@ class TaskLoopTest {
         TaskLoop after = loop(slotsOnly(), u -> rows(u, 3));
         IdentityConflictException e = assertThrows(IdentityConflictException.class, after::poll);
         assertTrue(e.getMessage().contains("disagree"), e.getMessage());
+    }
+
+    // the fresh part is lost mid-slices and the next insert gets block 41 again: the rest of the
+    // slices would read other rows
+    @Test
+    void aBlockNumberGivenOutAgainMidSlicesStopsTheTask() throws InterruptedException {
+        hugeBlock("0", "500", "1000");
+        TaskLoop loop = loop(slotsOnly(), u -> rows(u, 3));
+        assertNotNull(loop.poll());
+        metadata.parts.set(0, new Part(HUGE, "all", 41, 41, 0, 1_500, "other"));
+        now += RuntimeGuards.MIN_INTERVAL_MS;
+        ReusedBlockNumberException stop =
+                assertThrows(ReusedBlockNumberException.class, loop::poll);
+        assertTrue(stop.getMessage().contains("block 41"), stop.getMessage());
+        assertEquals(1, reads.size());
     }
 }

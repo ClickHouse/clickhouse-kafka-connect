@@ -126,12 +126,20 @@ final class SlotScanner {
         return withFingerprints(progress, read);
     }
 
-    /** A slice of a huge block is committed: the block is the slot's from now on. */
-    SlotProgress slicing(SlicedBlock block) {
-        return sources.book
-                .progress(block.partition(), block.slot())
-                .withSlicing(
-                        block.block(), block.hash(), sources.closedSets.apply(block.partition()));
+    /**
+     * A slice of a huge block read from {@code read} is committed: the block is the slot's from now
+     * on, with the fingerprint of its part as inserted, so a reused block number stops the task
+     * before the next slice.
+     */
+    SlotProgress slicing(SlicedBlock block, Part read) {
+        SlotProgress progress =
+                sources.book
+                        .progress(block.partition(), block.slot())
+                        .withSlicing(
+                                block.block(),
+                                block.hash(),
+                                sources.closedSets.apply(block.partition()));
+        return withFingerprints(progress, read);
     }
 
     SlotProgress progress(String partition, int slot) {
