@@ -821,6 +821,48 @@ class TaskLoopTest {
         assertEquals("{}", batch.get(1).sourceOffset().get("fp"));
     }
 
+    // G-E review: a round tile of one row can't carry its plan entry, sweep entry and unit; while
+    // it waits, the merged-away units behind it (priority 3) are still picked and sent
+    @Test
+    void aPostponedTileDoesntStarveTheMergedAwayUnitsBehindIt() throws InterruptedException {
+        metadata.parts.add(part(41, 41, 1));
+        Plan round = round(1, 1);
+        TaskLoop loop =
+                loop(
+                        Assignments.of(List.of(round), 1, true).get(0),
+                        u -> rows(u, u.kind() == ReadUnit.Kind.HOLDING_PART ? 2 : 1));
+        List<SourceRecord> sent = new ArrayList<>();
+        for (int poll = 0; poll < 4; poll++) {
+            List<SourceRecord> batch = loop.poll();
+            if (batch != null) {
+                sent.addAll(batch);
+            }
+        }
+        assertEquals(2, sent.size(), "the merged-away block 41 is sent");
+        assertTrue(reads.stream().anyMatch(u -> u.kind() == ReadUnit.Kind.HOLDING_PART));
+        assertEquals(
+                1,
+                reads.stream().filter(u -> u.kind() == ReadUnit.Kind.HINTED_TILE).count(),
+                "the tile isn't read again before its sweep is committed");
+    }
+
+    // once another task commits the sweep, the waiting tile is read again and sent
+    @Test
+    void aPostponedTileIsReadAgainOnceItsSweepIsCommitted() throws InterruptedException {
+        Plan round = round(1, 1);
+        TaskLoop loop = loop(Assignments.of(List.of(round), 1).get(0), u -> rows(u, 1));
+        assertNull(loop.poll());
+        assertNull(loop.poll());
+        assertEquals(1, reads.size(), "nothing to gain from reading it again yet");
+        StoredPlan stored = StoredPlan.of(round);
+        offsets.commit(
+                OffsetKeys.plan(TABLE, "all", 1, 0, stored.hash()), OffsetCodec.encode(stored));
+        offsets.commit(OffsetKeys.sweep(TABLE, "all", 1), OffsetCodec.encodeSweep(List.of(stored)));
+        now += CONFIG.pollIntervalMs();
+        assertEquals(1, loop.poll().size());
+        assertEquals(2, reads.size());
+    }
+
     @Test
     void freshPartsComeBeforeTilesAndMergedAwayAfter() throws InterruptedException {
         metadata.parts.add(part(40, 40, 0));

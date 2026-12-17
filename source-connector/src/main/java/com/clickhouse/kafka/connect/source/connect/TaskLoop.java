@@ -95,7 +95,7 @@ public final class TaskLoop {
     private SlotBook book;
     private SweepCarry sweeps;
     private boolean stale;
-    private final Set<WorkItem> postponed = new HashSet<>();
+    private PostponedTiles postponed;
     private final Set<String> loggedSweeps = new HashSet<>();
     private final ReaderPool<Work, Optional<ConvertedRead<RowRecord>>> pool;
     // the unit taken from the pool and not yet completed, abandoned or postponed
@@ -313,10 +313,10 @@ public final class TaskLoop {
         return batch.isEmpty() ? null : batch;
     }
 
-    // A tile that can't commit before its sweep's plans are goes behind the others: it read too
-    // few rows to carry them ({@code rows}), or another task carries them (-1). The task waits a
-    // poll interval only once every unit still to read is such a tile, so the others aren't held
-    // up.
+    // A tile that can't commit before its sweep's plans are waits until they are: it read too few
+    // rows to carry them ({@code rows}), or another task carries them (-1). Meanwhile every other
+    // unit is picked before it, whatever its priority; the task waits a poll interval only once
+    // nothing else is left to read.
     private void postpone(UnitPolicy policy, WorkItem item, Plan plan, int rows, int plans)
             throws InterruptedException {
         boolean first = loggedSweeps.add(plan.partition() + "/" + plan.sweep());
@@ -334,7 +334,7 @@ public final class TaskLoop {
         }
         policy.postpone(item);
         handling = null;
-        postponed.add(item);
+        postponed.add(item, plan);
         if (pool.isEmpty() && onlyPostponedLeft()) {
             sleeper.sleep(pollIntervalMs);
         }
@@ -344,7 +344,7 @@ public final class TaskLoop {
     private boolean onlyPostponedLeft() {
         Optional<Work> next = next();
         next.ifPresent(Work::release);
-        return next.isEmpty() || postponed.contains(next.get().item);
+        return next.isEmpty();
     }
 
     /** Connect reports a record that a transform dropped (no metadata). */
@@ -382,6 +382,7 @@ public final class TaskLoop {
     private void start(StartSet startSet) {
         OffsetsView view = OffsetStore.read(offsets, table, assignment);
         sweeps = new SweepCarry(table, assignment, view, offsets);
+        postponed = new PostponedTiles(sweeps, clock::millis, pollIntervalMs);
         if (!view.mismatches().isEmpty()) {
             staleBecause("this task's plans differ from the committed ones", view.mismatches());
         }
@@ -465,17 +466,30 @@ public final class TaskLoop {
         return progress;
     }
 
-    // hands the unit out; it goes back with Work.release unless it is read and sent
+    // Hands the unit out by priority; it goes back with Work.release unless it is read and sent.
+    // A postponed tile not ready to be read again is passed over, so it holds up no unit behind
+    // it, merged-away ones included; the tiles passed over go back at once.
     private Optional<Work> next() {
-        for (UnitPolicy policy : policies.byPriority()) {
-            Optional<WorkItem> item = policy.next();
-            if (item.isPresent()) {
-                WorkItem picked = item.get();
-                boolean alone = postponed.contains(picked) || policy.expectedRows(picked) > maxRows;
-                return Optional.of(new Work(policy, picked, alone));
+        List<Work> passedOver = new ArrayList<>();
+        try {
+            for (UnitPolicy policy : policies.byPriority()) {
+                for (Optional<WorkItem> item = policy.next();
+                        item.isPresent();
+                        item = policy.next()) {
+                    WorkItem picked = item.get();
+                    if (!postponed.ready(picked)) {
+                        passedOver.add(new Work(policy, picked, true));
+                        continue;
+                    }
+                    boolean alone =
+                            postponed.contains(picked) || policy.expectedRows(picked) > maxRows;
+                    return Optional.of(new Work(policy, picked, alone));
+                }
             }
+            return Optional.empty();
+        } finally {
+            passedOver.forEach(Work::release);
         }
-        return Optional.empty();
     }
 
     // Coverage is retried, never assumed: a block counts only when a read's own parts cover it.
