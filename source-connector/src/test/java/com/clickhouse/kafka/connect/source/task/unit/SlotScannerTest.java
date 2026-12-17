@@ -38,7 +38,8 @@ class SlotScannerTest {
                                 () -> 0L,
                                 1_000,
                                 1_000,
-                                true));
+                                true,
+                                new FakeSliceSources()));
         long started = System.nanoTime();
         for (int poll = 0; poll < 200; poll++) {
             assertEquals(IntervalSet.of(block), scanner.next(true).orElseThrow().blocks());

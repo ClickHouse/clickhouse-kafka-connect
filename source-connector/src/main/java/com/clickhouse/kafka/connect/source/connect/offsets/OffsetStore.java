@@ -1,5 +1,8 @@
 package com.clickhouse.kafka.connect.source.connect.offsets;
 
+import com.clickhouse.kafka.connect.source.error.IdentityConflictException;
+import com.clickhouse.kafka.connect.source.model.CommittedSlices;
+import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.model.Slots;
@@ -72,6 +75,82 @@ public final class OffsetStore {
                             : OffsetCodec.decodeSlot(keys.get(slot), value));
         }
         return slots;
+    }
+
+    /**
+     * The slices committed for a block that its slot entry names as being sliced by {@code
+     * slicePlanHash}, with that plan: from its slice plan entry, or inline in a slice of one
+     * record. Every slice key a plan may have is probed, in one read.
+     *
+     * @throws com.clickhouse.kafka.connect.source.error.SourceConnectorException if an offset is
+     *     unreadable, a slice is committed under another plan (I-05), or the plan is nowhere
+     */
+    public static CommittedSlices committedSlices(
+            OffsetStorageReader reader,
+            String table,
+            String partition,
+            int slot,
+            long block,
+            String slicePlanHash) {
+        Map<String, Object> planKey =
+                OffsetKeys.slicePlan(table, partition, slot, block, slicePlanHash);
+        List<Map<String, Object>> keys = new ArrayList<>();
+        keys.add(planKey);
+        for (int slice = 0; slice < Plan.MAX_UNITS; slice++) {
+            keys.add(OffsetKeys.slice(table, partition, slot, block, slice));
+        }
+        Map<Map<String, Object>, Map<String, Object>> found = committed(reader, keys);
+        Optional<StoredPlan> plan =
+                Optional.ofNullable(found.get(planKey))
+                        .map(value -> OffsetCodec.decodeSlicePlan(planKey, value));
+        IntervalSet.Builder done = IntervalSet.builder();
+        for (int slice = 0; slice < Plan.MAX_UNITS; slice++) {
+            Map<String, Object> key = keys.get(slice + 1);
+            Map<String, Object> value = found.get(key);
+            if (value == null) {
+                continue;
+            }
+            OffsetCodec.DecodedSlice decoded = OffsetCodec.decodeSlice(key, value);
+            if (!decoded.slice().slicePlanHash().equals(slicePlanHash)) {
+                throw new IdentityConflictException(
+                        "key slices of block "
+                                + block
+                                + " of partition "
+                                + partition
+                                + " disagree on their plan: slice "
+                                + slice
+                                + " was committed under "
+                                + decoded.slice().slicePlanHash()
+                                + ", the slot entry names "
+                                + slicePlanHash);
+            }
+            if (plan.isEmpty()) {
+                plan = decoded.inlinePlan();
+            }
+            done.add(slice, slice);
+        }
+        if (plan.isEmpty()) {
+            throw new IdentityConflictException(
+                    "block "
+                            + block
+                            + " of partition "
+                            + partition
+                            + " is being sliced by plan "
+                            + slicePlanHash
+                            + ", which no committed offset holds");
+        }
+        try {
+            return CommittedSlices.of(plan.get().plan(), slicePlanHash, done.build());
+        } catch (IllegalArgumentException e) {
+            throw new IdentityConflictException(
+                    "slices of block "
+                            + block
+                            + " of partition "
+                            + partition
+                            + ": "
+                            + e.getMessage(),
+                    e);
+        }
     }
 
     /**

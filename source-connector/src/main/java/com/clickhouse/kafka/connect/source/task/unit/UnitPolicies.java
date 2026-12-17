@@ -30,7 +30,7 @@ public final class UnitPolicies {
     /**
      * A task's policies: its tiles not yet delivered (the snapshot's, then the catch-up rounds',
      * read from the parts that hold them) and, with {@code slots}, the new blocks of its slots,
-     * fresh first and merged-away last.
+     * fresh first, huge ones in key slices with the tiles, and merged-away last.
      *
      * @param activeParts the table's active parts, which a round's tiles are read from
      * @param awaitsCarrier whether a plan's sweep still needs a unit to carry its entries: its
@@ -56,6 +56,7 @@ public final class UnitPolicies {
                     SlotScanner scanner = new SlotScanner(sources);
                     policies.add(new SlotPolicy(UnitKind.INCREMENTAL_FRESH, scanner));
                     policies.add(new SlotPolicy(UnitKind.INCREMENTAL_MERGED_AWAY, scanner));
+                    policies.add(new SlicePolicy(scanner));
                 });
         return of(policies);
     }

@@ -19,6 +19,7 @@ import java.util.Optional;
 final class SlotScanner {
 
     private final SlotSources sources;
+    private final KeySlices slices;
     private List<SlotWork> work = List.of();
     private List<Part> parts = List.of();
     private long scannedAt = Long.MIN_VALUE;
@@ -27,10 +28,14 @@ final class SlotScanner {
 
     SlotScanner(SlotSources sources) {
         this.sources = sources;
+        this.slices = new KeySlices(sources.slices, sources.maxRows);
     }
 
-    /** The first pending work of the kind, its delivered and claimed blocks removed. */
-    Optional<SlotWork> next(boolean fresh) {
+    /**
+     * Reads {@code system.parts} again if the last scan is older than the scan interval; the huge
+     * blocks found are left to their key slices.
+     */
+    void refresh() {
         long now = sources.clock.getAsLong();
         if (scannedAt == Long.MIN_VALUE || now - scannedAt >= sources.scanIntervalMs) {
             parts = sources.activeParts.get();
@@ -41,7 +46,16 @@ final class SlotScanner {
                             sources.closedSets,
                             (p, s) -> sources.book.progress(p, s));
             scannedAt = now;
+            slices.register(work, sources.book::progress);
         }
+    }
+
+    /**
+     * The first pending work of the kind, its delivered and claimed blocks and the blocks read in
+     * key slices removed.
+     */
+    Optional<SlotWork> next(boolean fresh) {
+        refresh();
         for (SlotWork w : work) {
             if (w.fresh() != fresh) {
                 continue;
@@ -50,7 +64,8 @@ final class SlotScanner {
             IntervalSet left =
                     Slots.toPositions(w.slot(), w.blocks())
                             .minus(sources.book.progress(w.partition(), w.slot()).positions())
-                            .minus(claimed.getOrDefault(key(w), IntervalSet.empty()));
+                            .minus(claimed.getOrDefault(key(w), IntervalSet.empty()))
+                            .minus(slices.positions(w.partition(), w.slot()));
             if (!left.isEmpty()) {
                 return Optional.of(
                         new SlotWork(
@@ -99,12 +114,54 @@ final class SlotScanner {
                 progress = progress.withBlock(block, closed);
             }
         }
+        return withFingerprints(progress, w.partSource());
+    }
+
+    /** The last slice of a huge block read from {@code read}: the block added to its slot. */
+    SlotProgress delivered(SlicedBlock block, Part read) {
+        SlotProgress progress =
+                sources.book
+                        .progress(block.partition(), block.slot())
+                        .withBlock(block.block(), sources.closedSets.apply(block.partition()));
+        return withFingerprints(progress, read);
+    }
+
+    /** A slice of a huge block is committed: the block is the slot's from now on. */
+    SlotProgress slicing(SlicedBlock block) {
+        return sources.book
+                .progress(block.partition(), block.slot())
+                .withSlicing(
+                        block.block(), block.hash(), sources.closedSets.apply(block.partition()));
+    }
+
+    SlotProgress progress(String partition, int slot) {
+        return sources.book.progress(partition, slot);
+    }
+
+    // with the fingerprint of a part as inserted it read, where block numbers can be reused
+    private SlotProgress withFingerprints(SlotProgress progress, Part read) {
         if (!sources.fingerprints) {
             return progress;
         }
-        return w.partSource().isAsInserted()
-                ? progress.withFingerprint(w.partSource(), parts)
+        return read.isAsInserted()
+                ? progress.withFingerprint(read, parts)
                 : progress.withFingerprints(parts);
+    }
+
+    KeySlices slices() {
+        return slices;
+    }
+
+    /** The active part of the last scan holding {@code block} of {@code partition}, if any. */
+    Optional<Part> holdingPart(String partition, long block) {
+        for (Part part : parts) {
+            if (part.partitionId().equals(partition)
+                    && part.minBlock() <= block
+                    && block <= part.maxBlock()) {
+                return Optional.of(part);
+            }
+        }
+        return Optional.empty();
     }
 
     long maxRows() {

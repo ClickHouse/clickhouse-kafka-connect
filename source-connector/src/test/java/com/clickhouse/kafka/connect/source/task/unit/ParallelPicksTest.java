@@ -171,7 +171,8 @@ class ParallelPicksTest {
                                 () -> now,
                                 1_000,
                                 maxRows,
-                                false)),
+                                false,
+                                new FakeSliceSources())),
                 p -> false);
     }
 

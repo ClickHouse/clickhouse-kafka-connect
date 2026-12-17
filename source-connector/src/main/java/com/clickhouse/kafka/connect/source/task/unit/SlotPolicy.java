@@ -46,10 +46,10 @@ final class SlotPolicy implements UnitPolicy {
     public ReadUnit readUnit(WorkItem item) {
         SlotWork w = work(item);
         if (w.fresh() && w.partRows() > scanner.maxRows()) {
-            // not cut into key slices yet: one transaction above W, held in memory until commit
+            // it couldn't be cut into key slices: one transaction above W, held until commit
             LOG.warn(
-                    "block {} of part {} has {} rows, read in one transaction above"
-                            + " max.rows.per.transaction",
+                    "block {} of part {} has {} rows and can't be cut into key slices, so it is"
+                            + " read in one transaction above max.rows.per.transaction",
                     w.blocks(),
                     w.part(),
                     w.partRows());

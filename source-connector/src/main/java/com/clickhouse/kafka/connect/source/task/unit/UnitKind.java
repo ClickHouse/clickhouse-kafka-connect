@@ -1,6 +1,9 @@
 package com.clickhouse.kafka.connect.source.task.unit;
 
-/** The four kinds of data unit (hld-v4 §2), with the order {@code poll()} takes them in. */
+/**
+ * The kinds of data unit (hld-v4 §2), with the order {@code poll()} takes them in: a huge new
+ * block's key slices come with the tiles (hld-v4 §6).
+ */
 public enum UnitKind {
     /** A key tile of the frozen plan, sweep 0. */
     SNAPSHOT_TILE(2, Coverage.MARKERS),
@@ -9,7 +12,9 @@ public enum UnitKind {
     /** A new block in its fresh part: the cheapest read, costlier once merged. */
     INCREMENTAL_FRESH(1, Coverage.OWN_PART),
     /** An undelivered block ClickHouse merged first, read from its holding part: the costliest. */
-    INCREMENTAL_MERGED_AWAY(3, Coverage.OWN_PART);
+    INCREMENTAL_MERGED_AWAY(3, Coverage.OWN_PART),
+    /** A key slice of a huge new block, read from the part holding the block. */
+    KEY_SLICE(2, Coverage.OWN_PART);
 
     private final int priority;
     private final Coverage coverage;

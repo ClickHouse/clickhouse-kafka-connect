@@ -1509,4 +1509,341 @@ class TaskLoopTest {
                 "converted on a reader thread");
         assertTrue(committedLast.isEmpty());
     }
+
+    // --- huge blocks in key slices ---
+
+    private static final String HUGE = "all_41_41_0";
+    private static final int HUGE_SLOT = Slots.slotOf(41);
+
+    private static SourceConfig smallW(SourceConfig base) {
+        Map<String, String> props = new HashMap<>(base.originalsStrings());
+        props.put("max.rows.per.transaction", "1000");
+        return new SourceConfig(props);
+    }
+
+    // block 41, 1,500 rows in three granules of 500 starting at id 0, 500, 1000: three slices at
+    // W = 1,000 (tiles planned to 900 rows)
+    private void hugeBlock(String... cuts) {
+        current = smallW(current);
+        metadata.parts.add(new Part(HUGE, "all", 41, 41, 0, 500L * cuts.length, "h"));
+        for (String cut : cuts) {
+            metadata.marks.add(new Mark(HUGE, 500, java.util.Optional.of(List.of(cut))));
+        }
+    }
+
+    private Plan slicePlanOfHuge() {
+        return new com.clickhouse.kafka.connect.source.plan.TilePlanner(1000)
+                .plan(
+                        "all",
+                        0,
+                        IntervalSet.of(41),
+                        List.of(List.of("id", "UInt64")),
+                        metadata.marks(metadata.parts, 1),
+                        Map.of(HUGE, "h"))
+                .get(0);
+    }
+
+    // what Connect keeps once the batch's transaction commits: the last value per key
+    private void committed(List<SourceRecord> batch) {
+        for (SourceRecord record : batch) {
+            offsets.commit(record.sourcePartition(), new HashMap<>(record.sourceOffset()));
+        }
+    }
+
+    private static Map<String, Object> sliceKey(int slice) {
+        return OffsetKeys.slice(TABLE, "all", HUGE_SLOT, 41, slice);
+    }
+
+    private static Map<String, Object> slicePlanKey(Plan plan) {
+        return OffsetKeys.slicePlan(TABLE, "all", HUGE_SLOT, 41, StoredPlan.of(plan).hash());
+    }
+
+    private static SlotProgress hugeSlot() {
+        return SlotProgress.empty("all", HUGE_SLOT);
+    }
+
+    private static List<KeyRange> ranges(List<ReadUnit> units) {
+        List<KeyRange> ranges = new ArrayList<>();
+        units.forEach(u -> ranges.add(u.range()));
+        return ranges;
+    }
+
+    private static List<KeyRange> ranges(Plan plan, int from) {
+        List<KeyRange> ranges = new ArrayList<>();
+        plan.units().subList(from, plan.units().size()).forEach(u -> ranges.add(u.range()));
+        return ranges;
+    }
+
+    @Test
+    void aBlockOverWIsReadInSlicesAndDeliveredWithTheLast() throws InterruptedException {
+        hugeBlock("0", "500", "1000");
+        Plan slices = slicePlanOfHuge();
+        assertEquals(3, slices.units().size());
+        String hash = StoredPlan.of(slices).hash();
+        TaskLoop loop = loop(slotsOnly(), u -> rows(u, 3));
+        Map<String, Object> slotKey = OffsetKeys.slot(TABLE, "all", HUGE_SLOT);
+        SlotProgress slicing = hugeSlot().withSlicing(41, hash, IntervalSet.empty());
+
+        List<SourceRecord> first = loop.poll();
+        assertEquals(List.of(slotKey, slicePlanKey(slices), sliceKey(0)), partitions(first));
+        assertEquals(OffsetCodec.encode(slicing), first.get(0).sourceOffset(), "opens the block");
+        assertEquals(
+                OffsetCodec.encode(
+                        com.clickhouse.kafka.connect.source.model.SliceProgress.done(hash, 3)),
+                first.get(2).sourceOffset());
+
+        List<SourceRecord> second = loop.poll();
+        assertEquals(List.of(slicePlanKey(slices), sliceKey(1), sliceKey(1)), partitions(second));
+        assertEquals(OffsetCodec.partial(), second.get(1).sourceOffset());
+
+        List<SourceRecord> last = loop.poll();
+        assertEquals(List.of(slicePlanKey(slices), slotKey, slotKey), partitions(last));
+        SlotProgress delivered =
+                slicing.withBlock(41, IntervalSet.empty())
+                        .withFingerprint(metadata.parts.get(0), metadata.parts);
+        assertEquals(OffsetCodec.encode(delivered), last.get(2).sourceOffset());
+        assertTrue(delivered.slicing().isEmpty());
+
+        now += 10_000;
+        assertNull(loop.poll(), "the block is delivered");
+        assertTrue(
+                reads.stream().allMatch(u -> u.kind() == ReadUnit.Kind.KEY_SLICE),
+                reads.toString());
+        assertEquals(ranges(slices, 0), ranges(reads));
+        assertEquals(List.of(HUGE, HUGE, HUGE), parts(reads));
+        assertEquals(3, committedLast.size());
+    }
+
+    @Test
+    void aRestartMidSlicesContinuesWithTheSamePlan() throws InterruptedException {
+        hugeBlock("0", "500", "1000");
+        Plan slices = slicePlanOfHuge();
+        TaskLoop before = loop(slotsOnly(), u -> rows(u, 3));
+        committed(before.poll());
+        before.stop();
+        // the index looks different now: a plan made again would cut elsewhere
+        metadata.marks.clear();
+        metadata.marks.add(new Mark(HUGE, 750, java.util.Optional.of(List.of("0"))));
+        metadata.marks.add(new Mark(HUGE, 750, java.util.Optional.of(List.of("700"))));
+        reads.clear();
+
+        TaskLoop after = loop(slotsOnly(), u -> rows(u, 3));
+        committed(after.poll());
+        List<SourceRecord> last = after.poll();
+        committed(last);
+        now += 10_000;
+        assertNull(after.poll());
+        assertEquals(ranges(slices, 1), ranges(reads), "the rest of the same plan, once each");
+        SlotProgress slot =
+                OffsetCodec.decodeSlot(
+                        OffsetKeys.slot(TABLE, "all", HUGE_SLOT),
+                        offsets.committed.get(OffsetKeys.slot(TABLE, "all", HUGE_SLOT)));
+        assertTrue(slot.contains(41));
+        assertTrue(slot.slicing().isEmpty());
+    }
+
+    @Test
+    void aMergeMidSlicesReadsTheRestFromTheHoldingPart() throws InterruptedException {
+        hugeBlock("0", "500", "1000");
+        Plan slices = slicePlanOfHuge();
+        String merged = "all_41_41_1";
+        TaskLoop loop =
+                loop(
+                        slotsOnly(),
+                        u -> {
+                            boolean gone =
+                                    u.part().orElseThrow().equals(HUGE)
+                                            && metadata.parts.stream()
+                                                    .noneMatch(p -> p.name().equals(HUGE));
+                            return gone
+                                    ? new ReadResult(List.of(), IntervalSet.of(41))
+                                    : rows(u, 3);
+                        });
+        assertNotNull(loop.poll());
+        metadata.parts.clear();
+        metadata.parts.add(new Part(merged, "all", 41, 41, 1, 1_500, "m"));
+        assertNull(loop.poll(), "the slice read from the part that went away is dropped");
+        assertNotNull(loop.poll());
+        List<SourceRecord> last = loop.poll();
+        assertNotNull(last);
+        now += 10_000;
+        assertNull(loop.poll());
+        assertTrue(
+                reads.stream().allMatch(u -> u.kind() == ReadUnit.Kind.KEY_SLICE),
+                reads.toString());
+        assertEquals(List.of(HUGE, HUGE, merged, merged), parts(reads));
+        List<KeyRange> expected = new ArrayList<>(ranges(slices, 0));
+        expected.add(1, slices.units().get(1).range());
+        assertEquals(expected, ranges(reads));
+        assertEquals(3, committedLast.size());
+        SlotProgress slot =
+                OffsetCodec.decodeSlot(
+                        OffsetKeys.slot(TABLE, "all", HUGE_SLOT),
+                        last.get(last.size() - 1).sourceOffset());
+        assertTrue(slot.contains(41));
+    }
+
+    @Test
+    void slicesOfOneBlockAreReadAtOnceAndCommittedInPickOrder() {
+        current = readers(CONFIG, 3);
+        hugeBlock("0", "500", "1000");
+        Plan slices = slicePlanOfHuge();
+        CountDownLatch together = new CountDownLatch(3);
+        TaskLoop loop =
+                loop(
+                        slotsOnly(),
+                        u -> {
+                            together.countDown();
+                            await(together);
+                            return rows(u, 3);
+                        });
+        assertTimeoutPreemptively(
+                LIMIT,
+                () -> {
+                    for (int poll = 0; poll < 3; poll++) {
+                        assertNotNull(loop.poll());
+                    }
+                });
+        assertEquals(
+                List.of(sliceKey(0), sliceKey(1), OffsetKeys.slot(TABLE, "all", HUGE_SLOT)),
+                partitions(committedLast));
+        assertEquals(3, reads.size());
+        assertEquals(
+                new java.util.HashSet<>(ranges(slices, 0)), new java.util.HashSet<>(ranges(reads)));
+    }
+
+    // I-14: nothing of a slice in a failed poll counts
+    @Test
+    void aFailedPollKeepsTheSliceAndItsBlockUndelivered() throws InterruptedException {
+        hugeBlock("0", "500", "1000");
+        AtomicBoolean broken = new AtomicBoolean(true);
+        TaskLoop loop =
+                loop(
+                        slotsOnly(),
+                        u -> {
+                            if (reads.size() == 2 && broken.getAndSet(false)) {
+                                return new ReadResult(
+                                        List.of(
+                                                new ReadRow(
+                                                        RowId.of("all", 41, 0),
+                                                        HUGE,
+                                                        List.of("not a number"))),
+                                        IntervalSet.empty());
+                            }
+                            return rows(u, 3);
+                        });
+        assertNotNull(loop.poll());
+        assertThrows(DataException.class, loop::poll);
+        assertNotNull(loop.poll());
+        assertNotNull(loop.poll());
+        assertEquals(3, committedLast.size());
+        Plan slices = slicePlanOfHuge();
+        List<KeyRange> expected = new ArrayList<>(ranges(slices, 0));
+        expected.add(1, slices.units().get(1).range());
+        assertEquals(expected, ranges(reads), "the failed slice is read again, and only it");
+    }
+
+    // I-21: an empty last slice commits nothing; the block is delivered in memory only, and a
+    // restart reads that slice again, never the others
+    @Test
+    void anEmptyLastSliceDeliversTheBlockInMemoryAndARestartReadsOnlyIt()
+            throws InterruptedException {
+        hugeBlock("0", "500", "1000");
+        Plan slices = slicePlanOfHuge();
+        KeyRange lastRange = slices.units().get(2).range();
+        Function<ReadUnit, ReadResult> source = u -> rows(u, u.range().equals(lastRange) ? 0 : 3);
+        TaskLoop loop = loop(slotsOnly(), source);
+        committed(loop.poll());
+        committed(loop.poll());
+        assertNull(loop.poll(), "nothing to send for an empty slice");
+        now += 10_000;
+        assertNull(loop.poll());
+        assertEquals(3, reads.size(), "delivered in memory, not read again");
+        loop.stop();
+
+        reads.clear();
+        TaskLoop after = loop(slotsOnly(), source);
+        assertNull(after.poll());
+        assertEquals(List.of(lastRange), ranges(reads));
+    }
+
+    // a slice of one row can't also name its block in the slot entry: a longer one goes first, and
+    // once the block is open a slice of one row carries its plan inline
+    @Test
+    void aFirstSliceOfOneRowGoesAfterOneThatOpensTheBlock() throws InterruptedException {
+        hugeBlock("0", "500", "1000");
+        Plan slices = slicePlanOfHuge();
+        KeyRange first = slices.units().get(0).range();
+        KeyRange third = slices.units().get(2).range();
+        TaskLoop loop =
+                loop(
+                        slotsOnly(),
+                        u -> rows(u, u.range().equals(first) || u.range().equals(third) ? 1 : 3));
+        Map<String, Object> slotKey = OffsetKeys.slot(TABLE, "all", HUGE_SLOT);
+        assertNull(loop.poll(), "too short to open the block");
+        List<SourceRecord> opening = loop.poll();
+        assertEquals(List.of(slotKey, slicePlanKey(slices), sliceKey(1)), partitions(opening));
+        List<SourceRecord> alone = loop.poll();
+        assertEquals(List.of(sliceKey(2)), partitions(alone));
+        assertEquals(StoredPlan.of(slices).json(), alone.get(0).sourceOffset().get("sp"));
+        List<SourceRecord> last = loop.poll();
+        assertEquals(List.of(slotKey), partitions(last));
+        assertTrue(OffsetCodec.decodeSlot(slotKey, last.get(0).sourceOffset()).contains(41));
+        now += 10_000;
+        assertNull(loop.poll());
+        assertEquals(List.of(first, slices.units().get(1).range(), third, first), ranges(reads));
+        assertEquals(3, committedLast.size());
+    }
+
+    // nothing of the block was committed and no slice can open it: the block is read whole
+    @Test
+    void aBlockWhoseSlicesAllReadOneRowIsReadWhole() throws InterruptedException {
+        hugeBlock("0", "500", "1000");
+        TaskLoop loop =
+                loop(slotsOnly(), u -> rows(u, u.kind() == ReadUnit.Kind.KEY_SLICE ? 1 : 3));
+        List<SourceRecord> sent = null;
+        for (int poll = 0; poll < 6 && sent == null; poll++) {
+            sent = loop.poll();
+        }
+        assertNotNull(sent);
+        assertEquals(ReadUnit.Kind.FRESH_PART, reads.get(reads.size() - 1).kind());
+        assertEquals(OffsetKeys.slot(TABLE, "all", HUGE_SLOT), sent.get(2).sourcePartition());
+        assertTrue(
+                OffsetCodec.decodeSlot(
+                                OffsetKeys.slot(TABLE, "all", HUGE_SLOT),
+                                sent.get(2).sourceOffset())
+                        .contains(41));
+        now += 10_000;
+        assertNull(loop.poll());
+        assertEquals(1, committedLast.size());
+    }
+
+    @Test
+    void aBlockBeingSlicedWithoutACommittedPlanStops() {
+        hugeBlock("0", "500", "1000");
+        String hash = StoredPlan.of(slicePlanOfHuge()).hash();
+        offsets.commit(
+                OffsetKeys.slot(TABLE, "all", HUGE_SLOT),
+                OffsetCodec.encode(hugeSlot().withSlicing(41, hash, IntervalSet.empty())));
+        TaskLoop loop = loop(slotsOnly(), u -> rows(u, 3));
+        IdentityConflictException e = assertThrows(IdentityConflictException.class, loop::poll);
+        assertTrue(e.getMessage().contains("41"), e.getMessage());
+        assertTrue(reads.isEmpty());
+    }
+
+    @Test
+    void slicesCommittedUnderAnotherPlanStop() throws InterruptedException {
+        hugeBlock("0", "500", "1000");
+        TaskLoop before = loop(slotsOnly(), u -> rows(u, 3));
+        committed(before.poll());
+        before.stop();
+        offsets.commit(
+                sliceKey(1),
+                OffsetCodec.encode(
+                        com.clickhouse.kafka.connect.source.model.SliceProgress.done(
+                                "0123456789abcdef0123456789abcdef", 3)));
+        TaskLoop after = loop(slotsOnly(), u -> rows(u, 3));
+        IdentityConflictException e = assertThrows(IdentityConflictException.class, after::poll);
+        assertTrue(e.getMessage().contains("disagree"), e.getMessage());
+    }
 }

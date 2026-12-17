@@ -18,6 +18,7 @@ public final class SlotSources {
     final long scanIntervalMs;
     final long maxRows;
     final boolean fingerprints;
+    final SliceSources slices;
 
     /**
      * @param closedSets the blocks every plan of a partition holds: the tiles own them
@@ -25,6 +26,7 @@ public final class SlotSources {
      * @param maxRows W
      * @param fingerprints whether slots keep the fingerprints of the parts they read: only where a
      *     block number can be reused (plain MergeTree)
+     * @param slices what a fresh part over W is cut into key slices from, and their offsets
      */
     public SlotSources(
             List<Integer> slots,
@@ -34,7 +36,9 @@ public final class SlotSources {
             LongSupplier clock,
             long scanIntervalMs,
             long maxRows,
-            boolean fingerprints) {
+            boolean fingerprints,
+            SliceSources slices) {
+        this.slices = slices;
         this.maxRows = maxRows;
         this.fingerprints = fingerprints;
         this.slots = List.copyOf(slots);

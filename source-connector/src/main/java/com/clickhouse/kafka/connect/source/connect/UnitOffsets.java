@@ -4,6 +4,7 @@ import com.clickhouse.kafka.connect.source.connect.offsets.OffsetCodec;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetKeys;
 import com.clickhouse.kafka.connect.source.connect.offsets.StoredPlan;
 import com.clickhouse.kafka.connect.source.model.Plan;
+import com.clickhouse.kafka.connect.source.model.SliceProgress;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.model.UnitProgress;
 import com.clickhouse.kafka.connect.source.task.unit.Commit;
@@ -16,7 +17,10 @@ import java.util.Map;
  * plan entry, its last the tile's done value, the others "partial"; a tile of one record carries
  * its plan inline. A tile that carries its whole sweep starts with every plan entry of the sweep
  * and the sweep entry instead. A slot unit's records carry the slot key, "partial" and then the
- * slot's new value. Every record has a real offset.
+ * slot's new value. A key slice's first record carries the slot entry naming its block as being
+ * sliced when it is the block's first, then its slice plan entry; its last the slice's value, or,
+ * for the block's last slice, the slot's new value with the block delivered. Every record has a
+ * real offset.
  */
 final class UnitOffsets {
 
@@ -66,6 +70,45 @@ final class UnitOffsets {
                 this.doneAlone = done;
                 this.recordsNeeded = 1;
                 break;
+            case SLICE:
+                SlotProgress after = commit.slotProgress();
+                StoredPlan slices = StoredPlan.of(commit.slicePlan());
+                Entry slotEntry =
+                        new Entry(
+                                OffsetKeys.slot(table, after.partition(), after.slot()),
+                                OffsetCodec.encode(after));
+                if (commit.lastSlice()) {
+                    this.unitKey = slotEntry.key;
+                    this.done = slotEntry.value;
+                    this.doneAlone = done;
+                } else {
+                    SliceProgress progressOfSlice =
+                            SliceProgress.done(slices.hash(), commit.rows());
+                    this.unitKey =
+                            OffsetKeys.slice(
+                                    table,
+                                    after.partition(),
+                                    after.slot(),
+                                    commit.block(),
+                                    commit.slice());
+                    this.done = OffsetCodec.encode(progressOfSlice);
+                    this.doneAlone = OffsetCodec.encode(progressOfSlice, slices);
+                }
+                if (commit.opensSlices()) {
+                    lead.add(slotEntry);
+                }
+                // with too few records for it, the slice's own value carries the plan inline
+                lead.add(
+                        new Entry(
+                                OffsetKeys.slicePlan(
+                                        table,
+                                        after.partition(),
+                                        after.slot(),
+                                        commit.block(),
+                                        slices.hash()),
+                                OffsetCodec.encodeSlicePlan(slices)));
+                this.recordsNeeded = commit.opensSlices() ? 2 : 1;
+                break;
             default:
                 throw new IllegalStateException("no offsets for a " + commit.kind() + " commit");
         }
@@ -90,7 +133,8 @@ final class UnitOffsets {
             return doneAlone;
         }
         if (record == records - 1) {
-            return done;
+            // the lead entries didn't all fit: the plan, last among them, goes inline
+            return records - 1 < lead.size() ? doneAlone : done;
         }
         return record < lead.size() ? lead.get(record).value : partial;
     }

@@ -59,9 +59,10 @@ import org.slf4j.LoggerFactory;
  *
  * <p>At most {@code reader.threads} units are held at once, the one being sent included (the pool
  * is filled only when {@code poll()} is called, after Connect committed the previous batch), so a
- * task holds about {@code reader.threads} × W rows. A unit known to hold more than W rows (a fresh
- * part, or a tile by its estimate) is read alone; a merged-away unit's size isn't known before it
- * is read.
+ * task holds about {@code reader.threads} × W rows. A huge new block is read in key slices of at
+ * most W rows, several at once. A unit known to hold more than W rows (a fresh part that couldn't
+ * be cut into slices, or a tile or slice by its estimate) is read alone; a merged-away unit's size
+ * isn't known before it is read.
  */
 public final class TaskLoop {
 
@@ -285,6 +286,12 @@ public final class TaskLoop {
                 commit.kind() == Commit.Kind.TILE ? sweeps.toCarry(commit.plan()) : List.of();
         UnitOffsets unitOffsets = new UnitOffsets(table, commit, carry);
         boolean tooFew = rows > 0 && rows < unitOffsets.recordsNeeded();
+        if (tooFew && commit.kind() == Commit.Kind.SLICE) {
+            // too short to name its block in the slot entry as well: another slice goes first
+            policy.postpone(item);
+            handling = null;
+            return null;
+        }
         boolean waitsForCarrier =
                 rows > 0 && commit.kind() == Commit.Kind.TILE && !sweeps.mayCommit(commit.plan());
         if (tooFew || waitsForCarrier) {
@@ -450,7 +457,8 @@ public final class TaskLoop {
                 clock::millis,
                 pollIntervalMs,
                 maxRows,
-                guards.fingerprintsSlots());
+                guards.fingerprintsSlots(),
+                new TaskSlices(table, metadata, offsets));
     }
 
     // as delivered so far, for the block-reuse check; nothing before the slots are loaded
