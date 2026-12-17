@@ -9,7 +9,6 @@ import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.MetadataSource;
 import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.Plan;
-import com.clickhouse.kafka.connect.source.model.ReadUnit;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.model.StartSet;
 import com.clickhouse.kafka.connect.source.plan.Backlog;
@@ -40,9 +39,9 @@ import org.slf4j.LoggerFactory;
 /**
  * The catch-up rounds each generation of task configs holds (hld-v4 §8.3 "Catch-up rounds"): the
  * committed rounds of every active partition, as committed; the rounds handed out last with nothing
- * committed, again, less any block a slot delivered or a committed sweep holds since; and a new
- * round for each partition whose backlog is due. New rounds are planned, and asked for by the
- * running check, at most once per {@code catchup.min.interval.ms}.
+ * committed, again, as they were, unless a slot delivered one of their blocks or a committed sweep
+ * holds one since; and a new round for each partition whose backlog is due. New rounds are planned,
+ * and asked for by the running check, at most once per {@code catchup.min.interval.ms}.
  *
  * <p>What the connector reads comes before Connect fences the tasks, so it is a hint: the tasks
  * check after fencing that no closed set holds a delivered block and that no committed round is
@@ -97,8 +96,9 @@ final class CatchUpPlanning {
 
     /**
      * The rounds to hand out again, before the snapshot is planned: every committed round of the
-     * active partitions, and the rounds handed out last that committed nothing, less the blocks a
-     * slot delivered or a committed round holds since (dropped when nothing is left).
+     * active partitions, and the rounds handed out last that committed nothing, unless a slot
+     * delivered one of their blocks or a committed round holds one since: such a round is dropped
+     * and its blocks go back to their slots ({@link #untouched}).
      *
      * @param handedOut the rounds the last task configs held
      * @throws IdentityConflictException if a committed round holds a block a slot delivered or
@@ -140,7 +140,7 @@ final class CatchUpPlanning {
                                                     committedSets.getOrDefault(
                                                             plan.partition(),
                                                             IntervalSet.empty())));
-            without(plan, taken).ifPresent(again::add);
+            untouched(plan, taken).ifPresent(again::add);
         }
         return new Rounds(committed, again, done);
     }
@@ -335,47 +335,27 @@ final class CatchUpPlanning {
         }
     }
 
-    /** The round less {@code taken}, keeping its tiles: they cover every key whatever the set. */
-    static Optional<Plan> without(Plan round, IntervalSet taken) {
+    /**
+     * The round as handed out, if none of its blocks was taken since; otherwise none, and its
+     * blocks go back to their slots. Only rounds with nothing committed come here, so dropping one
+     * changes no frozen plan, and the tasks' checks after fencing catch a round committed
+     * meanwhile. Its tiles were cut for the blocks it held: kept over fewer blocks, none of them
+     * may read enough rows to carry the round's entries, and the round would wait in every
+     * generation. What is left is a backlog again, and a round cut from it when due has tiles of
+     * its own blocks.
+     */
+    static Optional<Plan> untouched(Plan round, IntervalSet taken) {
         if (taken.isEmpty()) {
             return Optional.of(round);
         }
-        IntervalSet left = round.closedSet().minus(taken);
-        if (left.rangeCount() > ReadUnit.MAX_CLOSED_SET_RANGES) {
-            // nothing of it is committed, so its blocks simply go back to their slots
-            LOG.info(
-                    "catch-up round {} of partition {} is dropped: without blocks {} its closed set"
-                            + " has more than {} ranges",
-                    round.sweep(),
-                    round.partition(),
-                    taken,
-                    ReadUnit.MAX_CLOSED_SET_RANGES);
-            return Optional.empty();
-        }
-        if (left.isEmpty()) {
-            LOG.info(
-                    "catch-up round {} of partition {} is dropped: its slots delivered blocks {}"
-                            + " meanwhile, the rest is another sweep's",
-                    round.sweep(),
-                    round.partition(),
-                    taken);
-            return Optional.empty();
-        }
         LOG.info(
-                "catch-up round {} of partition {} is planned again without blocks {}, delivered"
-                        + " by their slots or another sweep's meanwhile",
+                "catch-up round {} of partition {} is dropped and its blocks go back to their"
+                        + " slots: blocks {} were delivered by their slots or are another sweep's"
+                        + " meanwhile",
                 round.sweep(),
                 round.partition(),
                 taken);
-        return Optional.of(
-                Plan.of(
-                        round.partition(),
-                        round.sweep(),
-                        round.index(),
-                        left,
-                        round.keyColumns(),
-                        round.units(),
-                        round.partFingerprints()));
+        return Optional.empty();
     }
 
     /** The rounds a generation hands out again, and the committed units nobody reads again. */
@@ -439,7 +419,7 @@ final class CatchUpPlanning {
                 rounds.add(plan);
             }
             for (Plan plan : again) {
-                without(
+                untouched(
                                 plan,
                                 plan.closedSet()
                                         .intersect(

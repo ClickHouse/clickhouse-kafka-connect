@@ -210,8 +210,8 @@ class CatchUpEosIT {
                     "catch-up race: "
                             + rounds(logs)
                             + " rounds planned, "
-                            + count(logs, "planned again without blocks")
-                            + " planned again, "
+                            + count(logs, "is dropped and its blocks go back to their slots")
+                            + " given back to the slots, "
                             + count(logs, "so it sends nothing until the connector plans again")
                             + " stale task starts");
         }

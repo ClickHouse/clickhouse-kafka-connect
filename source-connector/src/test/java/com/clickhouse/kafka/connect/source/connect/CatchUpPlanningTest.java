@@ -174,20 +174,58 @@ class CatchUpPlanningTest {
         assertEquals(2, rounds.get(1).sweep());
     }
 
-    // the race: the old generation's slots kept delivering until they were fenced
+    // the race: the old generation's slots kept delivering until they were fenced. Nothing of the
+    // round is committed, so its blocks go back to their slots rather than keep tiles cut for more
     @Test
-    void aRoundTheSlotsDeliveredIntoIsPlannedAgainWithoutThoseBlocks() {
+    void aRoundTheSlotsDeliveredIntoGoesBackToTheSlotsWhole() {
         snapshotDone();
         parts(2, 65);
-        Plan round = rounds(handedOut(4)).get(0);
+        rounds(handedOut(4));
         slotDelivered(5);
         slotDelivered(6);
         assertTrue(parts.reconfigurationReason().orElseThrow().contains("5-6"));
-        Plan again = rounds(handedOut(4)).get(0);
-        assertEquals(1, again.sweep());
-        assertEquals(IntervalSet.parse("2-4,7-65"), again.closedSet());
-        assertEquals(round.units(), again.units());
+        List<TaskAssignment> tasks = assignments(4);
+        assertEquals(List.of(), rounds(handedOut(4)));
+        for (TaskAssignment task : tasks) {
+            assertEquals(IntervalSet.of(1), task.closedSets().get("all"), task.toString());
+        }
         assertEquals(Optional.empty(), parts.reconfigurationReason());
+    }
+
+    // G-E review: two 1-row blocks left in two tiles could never carry the round's plan entry,
+    // sweep entry and unit (three records), so the round would wait in every generation
+    @Test
+    void aRoundTheSlotsDeliveredAllButTwoBlocksOfLeavesThemToTheSlots() {
+        snapshotDone();
+        parts(2, 65);
+        rounds(handedOut(4));
+        for (long b = 2; b <= 65; b++) {
+            if (b != 10 && b != 50) {
+                slotDelivered(b);
+            }
+        }
+        List<TaskAssignment> tasks = assignments(4);
+        assertEquals(List.of(), rounds(handedOut(4)));
+        for (TaskAssignment task : tasks) {
+            assertTrue(task.units().stream().noneMatch(u -> Plan.isRound(u.plan().sweep())));
+            assertEquals(IntervalSet.of(1), task.closedSets().get("all"), task.toString());
+        }
+    }
+
+    // what the slots left is a backlog again: a round cut from it has tiles of its own blocks
+    @Test
+    void aRoundTheSlotsDeliveredIntoIsCutAgainFromTheBacklogOnceDue() {
+        snapshotDone();
+        parts(2, 129);
+        Plan first = rounds(handedOut(4)).get(0);
+        slotDelivered(5);
+        slotDelivered(6);
+        now += 30_000;
+        List<Plan> again = rounds(handedOut(4));
+        assertEquals(1, again.size());
+        assertEquals(1, again.get(0).sweep());
+        assertEquals(IntervalSet.parse("2-4,7-129"), again.get(0).closedSet());
+        assertFalse(again.get(0).units().equals(first.units()), "tiles of its own blocks");
     }
 
     @Test
@@ -324,9 +362,10 @@ class CatchUpPlanningTest {
         assertEquals(Optional.empty(), parts.planStatus().reason());
     }
 
-    // removing every other block can make a round's closed set too many ranges for one read
+    // a round handed out again is the plan as handed out, or none: an uncommitted plan whose
+    // blocks shrank keeps no tiles cut for blocks it no longer holds
     @Test
-    void aRoundPlannedAgainIntoTooManyRangesIsDropped() {
+    void aRoundIsHandedOutAgainOnlyWhole() {
         Plan round =
                 Plan.of(
                         "all",
@@ -336,13 +375,7 @@ class CatchUpPlanningTest {
                         List.of(List.of("id", "UInt64")),
                         List.of(PlanUnit.tile(0, KeyRange.all(), 1_000)),
                         Map.of());
-        IntervalSet.Builder odd = IntervalSet.builder();
-        for (long b = 1; b <= 2_001; b += 2) {
-            odd.add(b, b);
-        }
-        assertEquals(Optional.empty(), CatchUpPlanning.without(round, odd.build()));
-        assertEquals(
-                IntervalSet.range(11, 3_000),
-                CatchUpPlanning.without(round, IntervalSet.range(1, 10)).orElseThrow().closedSet());
+        assertEquals(Optional.of(round), CatchUpPlanning.untouched(round, IntervalSet.empty()));
+        assertEquals(Optional.empty(), CatchUpPlanning.untouched(round, IntervalSet.range(1, 10)));
     }
 }
