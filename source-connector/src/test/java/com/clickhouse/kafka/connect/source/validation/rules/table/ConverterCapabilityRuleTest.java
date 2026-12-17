@@ -61,6 +61,59 @@ class ConverterCapabilityRuleTest {
     }
 
     @Test
+    void avroRefusesASecondTypeOfMapWithKeysThatArentTextAndNamesTheFirst() {
+        converter(AVRO);
+        column("m_i", "Map(Int32, String)");
+        column("m_s", "Map(String, Int32)");
+        column("m_d", "Map(Date, String)");
+        assertRefused("m_d", "column m_i holds another; set map.mode=entries");
+    }
+
+    @Test
+    void avroTakesMapsWithKeysThatArentTextOfOneType() {
+        converter(AVRO);
+        column("m_i", "Map(Int32, String)");
+        column("m_s", "Map(String, Int32)");
+        column("m_j", "Map(Int32, String)");
+        assertEquals(List.of(), problems());
+    }
+
+    @Test
+    void avroTellsMapsApartByTheirValuesToo() {
+        converter(AVRO);
+        column("m_i", "Map(Int32, String)");
+        column("m_n", "Map(Int32, Int64)");
+        assertRefused("m_n", "column m_i holds another");
+    }
+
+    @Test
+    void asEntriesAvroTakesMapsOfEveryKeyType() {
+        converter(AVRO);
+        settings.put("map.mode", "entries");
+        column("m_i", "Map(Int32, String)");
+        column("m_d", "Map(Date, String)");
+        assertEquals(List.of(), problems());
+    }
+
+    @Test
+    void theOtherConvertersTakeMapsOfEveryKeyType() {
+        converter(JSON_SCHEMA);
+        column("m_i", "Map(Int32, String)");
+        column("m_d", "Map(Date, String)");
+        assertEquals(List.of(), problems());
+    }
+
+    @Test
+    void anAvroKeyIsCheckedOnItsOwnColumnsOnly() {
+        converter(JSON_SCHEMA);
+        keyConverter(AVRO);
+        settings.put("record.key.columns", "id,m_d");
+        column("m_i", "Map(Int32, String)");
+        column("m_d", "Map(Date, String)");
+        assertEquals(List.of(), problems());
+    }
+
+    @Test
     void withoutItsOwnValueConverterTheColumnsAreLeftToTheSettingsRule() {
         column("f", "Float64");
         column("a", "Array(Array(Int32))");

@@ -171,7 +171,28 @@ class ConverterRoundTripIT {
         Set<String> valuesLost = valueLosses.keySet();
         assertEquals(valueLosses(converter, textModes), valuesLost, losses);
         assertEquals(labelLosses(converter, textModes), labelLosses.keySet(), losses);
-        assertEquals(valuesLost, refusedAtStart(converter, modes), losses);
+        assertEquals(
+                union(valuesLost, recordLosses(converter, textModes)),
+                refusedAtStart(converter, modes),
+                losses);
+    }
+
+    // the columns a converter can't write next to the record's other columns, which a test of one
+    // column at a time doesn't see (AvroMapEntriesIT)
+    static Set<String> recordLosses(ValueConverter converter, boolean textModes) {
+        switch (converter) {
+            case JSON_WITH_SCHEMAS:
+            case JSON_WITHOUT_SCHEMAS:
+            case JSON_SCHEMA:
+            case PROTOBUF:
+            case PROTOBUF_OPTIONAL_NULLABLES:
+                return Set.of();
+            case AVRO:
+                // a second type of Map with keys that aren't text (m_i's is the first)
+                return textModes ? Set.of() : Set.of("m_d");
+            default:
+                throw new IllegalArgumentException(converter.name());
+        }
     }
 
     // the columns the connector refuses to start with, set up to send through this converter

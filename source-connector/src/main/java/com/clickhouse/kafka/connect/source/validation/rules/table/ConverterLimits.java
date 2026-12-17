@@ -1,6 +1,9 @@
 package com.clickhouse.kafka.connect.source.validation.rules.table;
 
 import com.clickhouse.kafka.connect.source.config.SupportedConverter;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiFunction;
@@ -60,6 +63,82 @@ final class ConverterLimits {
                                                 converter.flag(OPTIONAL_FOR_NULLABLES, false)));
             default:
                 throw new IllegalStateException("no limits for " + supported);
+        }
+    }
+
+    /**
+     * Why {@code converter} can't write the column of {@code schema} in one record with {@code
+     * earlierColumns}, the record's columns before it (name → schema, in table order).
+     */
+    static Optional<String> inRecord(
+            RecordConverter converter, Schema schema, Map<String, Schema> earlierColumns) {
+        SupportedConverter supported = converter.converter();
+        switch (supported) {
+            case JSON:
+            case JSON_SCHEMA:
+            case PROTOBUF:
+                return Optional.empty();
+            case AVRO:
+                return avroMapEntries(schema, earlierColumns);
+            default:
+                throw new IllegalStateException("no limits for " + supported);
+        }
+    }
+
+    // Avro writes every Map whose keys aren't text as a list of records named
+    // io.confluent.connect.avro.MapEntry: a second type of them in one record redefines that name,
+    // and the converter fails at the first record. Two Maps of one type share the name.
+    private static Optional<String> avroMapEntries(
+            Schema column, Map<String, Schema> earlierColumns) {
+        List<Schema> own = new ArrayList<>();
+        collectMapEntries(column, own);
+        if (own.isEmpty()) {
+            return Optional.empty();
+        }
+        Schema kind = own.get(0);
+        String holder = "the column itself";
+        for (Map.Entry<String, Schema> earlier : earlierColumns.entrySet()) {
+            List<Schema> theirs = new ArrayList<>();
+            collectMapEntries(earlier.getValue(), theirs);
+            if (!theirs.isEmpty()) {
+                kind = theirs.get(0);
+                holder = "column " + earlier.getKey();
+                break;
+            }
+        }
+        for (Schema map : own) {
+            if (!map.equals(kind)) {
+                return Optional.of(
+                        "Avro names every Map whose keys aren't text MapEntry, so one record holds"
+                                + " only one type of them, and "
+                                + holder
+                                + " holds another; set map.mode=entries, or use the JSON or"
+                                + " Protobuf converter");
+            }
+        }
+        return Optional.empty();
+    }
+
+    // every Map in the schema that Avro writes as MapEntry records, depth first
+    private static void collectMapEntries(Schema schema, List<Schema> found) {
+        switch (schema.type()) {
+            case STRUCT:
+                schema.fields().forEach(f -> collectMapEntries(f.schema(), found));
+                return;
+            case ARRAY:
+                collectMapEntries(schema.valueSchema(), found);
+                return;
+            case MAP:
+                // Avro's own map takes required text keys only
+                if (schema.keySchema().type() != Schema.Type.STRING
+                        || schema.keySchema().isOptional()) {
+                    found.add(schema);
+                }
+                collectMapEntries(schema.keySchema(), found);
+                collectMapEntries(schema.valueSchema(), found);
+                return;
+            default:
+                return;
         }
     }
 
