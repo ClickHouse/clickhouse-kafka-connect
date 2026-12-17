@@ -26,7 +26,8 @@ class FaultInjectionValidationIT {
 
     private static final String PARTITIONED = " PARTITION BY intDiv(id, 1000000)";
     private static final long INSERT_ROWS = 50_000;
-    private static final Duration INSERT_PAUSE = Duration.ofMillis(200);
+    // about 100,000 rows a second, so a fault halfway through the inserts lands while they go on
+    private static final Duration INSERT_PAUSE = Duration.ofMillis(400);
     private static final Duration DOWN = Duration.ofSeconds(5);
     private static final Duration INSERTS_TIMEOUT = Duration.ofMinutes(30);
     private static final long INSERT_FROM = 1_000_000_000L;
@@ -69,6 +70,7 @@ class FaultInjectionValidationIT {
             insertInBlocks(run, 0, half, 250_000);
             run.configure(Map.of("tasks.max", "4"));
             long atFirst = run.awaitRecords(half / 4);
+            long insertedAtSecond;
             fault.accept(DOWN);
             run.note("first fault at " + atFirst + " records of " + half + " in the snapshot");
             try (BackgroundInserts inserts =
@@ -76,20 +78,24 @@ class FaultInjectionValidationIT {
                 ConnectStack.await(
                         INSERTS_TIMEOUT, () -> inserts.inserted() >= half / 2, "half the inserts");
                 long atSecond = run.records();
+                insertedAtSecond = inserts.inserted();
                 fault.accept(DOWN);
                 run.note(
-                        "second fault with "
-                                + inserts.inserted()
+                        "second fault began with "
+                                + insertedAtSecond
                                 + " of "
                                 + half
                                 + " inserted, at "
                                 + atSecond
-                                + " records; an insert failed: "
+                                + " records; "
+                                + inserts.inserted()
+                                + " inserted when it ended; an insert failed: "
                                 + (inserts.firstFailure() != null));
                 inserts.awaitDone(INSERTS_TIMEOUT);
             }
-            assertTrue(atFirst < half, "the first fault came after the snapshot");
             run.awaitExactCopy(name);
+            assertTrue(atFirst < half, "the first fault came after the snapshot");
+            assertTrue(insertedAtSecond < half, "the second fault came after the inserts");
         }
     }
 
@@ -134,12 +140,13 @@ class FaultInjectionValidationIT {
     }
 
     // stopped after a small snapshot, the table grows by the whole row count in 50,000-row
-    // blocks (past the default 104 blocks and 5.2M rows), and the resumed connector plans a round
+    // blocks, and the resumed connector plans a round. Rounds are planned per partition, so the
+    // table has one: the backlog must pass the default 104 blocks and 5.2M rows in a partition.
     @Test
     void anOutageBacklogIsReadAsACatchUpRoundExactlyOnce() {
         String name = "fault_outage_round";
         long rows = Validation.rows();
-        try (ValidationRun run = new ValidationRun(stack, clickhouse, name, PARTITIONED)) {
+        try (ValidationRun run = new ValidationRun(stack, clickhouse, name, "")) {
             run.insert(0, 100_000, 100_000);
             run.configure(Map.of("tasks.max", "4"));
             run.awaitRecords(100_000);
