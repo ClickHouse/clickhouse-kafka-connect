@@ -52,12 +52,16 @@ public final class TaskFactory {
             SourceTaskContext context,
             TransactionContext transactions,
             TaskEvents events) {
+        // the guards' cycle is retried as a whole, so they read the metadata as it is
         return new TaskLoop(
                 config,
                 TaskConfigs.decode(props),
                 parts.reads(),
                 parts.records(),
-                parts.metadata(),
+                RetriedMetadata.of(
+                        parts.metadata(),
+                        ReadRetries.executor(
+                                config.transientRetryTimeoutMs(), SourceConnectorException.class)),
                 context.offsetStorageReader(),
                 RuntimeGuards.of(
                         config,
