@@ -45,20 +45,30 @@ enum ValueConverter {
 
     /** The connector settings that pick this converter: {@code value.converter} and its own. */
     Map<String, String> connectorProps() {
+        return connectorProps(SchemaRegistry.url());
+    }
+
+    /** The same, with the Schema Registry at {@code registryUrl} (unused without one). */
+    Map<String, String> connectorProps(String registryUrl) {
         Map<String, String> props = new HashMap<>();
         props.put("value.converter", type.getName());
         settings.forEach((k, v) -> props.put("value.converter." + k, v));
         if (usesRegistry) {
-            props.put("value.converter." + REGISTRY_URL, SchemaRegistry.url());
+            props.put("value.converter." + REGISTRY_URL, registryUrl);
         }
         return props;
     }
 
     /** A value converter configured as Connect configures it from {@link #connectorProps()}. */
     Converter create() {
+        return create(SchemaRegistry.url());
+    }
+
+    /** The same, with the Schema Registry at {@code registryUrl} (unused without one). */
+    Converter create(String registryUrl) {
         Map<String, String> config = new HashMap<>(settings);
         if (usesRegistry) {
-            config.put(REGISTRY_URL, SchemaRegistry.url());
+            config.put(REGISTRY_URL, registryUrl);
         }
         Converter converter = factory.get();
         converter.configure(config, false);

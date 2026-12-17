@@ -46,7 +46,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class ConverterRoundTripIT {
 
-    private static final String COLUMNS =
+    static final String COLUMNS =
             "id Int32, b Bool, i8 Int8, u8 UInt8, i16 Int16, u16 UInt16, i32 Int32, u32 UInt32,"
                     + " i64 Int64, u64 UInt64, i128 Int128, u128 UInt128, i256 Int256,"
                     + " u256 UInt256, d32 Decimal(9, 2), d64 Decimal(18, 4),"
@@ -68,7 +68,7 @@ class ConverterRoundTripIT {
                     + " n_dt Nullable(Date), `my col` Int32, t_sp Tuple(`x y` Int32, b String),"
                     + " nst Nested(a Int32, b String), `1c` Int32";
 
-    private static final List<String> ROWS =
+    static final List<String> ROWS =
             List.of(
                     "(1, true, -128, 255, -32768, 65535, -2147483648, 4294967295,"
                             + " -9223372036854775808, 18446744073709551615,"
@@ -217,7 +217,7 @@ class ConverterRoundTripIT {
     }
 
     // the columns whose values a converter doesn't bring back exactly
-    private static Set<String> valueLosses(ValueConverter converter, boolean textModes) {
+    static Set<String> valueLosses(ValueConverter converter, boolean textModes) {
         switch (converter) {
             case JSON_WITH_SCHEMAS:
             case JSON_SCHEMA:
@@ -252,7 +252,7 @@ class ConverterRoundTripIT {
     }
 
     // the columns whose values come back exactly, but without the type label of their schema
-    private static Set<String> labelLosses(ValueConverter converter, boolean textModes) {
+    static Set<String> labelLosses(ValueConverter converter, boolean textModes) {
         switch (converter) {
             case JSON_WITH_SCHEMAS:
             case JSON_WITHOUT_SCHEMAS:
