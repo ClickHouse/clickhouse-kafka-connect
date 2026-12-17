@@ -183,4 +183,65 @@ class SlotProgressTest {
         assertTrue(slot5.fingerprintsAreCapped());
         assertEquals(Slots.blockAt(5, 1), slot5.lowestFingerprintedBlock().getAsLong());
     }
+
+    // a block waiting mid-slices behind tiles while newer blocks are read keeps its fingerprint
+    @Test
+    void aBlockBeingSlicedKeepsItsFingerprintPastTheCap() {
+        Part sliced = fresh(5, "h5");
+        SlotProgress slot5 =
+                SlotProgress.empty("202611", 5)
+                        .withSlicing(5, "sh", IntervalSet.empty())
+                        .withFingerprint(sliced, List.of(sliced));
+        List<Part> active = new ArrayList<>(List.of(sliced));
+        for (long q = 1; q <= SlotProgress.MAX_FINGERPRINTS + 1; q++) {
+            Part read = fresh(Slots.blockAt(5, q), "h" + q);
+            active.add(read);
+            slot5 =
+                    slot5.withBlock(read.minBlock(), IntervalSet.empty())
+                            .withFingerprint(read, active);
+        }
+        assertEquals("h5", slot5.fingerprints().get("202611_5_5_0"), "kept with its slices");
+        assertEquals(SlotProgress.MAX_FINGERPRINTS + 1, slot5.fingerprints().size());
+        assertFalse(
+                slot5.fingerprints().containsKey(fresh(Slots.blockAt(5, 1), "").name()),
+                "the oldest delivered block went");
+        assertTrue(slot5.fingerprintsAreCapped());
+        assertEquals(Slots.blockAt(5, 2), slot5.lowestFingerprintedBlock().getAsLong());
+        SlotProgress delivered = slot5.withBlock(5, IntervalSet.empty()).withFingerprints(active);
+        assertFalse(delivered.fingerprints().containsKey("202611_5_5_0"), "capped once delivered");
+    }
+
+    @Test
+    void aBlockBeingSlicedKeepsItsFingerprintWhenAMergeHoldsIt() {
+        Part sliced = fresh(5, "h5");
+        SlotProgress slot5 =
+                SlotProgress.empty("202611", 5)
+                        .withSlicing(5, "sh", IntervalSet.empty())
+                        .withFingerprint(sliced, List.of(sliced));
+        List<Part> merged = List.of(part("202611_1_9_1", 1, 9, 1));
+        assertEquals(Map.of("202611_5_5_0", "h5"), slot5.withFingerprints(merged).fingerprints());
+        assertEquals(
+                Map.of(),
+                slot5.withBlock(5, IntervalSet.empty()).withFingerprints(merged).fingerprints(),
+                "goes once the block is delivered");
+    }
+
+    // only delivered blocks' fingerprints are capped, so only they count for the cap
+    @Test
+    void theCapCountsOnlyDeliveredBlocks() {
+        Map<String, String> fingerprints = new java.util.HashMap<>();
+        Map<Long, String> slicing = new java.util.HashMap<>();
+        for (long q = 0; q < SlotProgress.MAX_FINGERPRINTS; q++) {
+            long block = Slots.blockAt(5, q);
+            fingerprints.put(fresh(block, "").name(), "h" + q);
+            if (q < 3) {
+                slicing.put(block, "sh" + q);
+            }
+        }
+        IntervalSet.Builder delivered = IntervalSet.builder();
+        delivered.add(3, SlotProgress.MAX_FINGERPRINTS - 1);
+        SlotProgress slot5 = SlotProgress.of("202611", 5, delivered.build(), fingerprints, slicing);
+        assertFalse(slot5.fingerprintsAreCapped(), "three of them are blocks being sliced");
+        assertEquals(Slots.blockAt(5, 3), slot5.lowestFingerprintedBlock().getAsLong());
+    }
 }

@@ -11,6 +11,7 @@ import java.util.Objects;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.stream.LongStream;
 
 /**
  * What one slot of a partition has delivered: its blocks, kept as slot positions (see {@link
@@ -26,7 +27,8 @@ import java.util.TreeMap;
  * <p>A huge block read in key slices is the slot's from its first committed slice: it is kept with
  * the hash of its slice plan until the last slice adds it to the delivered set, and every
  * closed-set check counts it as delivered, so no plan ever takes a block whose slices are part
- * done.
+ * done. Its fingerprint stays as long as it is being sliced, whatever the cap and whatever part
+ * holds it now: a reuse of its number must stop the task before the rest of its slices are read.
  */
 public final class SlotProgress {
 
@@ -35,6 +37,12 @@ public final class SlotProgress {
      * partition above {@code parts_to_throw_insert} (3,000 active parts by default), and slots
      * spread blocks evenly, so a slot holds about 190 active fresh parts at most: 1,000 leaves five
      * times that and keeps the value under about 60 KiB.
+     *
+     * <p>The blocks being sliced keep theirs on top of the cap. Their number is bounded: a task
+     * hands slices out block after block, so a block it opened stays open only while one of its
+     * slices is being read, or while it is the block whose slices are handed out next; that is at
+     * most {@code reader.threads} + 1 (5) per task, about 100 bytes each with its {@code ks} entry.
+     * (A block whose part is not visible is passed over and stays open meanwhile.)
      */
     public static final int MAX_FINGERPRINTS = 1_000;
 
@@ -135,32 +143,42 @@ public final class SlotProgress {
         ofPartition.forEach(part -> held.add(part.minBlock(), part.maxBlock()));
         IntervalSet heldBlocks = held.build();
         TreeMap<Long, String> byBlock = new TreeMap<>();
+        Map<String, String> kept = new TreeMap<>();
         for (String part : candidates.keySet()) {
             long block = PartName.parse(part).minBlock();
-            if (active.contains(part) || !heldBlocks.contains(block)) {
+            if (slicing.containsKey(block)) {
+                kept.put(part, candidates.get(part));
+            } else if (active.contains(part) || !heldBlocks.contains(block)) {
                 byBlock.put(block, part);
             }
         }
         while (byBlock.size() > MAX_FINGERPRINTS) {
             byBlock.pollFirstEntry();
         }
-        Map<String, String> kept = new TreeMap<>();
         byBlock.values().forEach(part -> kept.put(part, candidates.get(part)));
         return kept.equals(fingerprints)
                 ? this
                 : new SlotProgress(partition, slot, positions, Map.copyOf(kept), slicing);
     }
 
-    /** Whether older fingerprints may have gone to keep {@link #MAX_FINGERPRINTS}. */
+    /**
+     * Whether fingerprints of older delivered blocks may have gone to keep {@link
+     * #MAX_FINGERPRINTS}; the blocks being sliced keep theirs and don't count.
+     */
     public boolean fingerprintsAreCapped() {
-        return fingerprints.size() >= MAX_FINGERPRINTS;
+        return cappedFingerprintBlocks().count() >= MAX_FINGERPRINTS;
     }
 
-    /** The lowest block a fingerprint is kept for, if any. */
+    /** The lowest block not being sliced that a fingerprint is kept for, if any. */
     public OptionalLong lowestFingerprintedBlock() {
+        return cappedFingerprintBlocks().min();
+    }
+
+    // the blocks of the fingerprints the cap applies to
+    private LongStream cappedFingerprintBlocks() {
         return fingerprints.keySet().stream()
                 .mapToLong(part -> PartName.parse(part).minBlock())
-                .min();
+                .filter(block -> !slicing.containsKey(block));
     }
 
     /**

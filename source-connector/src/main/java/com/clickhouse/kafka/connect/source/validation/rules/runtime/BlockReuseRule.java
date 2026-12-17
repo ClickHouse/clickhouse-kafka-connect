@@ -25,8 +25,8 @@ import java.util.Optional;
  * <p>Each part as inserted (fresh, never mutated) at a block this task already delivered, or whose
  * key slices it has begun, must be the part it read: a slot's fingerprint, or the fingerprints of
  * the plan whose closed set holds the block. A changed hash, or a part where the slot read a merge
- * or the plan saw none, stops the task. Blocks below a slot's capped fingerprint list aren't
- * checked.
+ * or the plan saw none, stops the task. Delivered blocks below a slot's capped fingerprint list
+ * aren't checked; a block being sliced always is, as its fingerprint is never capped.
  *
  * <p>A merge can take the new part before a cycle sees it, so two more signs count: a block whose
  * read part an earlier cycle saw gone (its partition had other parts, nothing held the block) holds
@@ -104,7 +104,8 @@ final class BlockReuseRule extends AbstractRule<PollCycle> {
                     ? Optional.empty()
                     : Optional.of(changed("slot " + slot.slot() + " read", known, part));
         }
-        if (slot.fingerprintsAreCapped()
+        if (!slot.slicing().containsKey(block)
+                && slot.fingerprintsAreCapped()
                 && block < slot.lowestFingerprintedBlock().orElse(Long.MIN_VALUE)) {
             return Optional.empty();
         }

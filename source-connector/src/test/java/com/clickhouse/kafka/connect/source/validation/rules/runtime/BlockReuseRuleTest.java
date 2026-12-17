@@ -186,4 +186,44 @@ class BlockReuseRuleTest {
         events = List.of(new PartEvent(P + "_5_5_0", PartEvent.Type.NEW_PART, 1, 45));
         assertEquals(Optional.empty(), check());
     }
+
+    // the cap leaves out old delivered blocks only: a block being sliced is checked however old
+    @Test
+    void aBlockBeingSlicedBelowACappedListIsStillChecked() {
+        Part sliced = fresh(5, "h5");
+        SlotProgress slot5 =
+                SlotProgress.empty(P, 5)
+                        .withSlicing(5, "sh", IntervalSet.empty())
+                        .withFingerprint(sliced, List.of(sliced));
+        List<Part> reads = new ArrayList<>(List.of(sliced));
+        for (long q = 1; q <= SlotProgress.MAX_FINGERPRINTS + 1; q++) {
+            Part read = fresh(Slots.blockAt(5, q), "h" + q);
+            reads.add(read);
+            slot5 =
+                    slot5.withBlock(read.minBlock(), IntervalSet.empty())
+                            .withFingerprint(read, reads);
+        }
+        slots.add(slot5);
+        active.addAll(reads);
+        assertEquals(Optional.empty(), check());
+        active.set(0, fresh(5, "other"));
+        assertTrue(reuse().message().contains("block 5 "), "the new insert at the sliced block");
+    }
+
+    @Test
+    void aBlockBeingSlicedWithoutAFingerprintBelowACappedListStops() {
+        Map<String, String> fingerprints = new java.util.HashMap<>();
+        for (long q = 1; q <= SlotProgress.MAX_FINGERPRINTS; q++) {
+            fingerprints.put(fresh(Slots.blockAt(5, q), "").name(), "h" + q);
+        }
+        slots.add(
+                SlotProgress.of(
+                        P,
+                        5,
+                        IntervalSet.range(1, SlotProgress.MAX_FINGERPRINTS),
+                        fingerprints,
+                        Map.of(5L, "sh")));
+        active.add(fresh(5, "h5"));
+        assertTrue(reuse().message().contains("another part"));
+    }
 }
