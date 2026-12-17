@@ -2,6 +2,9 @@
 
 ## Bug Fixes
 
+* With `debeziumCDCEnabled=true`, a truncate event (`op=t`) and an event whose `before` or `after` struct is null are
+  now skipped. Before, they were written as a row with every column missing, so the insert failed the task on a column
+  without a default, or a row of NULLs and defaults was stored. (https://github.com/ClickHouse/clickhouse-kafka-connect/issues/880)
 * Fixed silent loss of fields whose ClickHouse column names contain `/` by preserving JSON escaping in
   DESCRIBE responses with both client V1 and V2. Existing support for escaped column comments is preserved.
   (https://github.com/ClickHouse/clickhouse-kafka-connect/issues/838)
