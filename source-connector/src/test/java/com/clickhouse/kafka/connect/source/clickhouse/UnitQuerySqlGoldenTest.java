@@ -76,6 +76,31 @@ class UnitQuerySqlGoldenTest {
                                         "202611",
                                         "202611_40_45_1",
                                         IntervalSet.parse("41,43-44"))));
+        out.append("-- key slice of a huge block, from the part holding it now\n")
+                .append(
+                        sql(
+                                orders,
+                                ReadUnit.keySlice(
+                                        "202611",
+                                        "202611_40_45_1",
+                                        42,
+                                        List.of("tenant", "ts"),
+                                        KeyRange.between(
+                                                List.of("7", "'2026-10-01 08:26:54'"),
+                                                false,
+                                                List.of("12")),
+                                        null)));
+        out.append("-- key slice of the NULL keys of a huge block\n")
+                .append(
+                        sql(
+                                orders,
+                                ReadUnit.keySlice(
+                                        "202611",
+                                        "202611_42_42_0",
+                                        42,
+                                        List.of("tenant"),
+                                        KeyRange.all(),
+                                        "isNull(tenant)")));
         UnitQuery shaped =
                 UnitQuery.of(
                         "d",

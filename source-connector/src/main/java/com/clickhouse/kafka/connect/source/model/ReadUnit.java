@@ -26,7 +26,12 @@ public final class ReadUnit {
         HINTED_TILE,
         FRESH_PART,
         /** Blocks a merge took before their slot read them, read from the part holding them. */
-        HOLDING_PART
+        HOLDING_PART,
+        /**
+         * One key slice of a huge block, read from the part holding the block now: its fresh part,
+         * or the part a merge moved it to.
+         */
+        KEY_SLICE
     }
 
     private final Kind kind;
@@ -149,6 +154,36 @@ public final class ReadUnit {
                 List.of());
     }
 
+    /**
+     * A key slice of {@code block}, read from {@code part} by the block's number and the slice's
+     * key range: the same rows whether the part is the block's fresh part or a merge holds it.
+     *
+     * @param keyColumns the sort-key expressions the range's values are compared with, in order
+     * @param extraPredicate a SQL condition for rows no key range covers, or null
+     */
+    public static ReadUnit keySlice(
+            String partition,
+            String part,
+            long block,
+            List<String> keyColumns,
+            KeyRange range,
+            String extraPredicate) {
+        PartName name = PartName.parse(part);
+        if (!name.partition().equals(partition) || !name.blocks().contains(block)) {
+            throw new IllegalArgumentException(
+                    part + " doesn't hold block " + block + " of " + partition);
+        }
+        return new ReadUnit(
+                Kind.KEY_SLICE,
+                partition,
+                IntervalSet.of(block),
+                keyColumns,
+                range,
+                extraPredicate,
+                part,
+                List.of());
+    }
+
     public Kind kind() {
         return kind;
     }
@@ -200,6 +235,14 @@ public final class ReadUnit {
                 return "fresh part " + part;
             case HOLDING_PART:
                 return "blocks " + requiredBlocks + " of " + part;
+            case KEY_SLICE:
+                return "key slice "
+                        + range
+                        + extraPredicate().map(p -> " " + p).orElse("")
+                        + " of block "
+                        + requiredBlocks
+                        + " in "
+                        + part;
             default:
                 throw new IllegalStateException("unit kind " + kind + " has no description");
         }

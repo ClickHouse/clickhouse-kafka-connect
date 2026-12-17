@@ -34,6 +34,9 @@ public class ReadUnitKindsTest {
                 return ReadUnit.freshPart(partition, partition + "_1_1_0", 1);
             case HOLDING_PART:
                 return ReadUnit.mergedAway(partition, partition + "_1_3_1", IntervalSet.of(2));
+            case KEY_SLICE:
+                return ReadUnit.keySlice(
+                        partition, partition + "_1_3_1", 2, List.of(), KeyRange.all(), null);
             default:
                 throw new IllegalStateException("no example of " + kind);
         }

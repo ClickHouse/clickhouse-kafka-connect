@@ -44,7 +44,14 @@ class UnitQueryTest {
         for (ReadUnit unit :
                 List.of(
                         ReadUnit.freshPart("202610", "202610_9_9_0", 9),
-                        ReadUnit.mergedAway("202610", "202610_1_9_1", IntervalSet.of(3)))) {
+                        ReadUnit.mergedAway("202610", "202610_1_9_1", IntervalSet.of(3)),
+                        ReadUnit.keySlice(
+                                "202610",
+                                "202610_9_9_0",
+                                9,
+                                List.of("tenant"),
+                                KeyRange.between(List.of("7"), false, List.of()),
+                                null))) {
             String marker = markerOf(query.statement(unit).sql());
             assertTrue(marker.endsWith(" AND __parts.active"), marker);
             assertFalse(marker.contains("remove_time"), marker);

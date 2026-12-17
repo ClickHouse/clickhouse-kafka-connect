@@ -77,6 +77,16 @@ final class UnitQuery {
                                 select.markers(
                                         ReadSql.MARKER_OF_PART, ReadSql.ACTIVE_AFTER_THE_SNAPSHOT));
                 break;
+            case KEY_SLICE:
+                params.put(ReadSql.PART_NAME, unit.part().orElseThrow());
+                // the block and the key range select the same rows in a fresh or a merged part
+                sql.append(ReadSql.IN_PART)
+                        .append(keyPredicate.sql(unit))
+                        .append(ReadSql.UNION_ALL)
+                        .append(
+                                select.markers(
+                                        ReadSql.MARKER_OF_PART, ReadSql.ACTIVE_AFTER_THE_SNAPSHOT));
+                break;
             case TILE:
                 sql.append(keyPredicate.sql(unit))
                         .append(ReadSql.UNION_ALL)
