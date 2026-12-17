@@ -102,6 +102,14 @@ class ParallelPicksTest {
     }
 
     @Test
+    void anAbandonedTileIsHandedOutAgain() {
+        UnitPolicy tiles = snapshot(p -> false, plan(0, 0, 1, 10));
+        WorkItem tile = tiles.next().orElseThrow();
+        tiles.abandon(tile);
+        assertEquals(List.of(tile), drain(tiles));
+    }
+
+    @Test
     void aPostponedTileGoesBehindTheOthersStillPending() {
         UnitPolicy tiles = snapshot(p -> false, plan(0, 0, 3, 10));
         WorkItem first = tiles.next().orElseThrow();

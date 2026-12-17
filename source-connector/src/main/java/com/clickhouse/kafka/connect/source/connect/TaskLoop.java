@@ -59,8 +59,9 @@ import org.slf4j.LoggerFactory;
  *
  * <p>At most {@code reader.threads} units are held at once, the one being sent included (the pool
  * is filled only when {@code poll()} is called, after Connect committed the previous batch), so a
- * task holds about {@code reader.threads} × W rows. A unit known to hold more than W rows is read
- * alone.
+ * task holds about {@code reader.threads} × W rows. A unit known to hold more than W rows (a fresh
+ * part, or a tile by its estimate) is read alone; a merged-away unit's size isn't known before it
+ * is read.
  */
 public final class TaskLoop {
 
@@ -269,7 +270,11 @@ public final class TaskLoop {
         if (read.isEmpty()) {
             policy.abandon(item);
             handling = null;
-            sleeper.sleep(COVERAGE_RETRY_MS);
+            // units already read go on at once; only an empty pool waits before parts are listed
+            // again
+            if (pool.isEmpty()) {
+                sleeper.sleep(COVERAGE_RETRY_MS);
+            }
             return null;
         }
         ConvertedRead<RowRecord> result = read.get();

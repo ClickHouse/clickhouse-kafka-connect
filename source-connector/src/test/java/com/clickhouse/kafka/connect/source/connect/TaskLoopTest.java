@@ -205,10 +205,15 @@ class TaskLoopTest {
                         transactions,
                         Failsafe.none(),
                         clock,
-                        ms -> now += ms,
+                        this::advance,
                         events);
         loops.add(loop);
         return loop;
+    }
+
+    // the sleeper: reader threads wait out coverage retries through it
+    private synchronized void advance(long ms) {
+        now += ms;
     }
 
     @AfterEach
@@ -1332,19 +1337,40 @@ class TaskLoopTest {
 
     // R25: a sweep's first tile committed carries its plans, so until then one tile is read at once
     @Test
-    void aSweepWaitingForItsCarrierIsReadOneTileAtATime() throws InterruptedException {
+    void aSweepWaitingForItsCarrierIsReadOneTileAtATime() {
         current = readers(CONFIG, 4);
         Plan first = tiles(0, 3);
         Plan second = tiles(1, 3);
-        TaskLoop loop = loop(Assignments.of(List.of(first, second), 1).get(0), u -> rows(u, 5));
-        List<SourceRecord> carrier = loop.poll();
-        assertEquals(1, reads.size(), "one tile until the sweep is carried");
-        assertEquals(OffsetKeys.sweep(TABLE, "all", 0), carrier.get(2).sourcePartition());
-        assertEquals(5, loop.poll().size());
-        assertEquals(5, reads.size(), "then four at once");
-        for (int poll = 0; poll < 4; poll++) {
-            assertEquals(5, loop.poll().size());
-        }
+        CountDownLatch another = new CountDownLatch(1);
+        AtomicBoolean carrying = new AtomicBoolean(true);
+        AtomicBoolean together = new AtomicBoolean();
+        TaskLoop loop =
+                loop(
+                        Assignments.of(List.of(first, second), 1).get(0),
+                        u -> {
+                            if (carrying.getAndSet(false)) {
+                                // the carrier's read: a tile handed out with it would start now
+                                try {
+                                    together.set(another.await(300, TimeUnit.MILLISECONDS));
+                                } catch (InterruptedException e) {
+                                    throw new IllegalStateException(e);
+                                }
+                            } else {
+                                another.countDown();
+                            }
+                            return rows(u, 5);
+                        });
+        assertTimeoutPreemptively(
+                LIMIT,
+                () -> {
+                    List<SourceRecord> carrier = loop.poll();
+                    assertEquals(
+                            OffsetKeys.sweep(TABLE, "all", 0), carrier.get(2).sourcePartition());
+                    for (int poll = 0; poll < 5; poll++) {
+                        assertEquals(5, loop.poll().size());
+                    }
+                });
+        assertTrue(!together.get(), "another tile of the sweep was read with its carrier");
         assertEquals(6, committedLast.size());
     }
 
@@ -1419,7 +1445,7 @@ class TaskLoopTest {
 
     // a value that can't be sent fails its read where it streams, not after the read
     @Test
-    void rowsAreConvertedOnTheReaderThread() {
+    void aValueThatCantBeConvertedFailsOnTheReaderThread() {
         current = readers(CONFIG, 2);
         TaskLoop loop =
                 loop(

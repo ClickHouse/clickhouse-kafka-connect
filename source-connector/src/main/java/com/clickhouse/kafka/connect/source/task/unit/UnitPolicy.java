@@ -55,9 +55,11 @@ public interface UnitPolicy {
     /**
      * The unit's read was incomplete and reading it again as it is can't help: a part read by name
      * went away. Nothing was delivered; the policy forgets the unit and finds its blocks again
-     * where they are now. By default the unit stays pending as it is.
+     * where they are now. By default the unit stays pending as it is, to be handed out again.
      */
-    default void abandon(WorkItem item) {}
+    default void abandon(WorkItem item) {
+        release(item);
+    }
 
     /**
      * The unit handed out wasn't delivered: its read was cancelled, or the poll failed. It is
