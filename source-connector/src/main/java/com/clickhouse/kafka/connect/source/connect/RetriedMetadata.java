@@ -13,6 +13,10 @@ import java.util.List;
  * task plans its next unit from are read in {@code poll()}, so a ClickHouse restart there must not
  * fail the task. A read is a query with no effect, so reading it again is always safe.
  *
+ * <p>The first answer is taken whole: a server that has just restarted, still loading its tables,
+ * holds a read of {@code system.parts} until the table is loaded, and never answers with the parts
+ * loaded so far ({@code ClickHouseRestartMetadataIT}).
+ *
  * <p>Throws as the decorated source does, after the retries: a stop and any failure that isn't
  * temporary at once, a temporary one once the retry budget is spent.
  */
