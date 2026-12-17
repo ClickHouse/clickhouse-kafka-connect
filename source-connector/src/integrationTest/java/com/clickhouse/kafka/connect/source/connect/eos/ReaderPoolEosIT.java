@@ -282,4 +282,53 @@ class ReaderPoolEosIT {
         }
         timed("inserts of 200 and of 25,000 rows at W = 1,000, restart", started);
     }
+
+    // the connector's committed offsets, as Connect lists them
+    private static JsonNode offsets(String name) {
+        return stack.get("/connectors/" + name + "/offsets").path("offsets");
+    }
+
+    // One insert of 600,000 rows at W = 1,000: about 670 key slices, read four at a time. Every
+    // task restarts mid-slices, then the block merges mid-slices; the rest come from the holding
+    // part, and every row arrives once.
+    @Test
+    void aHugeInsertInKeySlicesSurvivesATaskRestartAndAMergeMidSlices() {
+        long started = System.nanoTime();
+        long huge = 600_000;
+        String name = "pool-slices";
+        String table = table("pool_slices", "");
+        insert(table, 0, 1_000);
+        configure(name, "pool_slices", "snapshot_then_incremental", 2);
+        try (RowIdentityChecker.TopicTally tally = tally(name)) {
+            awaitRecords(name, tally, 1_000);
+            // the huge part must stay fresh until the merge below
+            clickhouse.execute("SYSTEM STOP MERGES " + table);
+            insert(table, 10_000_000L, huge);
+            long total = 1_000 + huge + 1_000;
+            awaitRecords(name, tally, 1_000 + 50_000);
+            long atRestart = tally.update();
+            stack.post("/connectors/" + name + "/restart?includeTasks=true&onlyFailed=false");
+            awaitRecords(name, tally, atRestart + 150_000);
+            long atMerge = tally.update();
+            insert(table, 20_000_000L, 1_000);
+            clickhouse.execute("SYSTEM START MERGES " + table);
+            clickhouse.execute("OPTIMIZE TABLE " + table + " FINAL");
+            awaitExactCopy(name, table, tally);
+            System.out.printf(
+                    "G-E slices: restart at %d records, merge at %d, of %d rows%n",
+                    atRestart, atMerge, total);
+            assertTrue(atMerge < total, "the merge came after the last slice: " + atMerge);
+        }
+        long sliceEntries = 0;
+        for (JsonNode entry : offsets(name)) {
+            if (entry.path("partition").has("sl")) {
+                sliceEntries++;
+            }
+        }
+        System.out.println("G-E slices: " + sliceEntries + " key slices committed");
+        assertTrue(sliceEntries > 100, "the huge insert wasn't read in key slices");
+        timed(
+                "one insert of 600,000 rows at W = 1,000, task restart and merge mid-slices",
+                started);
+    }
 }

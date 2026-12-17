@@ -12,9 +12,10 @@ worker's REST address.
   multiplies that copy by tasks and connectors.
 - **Heap for W.** Each task reads up to `reader.threads` units at once (default 2) and holds each
   one, up to `max.rows.per.transaction` (W) rows, until its transaction commits; the unit being
-  sent counts as one of them. Plan for about `reader.threads` × W rows per task. A unit known to be
-  larger than W (a single insert above W, or a key value with more than W rows) is read alone, so
-  it is never held together with others. With 4 tasks per worker, 2 readers and W = 100,000,
+  sent counts as one of them. Plan for about `reader.threads` × W rows per task. A single insert
+  above W is read in key slices of at most W rows, several at once. A unit still known to be larger
+  than W (a key value with more than W rows, or an insert that can't be cut, such as one on a table
+  without a usable sort key) is read alone, so it is never held together with others. With 4 tasks per worker, 2 readers and W = 100,000,
   narrow rows fit in 1 GB, ~1 KB rows need 2 GB.
 - **`scheduled.rebalance.max.delay.ms`.** After a worker is lost, its tasks pause for up to this
   long (5 minutes by default). Lower it if that pause is too long.
@@ -183,7 +184,8 @@ hot key value holds more than W rows, so one transaction will be larger than W.
 ## Offsets
 
 The offsets are the connector's whole progress: plan entries, the tiles of a snapshot done, each
-slot's delivered blocks, and the start entry of `mode=incremental`. They are in the connector's
+slot's delivered blocks (and, in `ks`, its huge blocks whose key slices are part done, with their
+slice plan and slices), and the start entry of `mode=incremental`. They are in the connector's
 offsets topic and readable over REST (Kafka Connect 3.6 and later, KIP-875):
 
 ```sh
