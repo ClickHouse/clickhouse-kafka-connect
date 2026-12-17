@@ -122,6 +122,48 @@ testing {
     }
 }
 
+// Review repros: one test per bug found by the 2026-12 LLM review (each fails until its bug is fixed).
+// Not part of `check`. They may use the unit and integration test helpers.
+//   ./gradlew :source-connector:reproTest [--tests <class>]
+testing {
+    suites {
+        register<JvmTestSuite>("reproTest") {
+            useJUnitJupiter(libs.versions.junitJupiter.get())
+            dependencies {
+                implementation(project())
+                implementation(libs.kafka.source.connect.api)
+                implementation(libs.clickhouse.client.v2.source)
+                implementation(libs.failsafe)
+                implementation(libs.testcontainers.clickhouse)
+                implementation(libs.testcontainers.kafka)
+                implementation(libs.jackson.databind)
+                implementation(libs.kafka.source.connect.json)
+                implementation("org.apache.kafka:kafka-clients") {
+                    version { strictly(libs.versions.kafkaSource.get()) }
+                }
+            }
+            targets.all {
+                testTask.configure {
+                    maxHeapSize = "3g"
+                    dependsOn(tasks.shadowJar)
+                    systemProperty("source.plugin.jar", tasks.shadowJar.get().archiveFile.get().asFile.absolutePath)
+                    filter.isFailOnNoMatchingTests = false
+                    testLogging {
+                        events("passed", "failed")
+                        exceptionFormat = TestExceptionFormat.FULL
+                    }
+                    outputs.upToDateWhen { false }
+                }
+            }
+        }
+    }
+}
+sourceSets["reproTest"].apply {
+    val helpers = sourceSets["test"].output + sourceSets["integrationTest"].output
+    compileClasspath += helpers
+    runtimeClasspath += helpers
+}
+
 // Gate G-F: the long end-to-end runs (crash matrix at 10M rows, injected faults, converters through
 // the worker, an upgrade between two builds), tagged "validation" in the integrationTest sources.
 //   ./gradlew :source-connector:validationTest [-Pvalidation.rows=N] [-Pvalidation.worker.heap=4g]
