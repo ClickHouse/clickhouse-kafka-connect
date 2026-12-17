@@ -108,7 +108,7 @@ final class TotalLossCheck {
                 return true;
             }
             for (SlotProgress slot : OffsetStore.slots(offsets, table, partition)) {
-                if (!slot.positions().isEmpty()) {
+                if (!slot.positions().isEmpty() || !slot.slicing().isEmpty()) {
                     LOG.info("total-loss tripwire: {} is committed", slot);
                     return true;
                 }

@@ -87,6 +87,21 @@ class TotalLossCheckTest {
         assertDoesNotThrow(this::start);
     }
 
+    // only the first slices of a huge block are committed: progress all the same
+    @Test
+    void committedSlicesOfABlockPass() {
+        topics.put("orders", OptionalLong.of(2));
+        offsets.commit(
+                OffsetKeys.slot(TABLE, "202611", 1),
+                OffsetCodec.encode(
+                        SlotProgress.empty("202611", 1)
+                                .withSlicing(
+                                        1,
+                                        "0123456789abcdef0123456789abcdef",
+                                        IntervalSet.empty())));
+        assertDoesNotThrow(this::start);
+    }
+
     @Test
     void aCommittedStartEntryPasses() {
         topics.put("orders.control", OptionalLong.of(2));

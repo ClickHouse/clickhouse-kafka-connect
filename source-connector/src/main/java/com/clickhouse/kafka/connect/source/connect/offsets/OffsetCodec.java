@@ -4,8 +4,10 @@ import com.clickhouse.kafka.connect.source.error.IdentityConflictException;
 import com.clickhouse.kafka.connect.source.error.PartialCommitException;
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.Plan;
+import com.clickhouse.kafka.connect.source.model.PlanUnit;
 import com.clickhouse.kafka.connect.source.model.SliceProgress;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
+import com.clickhouse.kafka.connect.source.model.Slots;
 import com.clickhouse.kafka.connect.source.model.StartSet;
 import com.clickhouse.kafka.connect.source.model.StreamCursor;
 import com.clickhouse.kafka.connect.source.model.UnitProgress;
@@ -137,16 +139,44 @@ public final class OffsetCodec {
                                 : StreamCursor.at(planHash, position));
     }
 
+    /**
+     * A slot's value; {@code ks} only while blocks are being sliced, so other values don't change.
+     */
     public static Map<String, Object> encode(SlotProgress slot) {
         Map<String, Object> value = value(DONE);
         value.put("dl", slot.positions().toString());
         value.put("fp", PlanJson.writeStrings(slot.fingerprints()));
+        if (!slot.slicing().isEmpty()) {
+            Map<String, String> slicing = new TreeMap<>();
+            slot.slicing().forEach((block, hash) -> slicing.put(Long.toString(block), hash));
+            value.put("ks", PlanJson.writeStrings(slicing));
+        }
         return value;
     }
 
-    /** The partition and slot come from the key. */
+    /**
+     * The partition and slot come from the key. A block being sliced must be one of the slot's, not
+     * delivered, with a well-formed slice plan hash.
+     */
     public static SlotProgress decodeSlot(Map<String, ?> key, Map<String, ?> value) {
-        checked(key, value, Set.of("dl", "fp"), DONE);
+        checked(key, value, Set.of("dl", "fp", "ks"), DONE);
+        Map<Long, String> slicing = new TreeMap<>();
+        if (value.containsKey("ks")) {
+            readable(
+                            key,
+                            "blocks being sliced",
+                            () -> PlanJson.readStrings(string(key, value, "ks")))
+                    .forEach(
+                            (block, hash) -> {
+                                if (!PlanHash.FORMAT.matcher(hash).matches()) {
+                                    throw new IdentityConflictException(
+                                            "slice plan hash " + hash + " unreadable for " + key);
+                                }
+                                slicing.put(
+                                        readable(key, "sliced block", () -> Long.parseLong(block)),
+                                        hash);
+                            });
+        }
         return readable(
                 key,
                 "slot progress",
@@ -155,7 +185,8 @@ public final class OffsetCodec {
                                 string(key, key, "p"),
                                 Math.toIntExact(number(key, key, "slot")),
                                 IntervalSet.parse(string(key, value, "dl")),
-                                PlanJson.readStrings(string(key, value, "fp"))));
+                                PlanJson.readStrings(string(key, value, "fp")),
+                                slicing));
     }
 
     public static Map<String, Object> encode(SliceProgress slice) {
@@ -165,12 +196,49 @@ public final class OffsetCodec {
         return value;
     }
 
-    public static SliceProgress decodeSlice(Map<String, ?> key, Map<String, ?> value) {
-        checked(key, value, Set.of("sh", "rows"), DONE);
-        return readable(
-                key,
-                "slice progress",
-                () -> SliceProgress.done(string(key, value, "sh"), number(key, value, "rows")));
+    /** A slice of a single record also carries its slice plan: one record can carry one offset. */
+    public static Map<String, Object> encode(SliceProgress slice, StoredPlan inlinePlan) {
+        if (!slice.slicePlanHash().equals(inlinePlan.hash())) {
+            throw new IllegalArgumentException(slice + " isn't a slice of " + inlinePlan);
+        }
+        Map<String, Object> value = encode(slice);
+        value.put("sp", inlinePlan.json());
+        return value;
+    }
+
+    /** A slice's progress and the slice plan it carries, checked against its hash and key. */
+    public static DecodedSlice decodeSlice(Map<String, ?> key, Map<String, ?> value) {
+        checked(key, value, Set.of("sh", "rows", "sp"), DONE);
+        SliceProgress slice =
+                readable(
+                        key,
+                        "slice progress",
+                        () ->
+                                SliceProgress.done(
+                                        string(key, value, "sh"), number(key, value, "rows")));
+        StoredPlan plan = value.containsKey("sp") ? parsePlan(key, string(key, value, "sp")) : null;
+        if (plan != null) {
+            checkSlicePlan(key, plan, slice.slicePlanHash());
+        }
+        return new DecodedSlice(slice, plan);
+    }
+
+    /** The slice plan entry of a huge block. */
+    public static Map<String, Object> encodeSlicePlan(StoredPlan slicePlan) {
+        Map<String, Object> value = value(DONE);
+        value.put("sp", slicePlan.json());
+        return value;
+    }
+
+    /**
+     * Reads a slice plan key's value: the stored JSON must hash to the key's {@code sh} and be a
+     * slice plan of the key's block.
+     */
+    public static StoredPlan decodeSlicePlan(Map<String, ?> key, Map<String, ?> value) {
+        checked(key, value, Set.of("sp"), DONE);
+        StoredPlan plan = parsePlan(key, string(key, value, "sp"));
+        checkSlicePlan(key, plan, string(key, key, "sh"));
+        return plan;
     }
 
     public static Map<String, Object> encode(StartSet start) {
@@ -258,6 +326,24 @@ public final class OffsetCodec {
         }
     }
 
+    // a slice plan is one plan of tiles over the key's block alone, which belongs to the key's slot
+    private static void checkSlicePlan(Map<String, ?> key, StoredPlan stored, String hash) {
+        Plan plan = stored.plan();
+        long block = number(key, key, "blk");
+        boolean ofTheBlock =
+                plan.partition().equals(key.get("p"))
+                        && plan.sweep() == Plan.SNAPSHOT_SWEEP
+                        && plan.index() == 0
+                        && plan.closedSet().equals(IntervalSet.of(block))
+                        && Slots.slotOf(block) == number(key, key, "slot")
+                        && !plan.units().isEmpty()
+                        && plan.units().stream().allMatch(u -> u.kind() == PlanUnit.Kind.TILE);
+        if (!stored.hash().equals(hash) || !ofTheBlock) {
+            throw new IdentityConflictException(
+                    "stored slice plan " + stored + " doesn't match its key " + key);
+        }
+    }
+
     private static StoredPlan parsePlan(Map<String, ?> key, String json) {
         try {
             return StoredPlan.parse(json);
@@ -295,6 +381,25 @@ public final class OffsetCodec {
     private static IdentityConflictException unreadable(
             Map<String, ?> key, String what, RuntimeException cause) {
         return new IdentityConflictException(what + " unreadable for " + key, cause);
+    }
+
+    /** A slice's progress and, for a slice of a single record, the slice plan it carries. */
+    public static final class DecodedSlice {
+        private final SliceProgress slice;
+        private final StoredPlan inlinePlan;
+
+        private DecodedSlice(SliceProgress slice, StoredPlan inlinePlan) {
+            this.slice = slice;
+            this.inlinePlan = inlinePlan;
+        }
+
+        public SliceProgress slice() {
+            return slice;
+        }
+
+        public Optional<StoredPlan> inlinePlan() {
+            return Optional.ofNullable(inlinePlan);
+        }
     }
 
     /** A unit's progress and, for a unit of a single record, the plan it carries. */

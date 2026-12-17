@@ -22,6 +22,11 @@ import java.util.TreeMap;
  * part was lost shows up as a changed or unknown part ({@code REUSE}). It goes once a merge or a
  * mutation holds the block; it stays while no active part holds it (a table being reloaded shows no
  * parts for a moment).
+ *
+ * <p>A huge block read in key slices is the slot's from its first committed slice: it is kept with
+ * the hash of its slice plan until the last slice adds it to the delivered set, and every
+ * closed-set check counts it as delivered, so no plan ever takes a block whose slices are part
+ * done.
  */
 public final class SlotProgress {
 
@@ -37,17 +42,48 @@ public final class SlotProgress {
     private final int slot;
     private final IntervalSet positions;
     private final Map<String, String> fingerprints;
+    private final Map<Long, String> slicing;
 
     private SlotProgress(
-            String partition, int slot, IntervalSet positions, Map<String, String> fingerprints) {
+            String partition,
+            int slot,
+            IntervalSet positions,
+            Map<String, String> fingerprints,
+            Map<Long, String> slicing) {
         this.partition = Objects.requireNonNull(partition);
         this.slot = slot;
         this.positions = Objects.requireNonNull(positions);
         this.fingerprints = fingerprints;
+        this.slicing = slicing;
     }
 
     public static SlotProgress empty(String partition, int slot) {
-        return new SlotProgress(partition, slot, IntervalSet.empty(), Map.of());
+        return new SlotProgress(partition, slot, IntervalSet.empty(), Map.of(), Map.of());
+    }
+
+    /**
+     * @param slicing the slot's blocks with committed key slices, by block, with their slice plan's
+     *     hash
+     * @throws IllegalArgumentException if a fingerprint isn't keyed by a part name, or a block
+     *     being sliced isn't one of this slot's or is delivered already
+     */
+    public static SlotProgress of(
+            String partition,
+            int slot,
+            IntervalSet positions,
+            Map<String, String> fingerprints,
+            Map<Long, String> slicing) {
+        SlotProgress progress = of(partition, slot, positions, fingerprints);
+        for (Map.Entry<Long, String> block : slicing.entrySet()) {
+            long number = block.getKey();
+            if (Slots.slotOf(number) != slot || positions.contains(Slots.position(number))) {
+                throw new IllegalArgumentException(
+                        "block " + number + " can't be sliced by slot " + slot + ": " + positions);
+            }
+            Objects.requireNonNull(block.getValue());
+        }
+        return new SlotProgress(
+                partition, slot, positions, progress.fingerprints, Map.copyOf(slicing));
     }
 
     /**
@@ -63,7 +99,7 @@ public final class SlotProgress {
                             });
         }
         return new SlotProgress(
-                partition, slot, positions, Map.copyOf(new TreeMap<>(fingerprints)));
+                partition, slot, positions, Map.copyOf(new TreeMap<>(fingerprints)), Map.of());
     }
 
     /**
@@ -112,7 +148,7 @@ public final class SlotProgress {
         byBlock.values().forEach(part -> kept.put(part, candidates.get(part)));
         return kept.equals(fingerprints)
                 ? this
-                : new SlotProgress(partition, slot, positions, Map.copyOf(kept));
+                : new SlotProgress(partition, slot, positions, Map.copyOf(kept), slicing);
     }
 
     /** Whether older fingerprints may have gone to keep {@link #MAX_FINGERPRINTS}. */
@@ -134,24 +170,93 @@ public final class SlotProgress {
      * @throws IdentityConflictException if the block belongs to another slot or to a plan
      */
     public SlotProgress withBlock(long block, IntervalSet closedSets) {
+        requireClaimable(block, closedSets);
+        long position = Slots.position(block);
+        if (positions.contains(position)) {
+            return this;
+        }
+        Map<Long, String> stillSlicing = slicing;
+        if (slicing.containsKey(block)) {
+            Map<Long, String> left = new HashMap<>(slicing);
+            left.remove(block);
+            stillSlicing = Map.copyOf(left);
+        }
+        return new SlotProgress(
+                partition, slot, positions.with(position), fingerprints, stillSlicing);
+    }
+
+    /**
+     * This progress with {@code block} being read in key slices of the plan {@code slicePlanHash}:
+     * a slice of it is committed, the block isn't delivered yet.
+     *
+     * @param closedSets the blocks of every plan of the partition
+     * @throws IdentityConflictException if the block belongs to another slot or to a plan, is
+     *     delivered already, or is being sliced by another plan
+     */
+    public SlotProgress withSlicing(long block, String slicePlanHash, IntervalSet closedSets) {
+        requireClaimable(block, closedSets);
+        if (positions.contains(Slots.position(block))) {
+            throw claim(block, "is delivered already, so it has no slices left");
+        }
+        String current = slicing.get(block);
+        if (slicePlanHash.equals(current)) {
+            return this;
+        }
+        if (current != null) {
+            throw claim(block, "is being sliced by plan " + current + ", not " + slicePlanHash);
+        }
+        Map<Long, String> more = new HashMap<>(slicing);
+        more.put(block, slicePlanHash);
+        return new SlotProgress(partition, slot, positions, fingerprints, Map.copyOf(more));
+    }
+
+    private void requireClaimable(long block, IntervalSet closedSets) {
         if (Slots.slotOf(block) != slot) {
             throw claim(block, "belongs to slot " + Slots.slotOf(block));
         }
         if (closedSets.contains(block)) {
             throw claim(block, "is in a closed set, so a tile delivers it");
         }
-        long position = Slots.position(block);
-        return positions.contains(position)
-                ? this
-                : new SlotProgress(partition, slot, positions.with(position), fingerprints);
     }
 
     /**
-     * The delivered blocks that lie in {@code blocks}: only the overlap is put in block space, so a
-     * long delivered history costs its ranges.
+     * The blocks in {@code blocks} that are this slot's: delivered, or being sliced. Only the
+     * overlap is put in block space, so a long delivered history costs its ranges.
      */
     public IntervalSet deliveredWithin(IntervalSet blocks) {
-        return Slots.toBlocks(slot, Slots.positionsWithin(slot, blocks).intersect(positions));
+        IntervalSet delivered =
+                Slots.toBlocks(slot, Slots.positionsWithin(slot, blocks).intersect(positions));
+        if (slicing.isEmpty()) {
+            return delivered;
+        }
+        IntervalSet.Builder sliced = IntervalSet.builder();
+        new TreeMap<>(slicing)
+                .keySet()
+                .forEach(
+                        block -> {
+                            if (blocks.contains(block)) {
+                                sliced.add(block, block);
+                            }
+                        });
+        return delivered.union(sliced.build());
+    }
+
+    /** The positions of the blocks being sliced, in slot space. */
+    public IntervalSet slicingPositions() {
+        IntervalSet.Builder sliced = IntervalSet.builder();
+        new TreeMap<>(slicing)
+                .keySet()
+                .forEach(
+                        block -> {
+                            long position = Slots.position(block);
+                            sliced.add(position, position);
+                        });
+        return sliced.build();
+    }
+
+    /** The blocks with committed key slices and not delivered yet, with their slice plan's hash. */
+    public Map<Long, String> slicing() {
+        return slicing;
     }
 
     public boolean contains(long block) {
@@ -201,16 +306,23 @@ public final class SlotProgress {
         return slot == other.slot
                 && partition.equals(other.partition)
                 && positions.equals(other.positions)
-                && fingerprints.equals(other.fingerprints);
+                && fingerprints.equals(other.fingerprints)
+                && slicing.equals(other.slicing);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(partition, slot, positions, fingerprints);
+        return Objects.hash(partition, slot, positions, fingerprints, slicing);
     }
 
     @Override
     public String toString() {
-        return "slot " + slot + " of " + partition + ": " + positions;
+        return "slot "
+                + slot
+                + " of "
+                + partition
+                + ": "
+                + positions
+                + (slicing.isEmpty() ? "" : ", slicing " + new TreeMap<>(slicing).keySet());
     }
 }

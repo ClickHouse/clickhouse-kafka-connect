@@ -77,7 +77,12 @@ public final class Backlog {
                     Slots.positionsWithin(slot, blocks).minus(Slots.positionsWithin(slot, owned)));
         }
         for (SlotProgress progress : delivered) {
-            pending.set(progress.slot(), pending.get(progress.slot()).minus(progress.positions()));
+            // a block being sliced is its slot's to finish
+            pending.set(
+                    progress.slot(),
+                    pending.get(progress.slot())
+                            .minus(progress.positions())
+                            .minus(progress.slicingPositions()));
         }
         List<PartBacklog> backlog = new ArrayList<>();
         for (Part part : sorted) {

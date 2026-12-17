@@ -13,6 +13,7 @@ import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.PlanUnit;
 import com.clickhouse.kafka.connect.source.model.SliceProgress;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
+import com.clickhouse.kafka.connect.source.model.Slots;
 import com.clickhouse.kafka.connect.source.model.StartSet;
 import com.clickhouse.kafka.connect.source.model.StreamCursor;
 import com.clickhouse.kafka.connect.source.model.UnitProgress;
@@ -103,7 +104,145 @@ class OffsetCodecTest {
     @Test
     void sliceProgressRoundTrip() {
         SliceProgress done = SliceProgress.done("cd34", 100_000);
-        assertEquals(done, OffsetCodec.decodeSlice(KEY, OffsetCodec.encode(done)));
+        assertEquals(done, OffsetCodec.decodeSlice(KEY, OffsetCodec.encode(done)).slice());
+    }
+
+    private static final long HUGE_BLOCK = 661;
+    private static final int HUGE_SLOT = Slots.slotOf(HUGE_BLOCK);
+
+    private static Plan slicePlan(long block, int slices) {
+        List<PlanUnit> list = new ArrayList<>();
+        for (int i = 0; i < slices; i++) {
+            list.add(
+                    PlanUnit.tile(
+                            i,
+                            KeyRange.between(
+                                    i == 0 ? List.of() : List.of(String.valueOf(i)),
+                                    false,
+                                    i == slices - 1 ? List.of() : List.of(String.valueOf(i + 1))),
+                            90_000));
+        }
+        return Plan.of(
+                "202611",
+                0,
+                0,
+                IntervalSet.of(block),
+                List.of(List.of("id", "UInt64")),
+                list,
+                Map.of("202611_" + block + "_" + block + "_0", "f1"));
+    }
+
+    @Test
+    void slicePlanRoundTripsAndMustMatchItsKey() {
+        StoredPlan entry = StoredPlan.of(slicePlan(HUGE_BLOCK, 3));
+        Map<String, Object> key =
+                OffsetKeys.slicePlan("shop.orders", "202611", HUGE_SLOT, HUGE_BLOCK, entry.hash());
+        Map<String, Object> value = OffsetCodec.encodeSlicePlan(entry);
+        assertEquals(Map.of("v", 1L, "s", "done", "sp", entry.json()), value);
+        assertEquals(entry, OffsetCodec.decodeSlicePlan(key, value));
+        StoredPlan other = StoredPlan.of(slicePlan(HUGE_BLOCK, 4));
+        StoredPlan otherBlock = StoredPlan.of(slicePlan(HUGE_BLOCK + 16, 3));
+        for (Map<String, Object> wrong :
+                List.of(
+                        OffsetKeys.slicePlan(
+                                "shop.orders", "202611", HUGE_SLOT, HUGE_BLOCK, other.hash()),
+                        OffsetKeys.slicePlan(
+                                "shop.orders", "202612", HUGE_SLOT, HUGE_BLOCK, entry.hash()),
+                        OffsetKeys.slicePlan(
+                                "shop.orders",
+                                "202611",
+                                HUGE_SLOT + 1,
+                                HUGE_BLOCK,
+                                entry.hash()))) {
+            assertThrows(
+                    IdentityConflictException.class,
+                    () -> OffsetCodec.decodeSlicePlan(wrong, value),
+                    wrong.toString());
+        }
+        Map<String, Object> keyOfAnotherBlock =
+                OffsetKeys.slicePlan(
+                        "shop.orders", "202611", HUGE_SLOT, HUGE_BLOCK, otherBlock.hash());
+        assertThrows(
+                IdentityConflictException.class,
+                () ->
+                        OffsetCodec.decodeSlicePlan(
+                                keyOfAnotherBlock, OffsetCodec.encodeSlicePlan(otherBlock)));
+    }
+
+    @Test
+    void aSliceOfOneRecordCarriesItsPlanInline() {
+        StoredPlan entry = StoredPlan.of(slicePlan(HUGE_BLOCK, 3));
+        Map<String, Object> key =
+                OffsetKeys.slice("shop.orders", "202611", HUGE_SLOT, HUGE_BLOCK, 1);
+        SliceProgress done = SliceProgress.done(entry.hash(), 1);
+        OffsetCodec.DecodedSlice alone =
+                OffsetCodec.decodeSlice(key, OffsetCodec.encode(done, entry));
+        assertEquals(done, alone.slice());
+        assertEquals(Optional.of(entry), alone.inlinePlan());
+        assertEquals(
+                Optional.empty(),
+                OffsetCodec.decodeSlice(key, OffsetCodec.encode(done)).inlinePlan());
+        SliceProgress ofAnotherPlan =
+                SliceProgress.done(StoredPlan.of(slicePlan(HUGE_BLOCK, 4)).hash(), 1);
+        assertThrows(
+                IllegalArgumentException.class, () -> OffsetCodec.encode(ofAnotherPlan, entry));
+        Map<String, Object> forged = new HashMap<>(OffsetCodec.encode(done, entry));
+        forged.put("sh", ofAnotherPlan.slicePlanHash());
+        assertThrows(IdentityConflictException.class, () -> OffsetCodec.decodeSlice(key, forged));
+        Map<String, Object> ofAnotherBlock =
+                OffsetKeys.slice("shop.orders", "202611", HUGE_SLOT, HUGE_BLOCK + 16, 1);
+        assertThrows(
+                IdentityConflictException.class,
+                () -> OffsetCodec.decodeSlice(ofAnotherBlock, OffsetCodec.encode(done, entry)));
+    }
+
+    @Test
+    void slotValueKeepsItsBlocksBeingSliced() {
+        String hash = StoredPlan.of(slicePlan(HUGE_BLOCK, 3)).hash();
+        Map<String, Object> key = OffsetKeys.slot("shop.orders", "202611", HUGE_SLOT);
+        SlotProgress plain = SlotProgress.empty("202611", HUGE_SLOT);
+        assertFalse(OffsetCodec.encode(plain).containsKey("ks"), "unchanged without slices");
+        SlotProgress slicing = plain.withSlicing(HUGE_BLOCK, hash, IntervalSet.empty());
+        Map<String, Object> value = OffsetCodec.encode(slicing);
+        assertEquals("{\"" + HUGE_BLOCK + "\":\"" + hash + "\"}", value.get("ks"));
+        SlotProgress read = OffsetCodec.decodeSlot(key, value);
+        assertEquals(slicing, read);
+        assertEquals(Map.of(HUGE_BLOCK, hash), read.slicing());
+        for (String ks :
+                List.of(
+                        "{\"" + (HUGE_BLOCK + 1) + "\":\"" + hash + "\"}",
+                        "{\"" + HUGE_BLOCK + "\":\"ab12\"}",
+                        "{\"x\":\"" + hash + "\"}")) {
+            Map<String, Object> wrong = new HashMap<>(value);
+            wrong.put("ks", ks);
+            assertThrows(
+                    IdentityConflictException.class, () -> OffsetCodec.decodeSlot(key, wrong), ks);
+        }
+        Map<String, Object> deliveredAndSlicing = new HashMap<>(value);
+        deliveredAndSlicing.put(
+                "dl", plain.withBlock(HUGE_BLOCK, IntervalSet.empty()).positions().toString());
+        assertThrows(
+                IdentityConflictException.class,
+                () -> OffsetCodec.decodeSlot(key, deliveredAndSlicing));
+    }
+
+    @Test
+    void alterOffsetsChecksSlicePlansAndSlices() {
+        StoredPlan entry = StoredPlan.of(slicePlan(HUGE_BLOCK, 3));
+        Map<String, Object> key =
+                OffsetKeys.slicePlan("shop.orders", "202611", HUGE_SLOT, HUGE_BLOCK, entry.hash());
+        OffsetEntries.check("shop.orders", key, OffsetCodec.encodeSlicePlan(entry));
+        Map<String, Object> other =
+                OffsetCodec.encodeSlicePlan(StoredPlan.of(slicePlan(HUGE_BLOCK, 4)));
+        assertThrows(
+                IdentityConflictException.class,
+                () -> OffsetEntries.check("shop.orders", key, other));
+        Map<String, Object> slice =
+                OffsetKeys.slice("shop.orders", "202611", HUGE_SLOT, HUGE_BLOCK, 0);
+        OffsetEntries.check(
+                "shop.orders",
+                slice,
+                OffsetCodec.encode(SliceProgress.done(entry.hash(), 1), entry));
     }
 
     @Test

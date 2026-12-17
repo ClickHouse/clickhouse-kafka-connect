@@ -2,6 +2,7 @@ package com.clickhouse.kafka.connect.source.model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -21,6 +22,36 @@ class SlotProgressTest {
         assertThrows(
                 IdentityConflictException.class,
                 () -> slot5.withBlock(5, IntervalSet.range(1, 10)));
+    }
+
+    // a block with committed key slices is the slot's: no closed set may take it, whatever plans it
+    @Test
+    void aBlockBeingSlicedIsTheSlotsInEveryClosedSetCheck() {
+        int slot = Slots.slotOf(661);
+        SlotProgress progress = SlotProgress.empty("202611", slot);
+        SlotProgress slicing = progress.withSlicing(661, "h1", IntervalSet.empty());
+        assertEquals(Map.of(661L, "h1"), slicing.slicing());
+        assertFalse(slicing.contains(661), "not delivered yet");
+        assertTrue(slicing.positions().isEmpty());
+        assertEquals(IntervalSet.of(661), slicing.deliveredWithin(IntervalSet.range(600, 700)));
+        assertEquals(IntervalSet.empty(), slicing.deliveredWithin(IntervalSet.range(1, 600)));
+        SlotProgress delivered = slicing.withBlock(661, IntervalSet.empty());
+        assertTrue(delivered.slicing().isEmpty(), "the last slice ends the slicing");
+        assertTrue(delivered.contains(661));
+        assertNotEquals(progress, slicing);
+        assertThrows(
+                IdentityConflictException.class,
+                () -> progress.withSlicing(662, "h1", IntervalSet.empty()));
+        assertThrows(
+                IdentityConflictException.class,
+                () -> progress.withSlicing(661, "h1", IntervalSet.range(600, 700)));
+        assertThrows(
+                IdentityConflictException.class,
+                () -> delivered.withSlicing(661, "h1", IntervalSet.empty()));
+        assertThrows(
+                IdentityConflictException.class,
+                () -> slicing.withSlicing(661, "h2", IntervalSet.empty()));
+        assertSame(slicing, slicing.withSlicing(661, "h1", IntervalSet.empty()));
     }
 
     @Test

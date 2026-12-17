@@ -77,6 +77,18 @@ class CatchUpPlannerTest {
                 IntervalSet.range(41, 100), CatchUpPlanner.cut(backlog, Long.MAX_VALUE).closedSet);
     }
 
+    // a huge block with committed slices is its slot's to finish, never a round's
+    @Test
+    void aBlockBeingSlicedIsntBacklog() {
+        List<Part> parts = freshParts(1, 100, 100_000);
+        int slot = Slots.slotOf(50);
+        List<SlotProgress> delivered =
+                List.of(SlotProgress.empty("p", slot).withSlicing(50, "h1", IntervalSet.empty()));
+        Backlog backlog = Backlog.of("p", parts, IntervalSet.empty(), delivered);
+        assertEquals(99, backlog.blocks());
+        assertFalse(CatchUpPlanner.cut(backlog, Long.MAX_VALUE).closedSet.contains(50));
+    }
+
     // a part mostly delivered stays with the slots' merged-away reads: a round would read it whole
     @Test
     void aMergedPartMostlyDeliveredIsLeftToTheSlots() {
