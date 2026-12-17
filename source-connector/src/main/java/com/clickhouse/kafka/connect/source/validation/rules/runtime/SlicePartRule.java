@@ -16,8 +16,9 @@ import java.util.Optional;
  * a part as inserted must therefore read the very part its slice plan was cut from.
  *
  * <p>A part a merge or a mutation wrote can't be compared with the plan's fingerprint: its name and
- * hash are its own. It isn't checked here; the slot entry keeps the plan's fingerprint while the
- * block is being sliced, for {@code runtime.block-reuse}.
+ * hash are its own. It isn't checked here: the slices found empty are read again from it, and the
+ * slot entry keeps the plan's fingerprint while the block is being sliced, for {@code
+ * runtime.block-reuse}.
  */
 final class SlicePartRule extends AbstractRule<SliceRead> {
 

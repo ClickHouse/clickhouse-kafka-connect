@@ -4,6 +4,8 @@ import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.PlanUnit;
 import java.util.BitSet;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Objects;
 import java.util.OptionalInt;
 
@@ -11,6 +13,11 @@ import java.util.OptionalInt;
  * A huge block read in key slices in this task: its frozen slice plan, the slices done (committed,
  * or read with no rows), those handed out, and those sent back because they were too short to open
  * the block's slices in its slot entry. Slices are handed out in plan order.
+ *
+ * <p>A slice read with no rows is done only while the part it was read from holds the block: once
+ * another part does (a merge, a mutation, or a new insert under a reused number that a merge took
+ * before any scan saw it), it is read again from that part. Nothing of it was sent, so reading it
+ * again can't duplicate a row, and the rows of whatever insert holds the block now are all read.
  */
 final class SlicedBlock {
 
@@ -22,6 +29,8 @@ final class SlicedBlock {
     private final BitSet done = new BitSet();
     private final BitSet out = new BitSet();
     private final BitSet postponed = new BitSet();
+    // the slices done with no rows, by the part they were read from
+    private final Map<Integer, String> emptyIn = new HashMap<>();
 
     /**
      * @param done the slices committed before this task started
@@ -59,6 +68,22 @@ final class SlicedBlock {
 
     PlanUnit slice(int number) {
         return plan.units().get(number);
+    }
+
+    /**
+     * {@code part} holds the block now: the slices found empty in another part are to be read
+     * again.
+     */
+    void heldBy(String part) {
+        emptyIn.entrySet()
+                .removeIf(
+                        empty -> {
+                            if (empty.getValue().equals(part)) {
+                                return false;
+                            }
+                            done.clear(empty.getKey());
+                            return true;
+                        });
     }
 
     /**
@@ -114,9 +139,17 @@ final class SlicedBlock {
         return done.cardinality() == plan.units().size();
     }
 
+    /** The slice is committed. */
     void done(int number) {
         done.set(number);
         out.clear(number);
+        emptyIn.remove(number);
+    }
+
+    /** The slice was read from {@code part} and had no rows: nothing is committed for it. */
+    void doneEmpty(int number, String part) {
+        done(number);
+        emptyIn.put(number, part);
     }
 
     void release(int number) {

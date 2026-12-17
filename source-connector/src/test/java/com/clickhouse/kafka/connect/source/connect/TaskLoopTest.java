@@ -1902,4 +1902,29 @@ class TaskLoopTest {
         assertEquals(Map.of(41L, StoredPlan.of(slices).hash()), slot.slicing());
         assertEquals(Map.of(HUGE, "h"), slot.fingerprints());
     }
+
+    // a slice found empty is empty of the part it was read from: once a merge holds the block, it
+    // is read again from the holding part, which may hold another insert under a reused number
+    @Test
+    void anEmptySliceIsReadAgainFromTheHoldingPartAfterAMerge() throws InterruptedException {
+        hugeBlock("0", "500", "1000");
+        Plan slices = slicePlanOfHuge();
+        KeyRange first = slices.units().get(0).range();
+        String merged = "all_41_41_1";
+        TaskLoop loop = loop(slotsOnly(), u -> rows(u, u.range().equals(first) ? 0 : 3));
+        assertNull(loop.poll());
+        metadata.parts.clear();
+        metadata.parts.add(new Part(merged, "all", 41, 41, 1, 1_500, "m"));
+        now += 10_000;
+        for (int poll = 0; poll < 5; poll++) {
+            loop.poll();
+        }
+        now += 10_000;
+        assertNull(loop.poll());
+        assertEquals(List.of(HUGE, merged, merged, merged), parts(reads));
+        List<KeyRange> expected = new ArrayList<>(ranges(slices, 0));
+        expected.add(0, first);
+        assertEquals(expected, ranges(reads));
+        assertEquals(2, committedLast.size());
+    }
 }

@@ -15,9 +15,11 @@ import java.util.OptionalInt;
  * after block. Each slice is read from the part holding its block when it is handed out, its fresh
  * part or the part a merge moved it to, so a merge mid-slices changes only where the rest are read.
  * Before a slice is read from a part as inserted, that part must be the one the slice plan was cut
- * from, or the block's number went to another insert. The first slice committed names the block in
- * its slot entry as being sliced; the last adds it to the slot's delivered set; the others commit
- * only their own entry. Both slot entries keep the plan's fingerprint, never the holding part's.
+ * from, or the block's number went to another insert; a part a merge or mutation wrote can't be
+ * compared, so the slices found empty in another part are read again from it. The first slice
+ * committed names the block in its slot entry as being sliced; the last adds it to the slot's
+ * delivered set; the others commit only their own entry. Both slot entries keep the plan's
+ * fingerprint, never the holding part's.
  */
 final class SlicePolicy implements UnitPolicy {
 
@@ -46,6 +48,7 @@ final class SlicePolicy implements UnitPolicy {
                 continue;
             }
             slices.requirePlannedPart(block, part.get());
+            block.heldBy(part.get().name());
             boolean opened = opened(block);
             OptionalInt slice = block.handOut(opened);
             if (slice.isPresent()) {
@@ -130,7 +133,11 @@ final class SlicePolicy implements UnitPolicy {
         }
         SliceWork w = items.remove(item);
         scanner.promote(commit.slotProgress());
-        w.block.done(w.slice);
+        if (commit.rows() == 0) {
+            w.block.doneEmpty(w.slice, w.part.name());
+        } else {
+            w.block.done(w.slice);
+        }
         if (w.block.complete()) {
             slices.finished(w.block);
         }
