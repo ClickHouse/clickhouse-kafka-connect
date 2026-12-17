@@ -10,9 +10,12 @@ worker's REST address.
 - **Its own offsets topic.** Give each connector its own `offsets.storage.topic`. Every
   exactly-once task keeps an in-memory copy of the offsets topic it reads, so a shared topic
   multiplies that copy by tasks and connectors.
-- **Heap for W.** A task holds up to `max.rows.per.transaction` (W) records until its transaction
-  commits, and each reader holds up to W rows: plan for about `reader.threads` × W rows per task.
-  With 4 tasks per worker and W = 100,000, narrow rows fit in 1 GB, ~1 KB rows need 2 GB.
+- **Heap for W.** Each task reads up to `reader.threads` units at once (default 2) and holds each
+  one, up to `max.rows.per.transaction` (W) rows, until its transaction commits; the unit being
+  sent counts as one of them. Plan for about `reader.threads` × W rows per task. A unit known to be
+  larger than W (a single insert above W, or a key value with more than W rows) is read alone, so
+  it is never held together with others. With 4 tasks per worker, 2 readers and W = 100,000,
+  narrow rows fit in 1 GB, ~1 KB rows need 2 GB.
 - **`scheduled.rebalance.max.delay.ms`.** After a worker is lost, its tasks pause for up to this
   long (5 minutes by default). Lower it if that pause is too long.
 - **Consumers read committed.** The connector can't enforce `isolation.level=read_committed`; a

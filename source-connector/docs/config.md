@@ -44,7 +44,7 @@ Generated from `SourceConfig.CONFIG_DEF` by `ConfigPageTest` (run it with `GOLDE
 | `fail.on.attach.below.version` | string | `26.8` | major.minor, e.g. 26.8 | low | Servers below this version stop the connector on ATTACH or REPLACE PARTITION. |
 | `epoch` | long | `0` | [0,...] | low | Written to the ch.ep header. Raise it only together with an offset reset. |
 | `slow.poll.warn.ms` | long | `60000` | [1000,...] | low | Log a warning when one poll takes longer than this. |
-| `reader.threads` | int | `2` | [1,...,4] | medium | Reader threads per task. Memory grows with readers times max.rows.per.transaction. |
+| `reader.threads` | int | `2` | [1,...,4] | medium | Units each task reads at once. Commits stay one transaction per unit, in the order the units were picked. A task holds about reader.threads x max.rows.per.transaction rows. |
 
 ## Catch-up
 

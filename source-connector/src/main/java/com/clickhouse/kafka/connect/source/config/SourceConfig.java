@@ -394,8 +394,9 @@ public final class SourceConfig extends AbstractConfig {
                         2,
                         Range.between(1, 4),
                         MEDIUM,
-                        "Reader threads per task. Memory grows with readers times"
-                                + " max.rows.per.transaction.");
+                        "Units each task reads at once. Commits stay one transaction per unit, in"
+                                + " the order the units were picked. A task holds about"
+                                + " reader.threads x max.rows.per.transaction rows.");
         new Group(def, "Catch-up")
                 .define(
                         CATCH_UP_MIN_BLOCKS,
