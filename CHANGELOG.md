@@ -1,5 +1,14 @@
 # 1.7.1, Unreleased
 
+## Dependencies
+
+* Updated `com.fasterxml.jackson.core:jackson-core` and `jackson-databind` from `2.22.3` to `2.23.1`, and
+  `jackson-annotations` from `2.22` to `2.23`.
+* Updated `com.google.guava:guava` from `33.7.2-jre` to `33.8.0-jre`.
+* Updated `at.yawk.lz4:lz4-java` from `1.11.4` to `1.16.0`.
+* Updated `commons-codec:commons-codec` from `1.19.0` to `1.23.0`.
+* Updated `org.ow2.asm:asm` from `9.7` to `9.11.1`.
+
 ## Bug Fixes
 
 * Fixed silent loss of fields whose ClickHouse column names contain `/` by preserving JSON escaping in
