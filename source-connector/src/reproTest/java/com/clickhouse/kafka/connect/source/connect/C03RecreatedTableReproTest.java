@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetKeys;
+import com.clickhouse.kafka.connect.source.connect.planning.PlanningAccess;
 import com.clickhouse.kafka.connect.source.connect.record.RecordBuilder;
 import com.clickhouse.kafka.connect.source.convert.BuiltInConverters;
 import com.clickhouse.kafka.connect.source.convert.ConverterChain;
@@ -184,7 +185,7 @@ class C03RecreatedTableReproTest {
         TaskLoop loop =
                 TaskFactory.loop(
                         config,
-                        TaskConfigs.encode(PROPS, assignment),
+                        PlanningAccess.encode(PROPS, assignment),
                         parts,
                         context,
                         transactions);

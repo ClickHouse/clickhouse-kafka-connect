@@ -1,10 +1,10 @@
 package com.clickhouse.kafka.connect.source;
 
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
-import com.clickhouse.kafka.connect.source.connect.TaskConfigs;
 import com.clickhouse.kafka.connect.source.connect.TaskFactory;
 import com.clickhouse.kafka.connect.source.connect.TaskLoop;
 import com.clickhouse.kafka.connect.source.connect.TaskParts;
+import com.clickhouse.kafka.connect.source.connect.planning.TaskConfigs;
 import com.clickhouse.kafka.connect.source.error.IneligibleTableException;
 import com.clickhouse.kafka.connect.source.metrics.SourceMetrics;
 import java.util.List;

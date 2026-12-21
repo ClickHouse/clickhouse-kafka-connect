@@ -72,7 +72,9 @@ class PackageDependenciesTest {
     // front door into validation.rules.*
     private static final Map<String, Set<String>> ALLOWED =
             Map.ofEntries(
-                    Map.entry(ROOT_PACKAGE, Set.of("connect", "config", "metrics", "error")),
+                    Map.entry(
+                            ROOT_PACKAGE,
+                            Set.of("connect", "connect.planning", "config", "metrics", "error")),
                     Map.entry("error", Set.of()),
                     Map.entry("util", Set.of()),
                     Map.entry("config", Set.of()),
@@ -90,6 +92,7 @@ class PackageDependenciesTest {
                             "connect",
                             Set.of(
                                     "connect.guard",
+                                    "connect.planning",
                                     "connect.offsets",
                                     "connect.record",
                                     "task.unit",
@@ -98,6 +101,19 @@ class PackageDependenciesTest {
                                     "plan",
                                     "clickhouse",
                                     "convert",
+                                    "config",
+                                    "model.port",
+                                    "model",
+                                    "error",
+                                    "util")),
+                    // what the connector decides about plans: no part of the loop, the guards,
+                    // the ClickHouse adapter or the records
+                    Map.entry(
+                            "connect.planning",
+                            Set.of(
+                                    "connect.offsets",
+                                    "validation",
+                                    "plan",
                                     "config",
                                     "model.port",
                                     "model",

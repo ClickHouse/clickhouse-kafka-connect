@@ -1,4 +1,4 @@
-package com.clickhouse.kafka.connect.source.connect;
+package com.clickhouse.kafka.connect.source.connect.planning;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
+import com.clickhouse.kafka.connect.source.connect.FakeOffsets;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetCodec;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetKeys;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetStore;
@@ -23,6 +24,7 @@ import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.model.Slots;
 import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
 import com.clickhouse.kafka.connect.source.plan.UnitRef;
+import com.clickhouse.kafka.connect.source.validation.Validators;
 import com.clickhouse.kafka.connect.source.validation.rules.table.FakeMetadata;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -41,7 +43,7 @@ class CatchUpPlanningTest {
     private final FakeOffsets offsets = new FakeOffsets();
     private long now;
     private final Map<String, String> props = props("snapshot_then_incremental");
-    private ConnectorParts parts = connector(props);
+    private TaskConfigPlanner parts = connector(props);
 
     private static Map<String, String> props(String mode) {
         Map<String, String> props = new HashMap<>();
@@ -56,8 +58,9 @@ class CatchUpPlanningTest {
         return props;
     }
 
-    private ConnectorParts connector(Map<String, String> props) {
-        return ConnectorParts.of(new SourceConfig(props), metadata, offsets, () -> {}, () -> now);
+    private TaskConfigPlanner connector(Map<String, String> props) {
+        return new TaskConfigPlanner(
+                new SourceConfig(props), metadata, offsets, Validators.builtIn(), () -> now);
     }
 
     // a fresh part of one block, with ten granules of 100 rows

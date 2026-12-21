@@ -1,9 +1,10 @@
-package com.clickhouse.kafka.connect.source.connect;
+package com.clickhouse.kafka.connect.source.connect.planning;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.clickhouse.kafka.connect.source.connect.Assignments;
 import com.clickhouse.kafka.connect.source.error.IdentityConflictException;
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.KeyRange;

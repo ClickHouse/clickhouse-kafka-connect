@@ -1,4 +1,4 @@
-package com.clickhouse.kafka.connect.source.connect;
+package com.clickhouse.kafka.connect.source.connect.planning;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
+import com.clickhouse.kafka.connect.source.connect.FakeOffsets;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetCodec;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetKeys;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetStore;
@@ -21,6 +22,7 @@ import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.PlanUnit;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.model.Slots;
+import com.clickhouse.kafka.connect.source.validation.Validators;
 import com.clickhouse.kafka.connect.source.validation.rules.table.FakeMetadata;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -30,15 +32,20 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 /** The connector's plans across reconfigurations, and its check while running. */
-class ConnectorPartsTest {
+class TaskConfigPlannerTest {
 
     private static final String TABLE = "shop.orders";
 
     private final FakeMetadata metadata = new FakeMetadata();
     private final FakeOffsets offsets = new FakeOffsets();
     private final Map<String, String> props = props();
-    private final ConnectorParts parts =
-            ConnectorParts.of(new SourceConfig(props), metadata, offsets, () -> {});
+    private final TaskConfigPlanner parts =
+            new TaskConfigPlanner(
+                    new SourceConfig(props),
+                    metadata,
+                    offsets,
+                    Validators.builtIn(),
+                    System::currentTimeMillis);
 
     private static Map<String, String> props() {
         Map<String, String> props = new HashMap<>();
@@ -191,8 +198,13 @@ class ConnectorPartsTest {
     void theIncrementalCheckLooksForUnknownRoundsButNoSnapshot() {
         Map<String, String> incremental = new HashMap<>(props);
         incremental.put("mode", "incremental");
-        ConnectorParts parts =
-                ConnectorParts.of(new SourceConfig(incremental), metadata, offsets, () -> {});
+        TaskConfigPlanner parts =
+                new TaskConfigPlanner(
+                        new SourceConfig(incremental),
+                        metadata,
+                        offsets,
+                        Validators.builtIn(),
+                        System::currentTimeMillis);
         part(1);
         parts.taskConfigs(incremental, 1);
         commitSnapshotOfAnotherPartition();
@@ -220,8 +232,13 @@ class ConnectorPartsTest {
     void theSnapshotModeCheckNeverReadsTheActiveParts() {
         Map<String, String> snapshot = new HashMap<>(props);
         snapshot.put("mode", "snapshot");
-        ConnectorParts parts =
-                ConnectorParts.of(new SourceConfig(snapshot), metadata, offsets, () -> {});
+        TaskConfigPlanner parts =
+                new TaskConfigPlanner(
+                        new SourceConfig(snapshot),
+                        metadata,
+                        offsets,
+                        Validators.builtIn(),
+                        System::currentTimeMillis);
         part(1);
         parts.taskConfigs(snapshot, 1);
         int before = metadata.activePartsReads;

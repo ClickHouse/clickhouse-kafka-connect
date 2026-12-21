@@ -17,6 +17,8 @@ import com.clickhouse.kafka.connect.source.connect.offsets.OffsetKeys;
 import com.clickhouse.kafka.connect.source.connect.offsets.StartSet;
 import com.clickhouse.kafka.connect.source.connect.offsets.StoredPlan;
 import com.clickhouse.kafka.connect.source.connect.offsets.UnitProgress;
+import com.clickhouse.kafka.connect.source.connect.planning.PlanningAccess;
+import com.clickhouse.kafka.connect.source.connect.planning.TaskConfigs;
 import com.clickhouse.kafka.connect.source.connect.record.RecordBuilder;
 import com.clickhouse.kafka.connect.source.convert.BuiltInConverters;
 import com.clickhouse.kafka.connect.source.convert.ConverterChain;
@@ -1018,7 +1020,7 @@ class TaskLoopTest {
         assertNull(stale.poll());
         assertTrue(reads.isEmpty());
         // the connector adopts the committed plan; the next generation sends the rest of it
-        assertTrue(connector.reconfigurationReason().isPresent());
+        assertTrue(PlanningAccess.reason(connector.planStatus()).isPresent());
         TaskAssignment adopted = TaskConfigs.decode(connector.taskConfigs(props, 1).get(0));
         assertEquals(List.of(old), adopted.heldPlans());
         List<SourceRecord> batch = loop(adopted, u -> rows(u, 2)).poll();

@@ -7,6 +7,7 @@ import com.clickhouse.kafka.connect.source.clickhouse.PartLogSource;
 import com.clickhouse.kafka.connect.source.clickhouse.ReadRetries;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.connect.guard.RuntimeGuards;
+import com.clickhouse.kafka.connect.source.connect.planning.TaskConfigs;
 import com.clickhouse.kafka.connect.source.connect.record.RecordBuilder;
 import com.clickhouse.kafka.connect.source.convert.ConverterChain;
 import com.clickhouse.kafka.connect.source.error.SourceConnectorException;

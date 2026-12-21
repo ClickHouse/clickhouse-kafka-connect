@@ -1,7 +1,8 @@
-package com.clickhouse.kafka.connect.source.connect;
+package com.clickhouse.kafka.connect.source.connect.planning;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import com.clickhouse.kafka.connect.source.connect.FakeOffsets;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetCodec;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetKeys;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetStore;
@@ -11,6 +12,7 @@ import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.model.Slots;
+import com.clickhouse.kafka.connect.source.validation.Validators;
 import com.clickhouse.kafka.connect.source.validation.rules.table.FakeMetadata;
 import java.util.HashMap;
 import java.util.List;
@@ -48,7 +50,7 @@ class SnapshotPlanningTest {
         return new SnapshotPlanning(
                         metadata,
                         new PlanAdoption(TABLE, offsets, ms -> {}),
-                        ConnectorFactory.validators(),
+                        Validators.builtIn(),
                         1_000,
                         partition -> OffsetStore.slots(offsets, TABLE, partition),
                         partition -> Optional.empty(),

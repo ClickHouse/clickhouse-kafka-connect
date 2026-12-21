@@ -1,9 +1,10 @@
-package com.clickhouse.kafka.connect.source.connect;
+package com.clickhouse.kafka.connect.source.connect.planning;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
+import com.clickhouse.kafka.connect.source.connect.FakeOffsets;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetCodec;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetKeys;
 import com.clickhouse.kafka.connect.source.connect.offsets.StoredPlan;
@@ -13,6 +14,7 @@ import com.clickhouse.kafka.connect.source.model.Mark;
 import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
+import com.clickhouse.kafka.connect.source.validation.Validators;
 import com.clickhouse.kafka.connect.source.validation.rules.table.FakeMetadata;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -49,7 +51,7 @@ class C12ShortRoundWaitsForeverReproTest {
     private final FakeOffsets offsets = new FakeOffsets();
     private final Map<String, String> props = new HashMap<>();
     private long now;
-    private ConnectorParts parts;
+    private TaskConfigPlanner parts;
 
     @Test
     void aRoundThatCanNeverCommitIsGivenBackToTheSlots() {
@@ -61,7 +63,13 @@ class C12ShortRoundWaitsForeverReproTest {
         props.put("catchup.min.blocks", "1");
         props.put("catchup.round.min.rows", "1");
         props.put("value.converter", "org.apache.kafka.connect.json.JsonConverter");
-        parts = ConnectorParts.of(new SourceConfig(props), metadata, offsets, () -> {}, () -> now);
+        parts =
+                new TaskConfigPlanner(
+                        new SourceConfig(props),
+                        metadata,
+                        offsets,
+                        Validators.builtIn(),
+                        () -> now);
 
         part(1, 1_000);
         Plan snapshot = handedOut().get(0);

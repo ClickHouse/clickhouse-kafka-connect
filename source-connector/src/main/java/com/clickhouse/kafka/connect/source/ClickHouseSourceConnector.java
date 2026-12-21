@@ -3,7 +3,7 @@ package com.clickhouse.kafka.connect.source;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.connect.ConnectorFactory;
 import com.clickhouse.kafka.connect.source.connect.ConnectorParts;
-import com.clickhouse.kafka.connect.source.connect.PlanWatch;
+import com.clickhouse.kafka.connect.source.connect.planning.PlanWatch;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;

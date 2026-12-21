@@ -1,4 +1,4 @@
-package com.clickhouse.kafka.connect.source.connect;
+package com.clickhouse.kafka.connect.source.connect.planning;
 
 import com.clickhouse.kafka.connect.source.connect.offsets.StoredPlan;
 import com.clickhouse.kafka.connect.source.error.SourceConnectorException;
@@ -30,10 +30,11 @@ import org.apache.kafka.connect.errors.ConnectException;
  * the connector can plan again: a sweep committed under other plans is adopted, a closed set some
  * slot delivered into is planned again without those blocks, and an active partition no plan was
  * handed out for but whose snapshot has committed units is adopted (a slot task holds back on it,
- * see {@link ClosedSetCheck#unknownSweeps}). A sweep once seen committed as handed out can't change
- * any more (a committed plan is frozen) and isn't read again. A sweep that shows nothing committed
- * is probed at checks 0, 1, 3, 7, … and then every {@link #MAX_PROBE_GAP_CHECKS}: its tiles may all
- * be empty, so it may never commit, and the old generation that makes it stale commits early.
+ * see {@code connect.ClosedSetCheck.unknownSweeps}). A sweep once seen committed as handed out
+ * can't change any more (a committed plan is frozen) and isn't read again. A sweep that shows
+ * nothing committed is probed at checks 0, 1, 3, 7, … and then every {@link #MAX_PROBE_GAP_CHECKS}:
+ * its tiles may all be empty, so it may never commit, and the old generation that makes it stale
+ * commits early.
  */
 final class PlanCheck {
 

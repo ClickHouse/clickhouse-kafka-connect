@@ -1,4 +1,4 @@
-package com.clickhouse.kafka.connect.source.connect;
+package com.clickhouse.kafka.connect.source.connect.planning;
 
 import com.clickhouse.kafka.connect.source.model.Plan;
 import java.util.List;

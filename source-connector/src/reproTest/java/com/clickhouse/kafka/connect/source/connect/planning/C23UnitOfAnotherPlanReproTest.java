@@ -1,8 +1,9 @@
-package com.clickhouse.kafka.connect.source.connect;
+package com.clickhouse.kafka.connect.source.connect.planning;
 
 import static org.junit.jupiter.api.Assertions.fail;
 
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
+import com.clickhouse.kafka.connect.source.connect.FakeOffsets;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetCodec;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetKeys;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetStore;
@@ -16,6 +17,7 @@ import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.PlanUnit;
 import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
+import com.clickhouse.kafka.connect.source.validation.Validators;
 import com.clickhouse.kafka.connect.source.validation.rules.table.FakeMetadata;
 import java.util.HashMap;
 import java.util.List;
@@ -76,8 +78,13 @@ class C23UnitOfAnotherPlanReproTest {
                 OffsetCodec.encode(UnitProgress.done(b.hash(), 10)));
         metadata.parts.add(new Part("all_20_29_1", PARTITION, 20, 29, 1, 20, "h"));
         Map<String, String> props = props();
-        ConnectorParts connector =
-                ConnectorParts.of(new SourceConfig(props), metadata, offsets, () -> {});
+        TaskConfigPlanner connector =
+                new TaskConfigPlanner(
+                        new SourceConfig(props),
+                        metadata,
+                        offsets,
+                        Validators.builtIn(),
+                        System::currentTimeMillis);
 
         String seen;
         try {

@@ -1,7 +1,8 @@
-package com.clickhouse.kafka.connect.source.connect;
+package com.clickhouse.kafka.connect.source.connect.planning;
 
 import static org.junit.jupiter.api.Assertions.fail;
 
+import com.clickhouse.kafka.connect.source.connect.FakeOffsets;
 import com.clickhouse.kafka.connect.source.error.SourceConnectorException;
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.Mark;
@@ -10,6 +11,7 @@ import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.PlanUnit;
 import com.clickhouse.kafka.connect.source.model.TableSnapshot;
 import com.clickhouse.kafka.connect.source.model.port.MetadataSource;
+import com.clickhouse.kafka.connect.source.validation.Validators;
 import com.clickhouse.kafka.connect.source.validation.rules.table.FakeMetadata;
 import java.util.Collection;
 import java.util.List;
@@ -75,7 +77,7 @@ class C16MergeBeforeMarksReproTest {
         return new SnapshotPlanning(
                 metadata,
                 new PlanAdoption(TABLE, offsets, ms -> {}),
-                ConnectorFactory.validators(),
+                Validators.builtIn(),
                 MAX_ROWS,
                 partition -> List.of(),
                 partition -> Optional.empty(),

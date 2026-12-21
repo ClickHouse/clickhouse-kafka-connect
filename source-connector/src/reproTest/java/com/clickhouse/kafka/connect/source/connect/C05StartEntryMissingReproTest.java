@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetCodec;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetKeys;
+import com.clickhouse.kafka.connect.source.connect.planning.PlanningAccess;
 import com.clickhouse.kafka.connect.source.connect.record.RecordBuilder;
 import com.clickhouse.kafka.connect.source.convert.BuiltInConverters;
 import com.clickhouse.kafka.connect.source.convert.ConverterChain;
@@ -180,7 +181,7 @@ class C05StartEntryMissingReproTest {
                         metadata.info(),
                         "26.8.1.1");
         return TaskFactory.loop(
-                config, TaskConfigs.encode(PROPS, assignment), parts, context, transactions);
+                config, PlanningAccess.encode(PROPS, assignment), parts, context, transactions);
     }
 
     private static Part part(long block) {

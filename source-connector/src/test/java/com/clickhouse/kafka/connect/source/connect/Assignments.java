@@ -7,15 +7,15 @@ import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
 import java.util.List;
 
 /** The tasks' assignments as the connector makes them. */
-final class Assignments {
+public final class Assignments {
 
     private Assignments() {}
 
-    static List<TaskAssignment> of(List<Plan> plans, int maxTasks) {
+    public static List<TaskAssignment> of(List<Plan> plans, int maxTasks) {
         return of(plans, maxTasks, false);
     }
 
-    static List<TaskAssignment> of(List<Plan> plans, int maxTasks, boolean slots) {
+    public static List<TaskAssignment> of(List<Plan> plans, int maxTasks, boolean slots) {
         return TaskAssigner.assign(plans, maxTasks, slots, plan -> StoredPlan.of(plan).hash());
     }
 }
