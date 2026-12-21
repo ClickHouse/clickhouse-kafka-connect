@@ -60,7 +60,7 @@ public final class TaskFactory {
                 parts.records(),
                 RetriedMetadata.of(
                         parts.metadata(),
-                        ReadRetries.executor(
+                        ReadRetries.of(
                                 config.transientRetryTimeoutMs(), SourceConnectorException.class)),
                 context.offsetStorageReader(),
                 RuntimeGuards.of(
@@ -70,12 +70,11 @@ public final class TaskFactory {
                         parts.history(),
                         parts.tableAtStart(),
                         parts.serverVersion(),
-                        ReadRetries.executor(
+                        ReadRetries.of(
                                 config.transientRetryTimeoutMs(), SourceConnectorException.class),
                         Clock.systemUTC()),
                 transactions,
-                ReadRetries.executor(
-                        config.transientRetryTimeoutMs(), SourceConnectorException.class),
+                ReadRetries.of(config.transientRetryTimeoutMs(), SourceConnectorException.class),
                 Clock.systemUTC(),
                 Thread::sleep,
                 events);

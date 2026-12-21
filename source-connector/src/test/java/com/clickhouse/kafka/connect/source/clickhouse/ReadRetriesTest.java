@@ -40,7 +40,7 @@ class ReadRetriesTest {
     void productionExecutorRetriesAMemoryLimitAndATemporaryFailure() {
         AtomicInteger calls = new AtomicInteger();
         String result =
-                ReadRetries.executor(-1, STOP)
+                ReadRetries.of(-1, STOP)
                         .get(
                                 () -> {
                                     int call = calls.incrementAndGet();
@@ -62,7 +62,7 @@ class ReadRetriesTest {
         assertThrows(
                 Stop.class,
                 () ->
-                        ReadRetries.executor(-1, STOP)
+                        ReadRetries.of(-1, STOP)
                                 .get(
                                         () -> {
                                             calls.incrementAndGet();
@@ -188,7 +188,7 @@ class ReadRetriesTest {
 
     @Test
     void configSetsTheTotalTime() {
-        RetryPolicy<Object> policy = ReadRetries.of(600_000, STOP);
+        RetryPolicy<Object> policy = ReadRetries.transients(600_000, STOP);
         assertEquals(Duration.ofMillis(600_000), policy.getConfig().getMaxDuration());
     }
 }

@@ -235,7 +235,9 @@ final class CatchUpPlanning {
     }
 
     private Optional<Plan> planRound(Backlog backlog, int sweep) {
-        List<List<String>> keyColumns = TilePlanner.keyColumns(metadata);
+        List<List<String>> keyColumns =
+                TilePlanner.keyColumns(
+                        metadata.snapshot().table().orElseThrow(), metadata.sortKey());
         Optional<Plan> round =
                 planner.plan(
                         backlog,

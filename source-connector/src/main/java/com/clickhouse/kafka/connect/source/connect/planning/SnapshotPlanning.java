@@ -56,7 +56,9 @@ final class SnapshotPlanning {
      *     can't be read, with every problem, or a committed sweep can't be adopted
      */
     List<Plan> plans() {
-        List<List<String>> keyColumns = TilePlanner.keyColumns(metadata);
+        List<List<String>> keyColumns =
+                TilePlanner.keyColumns(
+                        metadata.snapshot().table().orElseThrow(), metadata.sortKey());
         TilePlanner planner = new TilePlanner(maxRows);
         List<Plan> plans = new ArrayList<>();
         List<Plan> checked = new ArrayList<>();

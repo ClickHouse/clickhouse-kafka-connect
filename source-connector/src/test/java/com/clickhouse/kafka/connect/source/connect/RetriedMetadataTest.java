@@ -69,8 +69,7 @@ class RetriedMetadataTest {
     }
 
     private MetadataSource retried() {
-        return RetriedMetadata.of(
-                flaky, ReadRetries.executor(60_000, SourceConnectorException.class));
+        return RetriedMetadata.of(flaky, ReadRetries.of(60_000, SourceConnectorException.class));
     }
 
     private void failNext(int times, RuntimeException with) {

@@ -85,7 +85,7 @@ class PackageDependenciesTest {
                     Map.entry("model", Set.of("error")),
                     Map.entry("model.port", Set.of("model", "error")),
                     Map.entry("metrics", Set.of("model.port", "model")),
-                    Map.entry("plan", Set.of("model.port", "model", "error")),
+                    Map.entry("plan", Set.of("model", "error")),
                     // the unit contract; the tiles and the slots each build their own policies on
                     // it, and neither knows the other
                     Map.entry("task.unit", Set.of("model", "error")),

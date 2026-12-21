@@ -35,7 +35,8 @@ final class TaskSlices implements SliceSources {
     // the key prefix the snapshot's tiles are cut on
     @Override
     public List<List<String>> keyColumns() {
-        return TilePlanner.keyColumns(metadata);
+        return TilePlanner.keyColumns(
+                metadata.snapshot().table().orElseThrow(), metadata.sortKey());
     }
 
     @Override

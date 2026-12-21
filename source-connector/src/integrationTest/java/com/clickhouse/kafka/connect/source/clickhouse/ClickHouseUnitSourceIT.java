@@ -616,7 +616,7 @@ class ClickHouseUnitSourceIT {
                     assertThrows(
                             RuntimeException.class,
                             () ->
-                                    ReadRetries.executor(
+                                    ReadRetries.of(
                                                     -1,
                                                     com.clickhouse.kafka.connect.source.error
                                                             .SourceConnectorException.class)
