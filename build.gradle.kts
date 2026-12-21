@@ -71,6 +71,9 @@ dependencies {
     implementation(libs.gson)
     implementation(libs.httpclient5)
     implementation(libs.guava)
+    // Override the ClickHouse client's copies, which trail these releases.
+    implementation(libs.commons.codec)
+    implementation(libs.asm)
 
     compileOnly(libs.lombok)
     annotationProcessor(libs.lombok)
@@ -88,6 +91,8 @@ dependencies {
     clickhouseDependencies(libs.lz4.java)
     clickhouseDependencies(libs.clickhouse.http.client)
     clickhouseDependencies(libs.guava) // temp to override client's with CVE
+    clickhouseDependencies(libs.commons.codec)
+    clickhouseDependencies(libs.asm)
     clickhouseDependencies(libs.gson)
     clickhouseDependencies(libs.jackson.core)
     clickhouseDependencies(libs.jackson.databind)
