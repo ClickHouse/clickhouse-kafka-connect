@@ -2,6 +2,7 @@ package com.clickhouse.kafka.connect.source.validation.rules.runtime;
 
 import com.clickhouse.kafka.connect.source.error.ReasonCode;
 import com.clickhouse.kafka.connect.source.model.LoggedStatement;
+import com.clickhouse.kafka.connect.source.model.PollCycle;
 import com.clickhouse.kafka.connect.source.validation.rule.AbstractRule;
 import com.clickhouse.kafka.connect.source.validation.rule.Checkpoint;
 import com.clickhouse.kafka.connect.source.validation.rule.Severity;

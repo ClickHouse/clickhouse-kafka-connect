@@ -15,10 +15,8 @@ import com.clickhouse.kafka.connect.source.model.TaskEvents;
 import com.clickhouse.kafka.connect.source.model.UnitSource;
 import com.clickhouse.kafka.connect.source.util.ReadRetries;
 import com.clickhouse.kafka.connect.source.validation.Checkpoints;
-import com.clickhouse.kafka.connect.source.validation.Enforcer;
 import com.clickhouse.kafka.connect.source.validation.Validated;
 import com.clickhouse.kafka.connect.source.validation.Validators;
-import com.clickhouse.kafka.connect.source.validation.rules.table.RecordFormat;
 import java.time.Clock;
 import java.util.Map;
 import org.apache.kafka.connect.source.SourceTaskContext;
@@ -100,10 +98,7 @@ public final class TaskFactory {
             ClickHouseMetadata metadata = new ClickHouseMetadata(connection, config);
             TableSnapshot table = metadata.snapshot();
             ConverterChain converters = ConnectorFactory.converters(config);
-            Enforcer.atStart(events)
-                    .enforce(
-                            new Checkpoints(validators)
-                                    .table(table, RecordFormat.of(converters, config)));
+            new Checkpoints(validators).requireTable(table, converters, config, events);
             TableInfo info = table.table().orElseThrow();
             // one shape for the reader and the builder, so values and schema fields line up
             ReadShape shape = ReadShape.of(table.columns());

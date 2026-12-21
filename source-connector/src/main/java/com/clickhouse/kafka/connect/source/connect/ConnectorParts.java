@@ -6,6 +6,7 @@ import com.clickhouse.kafka.connect.source.connect.offsets.OffsetEntries;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetKeys;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetStore;
 import com.clickhouse.kafka.connect.source.connect.offsets.StoredPlan;
+import com.clickhouse.kafka.connect.source.convert.ConverterChain;
 import com.clickhouse.kafka.connect.source.model.MetadataSource;
 import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.Plan;
@@ -13,13 +14,7 @@ import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.plan.TaskAssigner;
 import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
 import com.clickhouse.kafka.connect.source.validation.Checkpoints;
-import com.clickhouse.kafka.connect.source.validation.Enforcer;
-import com.clickhouse.kafka.connect.source.validation.ValidatorKey;
 import com.clickhouse.kafka.connect.source.validation.Validators;
-import com.clickhouse.kafka.connect.source.validation.rule.ValidationReport;
-import com.clickhouse.kafka.connect.source.validation.rule.Violation;
-import com.clickhouse.kafka.connect.source.validation.rules.plan.PlannedTaskConfig;
-import com.clickhouse.kafka.connect.source.validation.rules.table.RecordFormat;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -82,8 +77,8 @@ public final class ConnectorParts implements AutoCloseable {
             Runnable closeConnection,
             LongSupplier clock) {
         Validators validators = ConnectorFactory.validators();
-        RecordFormat format = RecordFormat.of(ConnectorFactory.converters(config), config);
-        Enforcer.atStart().enforce(new Checkpoints(validators).table(metadata.snapshot(), format));
+        ConverterChain converters = ConnectorFactory.converters(config);
+        new Checkpoints(validators).requireTable(metadata.snapshot(), converters, config);
         return new ConnectorParts(config, metadata, offsets, validators, closeConnection, clock);
     }
 
@@ -142,18 +137,11 @@ public final class ConnectorParts implements AutoCloseable {
     }
 
     private void requireConfigsFit(List<Map<String, String>> configs) {
-        List<Violation> problems = new ArrayList<>();
-        for (int task = 0; task < configs.size(); task++) {
-            PlannedTaskConfig subject =
-                    new PlannedTaskConfig(
-                            task,
-                            configs.size(),
-                            TaskConfigs.recordBytes(configs.get(task)),
-                            TaskConfigs.MAX_RECORD_BYTES);
-            problems.addAll(
-                    validators.get(ValidatorKey.TASK_CONFIG).validate(subject).violations());
+        List<Long> recordBytes = new ArrayList<>();
+        for (Map<String, String> taskConfig : configs) {
+            recordBytes.add(TaskConfigs.recordBytes(taskConfig));
         }
-        Enforcer.atStart().enforce(ValidationReport.of(problems));
+        new Checkpoints(validators).requireTaskConfigs(recordBytes, TaskConfigs.MAX_RECORD_BYTES);
     }
 
     /**

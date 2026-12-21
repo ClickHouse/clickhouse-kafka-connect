@@ -1,11 +1,5 @@
-package com.clickhouse.kafka.connect.source.validation.rules.runtime;
+package com.clickhouse.kafka.connect.source.model;
 
-import com.clickhouse.kafka.connect.source.model.LoggedStatement;
-import com.clickhouse.kafka.connect.source.model.Part;
-import com.clickhouse.kafka.connect.source.model.PartEvent;
-import com.clickhouse.kafka.connect.source.model.Plan;
-import com.clickhouse.kafka.connect.source.model.SlotProgress;
-import com.clickhouse.kafka.connect.source.model.TableSnapshot;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;

@@ -9,10 +9,8 @@ import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.PublishedRecords;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.util.Sleeper;
-import com.clickhouse.kafka.connect.source.validation.Enforcer;
-import com.clickhouse.kafka.connect.source.validation.ValidatorKey;
+import com.clickhouse.kafka.connect.source.validation.Checkpoints;
 import com.clickhouse.kafka.connect.source.validation.Validators;
-import com.clickhouse.kafka.connect.source.validation.rules.runtime.FreshStart;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.TreeSet;
@@ -59,12 +57,7 @@ final class TotalLossCheck {
                 latest.isPresent() ? Long.toString(latest.getAsLong()) : "none",
                 config.epoch(),
                 evidence ? Boolean.toString(committed) : "not read");
-        Enforcer.atStart()
-                .enforce(
-                        validators
-                                .get(ValidatorKey.FRESH_START)
-                                .validate(
-                                        new FreshStart(topic, config.epoch(), latest, committed)));
+        new Checkpoints(validators).requireFreshStart(topic, config.epoch(), latest, committed);
     }
 
     private static boolean committedSettled(

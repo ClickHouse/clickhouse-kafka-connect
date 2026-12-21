@@ -7,12 +7,8 @@ import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.plan.ClosedSet;
 import com.clickhouse.kafka.connect.source.plan.TilePlanner;
-import com.clickhouse.kafka.connect.source.validation.Enforcer;
-import com.clickhouse.kafka.connect.source.validation.ValidatorKey;
+import com.clickhouse.kafka.connect.source.validation.Checkpoints;
 import com.clickhouse.kafka.connect.source.validation.Validators;
-import com.clickhouse.kafka.connect.source.validation.rule.ValidationReport;
-import com.clickhouse.kafka.connect.source.validation.rule.Violation;
-import com.clickhouse.kafka.connect.source.validation.rules.plan.PlannedPlan;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -63,7 +59,7 @@ final class SnapshotPlanning {
         List<List<String>> keyColumns = keyColumns(metadata);
         TilePlanner planner = new TilePlanner(maxRows);
         List<Plan> plans = new ArrayList<>();
-        List<Violation> problems = new ArrayList<>();
+        List<Plan> checked = new ArrayList<>();
         for (ClosedSet closed : ClosedSet.of(metadata.activeParts())) {
             Optional<List<Plan>> committed =
                     adoption.committed(closed.partition(), Plan.SNAPSHOT_SWEEP);
@@ -88,18 +84,12 @@ final class SnapshotPlanning {
                             keyColumns,
                             metadata.marks(closed.parts(), keyColumns.size()),
                             closed.fingerprints());
-            for (Plan plan : fresh) {
-                PlannedPlan subject =
-                        new PlannedPlan(
-                                plan,
-                                maxRows,
-                                OffsetCodec.planEntryBytes(plan),
-                                OffsetCodec.MAX_VALUE_BYTES);
-                problems.addAll(validators.get(ValidatorKey.PLAN).validate(subject).violations());
-            }
+            checked.addAll(fresh);
             plans.addAll(fresh);
         }
-        Enforcer.atStart().enforce(ValidationReport.of(problems));
+        new Checkpoints(validators)
+                .requirePlans(
+                        checked, maxRows, OffsetCodec::planEntryBytes, OffsetCodec.MAX_VALUE_BYTES);
         return plans;
     }
 

@@ -1,5 +1,6 @@
 package com.clickhouse.kafka.connect.source.validation.rules.runtime;
 
+import com.clickhouse.kafka.connect.source.model.PollCycle;
 import com.clickhouse.kafka.connect.source.validation.rules.table.FakeMetadata;
 
 /** Cycles of {@code shop.orders} that pass every running check; tests change one input. */

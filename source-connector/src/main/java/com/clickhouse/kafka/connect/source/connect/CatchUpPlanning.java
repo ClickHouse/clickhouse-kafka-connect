@@ -15,11 +15,8 @@ import com.clickhouse.kafka.connect.source.plan.Backlog;
 import com.clickhouse.kafka.connect.source.plan.CatchUpPlanner;
 import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
 import com.clickhouse.kafka.connect.source.plan.UnitRef;
-import com.clickhouse.kafka.connect.source.validation.Enforcer;
-import com.clickhouse.kafka.connect.source.validation.ValidatorKey;
+import com.clickhouse.kafka.connect.source.validation.Checkpoints;
 import com.clickhouse.kafka.connect.source.validation.Validators;
-import com.clickhouse.kafka.connect.source.validation.rule.ValidationReport;
-import com.clickhouse.kafka.connect.source.validation.rules.plan.PlannedPlan;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -253,16 +250,12 @@ final class CatchUpPlanning {
             return Optional.empty();
         }
         Plan plan = round.get();
-        PlannedPlan subject =
-                new PlannedPlan(
-                        plan,
+        new Checkpoints(validators)
+                .requirePlans(
+                        List.of(plan),
                         maxRows,
-                        OffsetCodec.planEntryBytes(plan),
+                        OffsetCodec::planEntryBytes,
                         OffsetCodec.MAX_VALUE_BYTES);
-        Enforcer.atStart()
-                .enforce(
-                        ValidationReport.of(
-                                validators.get(ValidatorKey.PLAN).validate(subject).violations()));
         unplannable.remove(backlog.partition());
         LOG.info(
                 "partition {} has a backlog of {}: catch-up round {} reads blocks {} in {} units",

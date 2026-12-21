@@ -1,5 +1,6 @@
 package com.clickhouse.kafka.connect.source.validation;
 
+import com.clickhouse.kafka.connect.source.model.PollCycle;
 import com.clickhouse.kafka.connect.source.model.ResultHeader;
 import com.clickhouse.kafka.connect.source.model.RowCheck;
 import com.clickhouse.kafka.connect.source.model.TableSnapshot;
@@ -9,7 +10,6 @@ import com.clickhouse.kafka.connect.source.validation.rules.plan.PlannedPlan;
 import com.clickhouse.kafka.connect.source.validation.rules.plan.PlannedTaskConfig;
 import com.clickhouse.kafka.connect.source.validation.rules.read.QueryInput;
 import com.clickhouse.kafka.connect.source.validation.rules.runtime.FreshStart;
-import com.clickhouse.kafka.connect.source.validation.rules.runtime.PollCycle;
 import com.clickhouse.kafka.connect.source.validation.rules.runtime.SliceRead;
 import com.clickhouse.kafka.connect.source.validation.rules.table.ColumnOfTable;
 

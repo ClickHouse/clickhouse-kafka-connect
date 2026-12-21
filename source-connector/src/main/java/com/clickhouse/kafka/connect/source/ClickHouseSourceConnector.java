@@ -4,9 +4,6 @@ import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.connect.ConnectorFactory;
 import com.clickhouse.kafka.connect.source.connect.ConnectorParts;
 import com.clickhouse.kafka.connect.source.connect.PlanWatch;
-import com.clickhouse.kafka.connect.source.validation.Checkpoints;
-import com.clickhouse.kafka.connect.source.validation.Enforcer;
-import com.clickhouse.kafka.connect.source.validation.rules.config.ConfigRules;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -29,7 +26,6 @@ public final class ClickHouseSourceConnector extends SourceConnector {
 
     private static final Logger LOG = LoggerFactory.getLogger(ClickHouseSourceConnector.class);
 
-    private final Checkpoints checkpoints = ConnectorFactory.checkpoints();
     private final BiFunction<SourceConfig, OffsetStorageReader, ConnectorParts> factory;
     private Map<String, String> props;
     private ConnectorParts parts;
@@ -53,7 +49,7 @@ public final class ClickHouseSourceConnector extends SourceConnector {
     public void start(Map<String, String> props) {
         SourceConfig config = new SourceConfig(props);
         // A stored config can reach start() without validate(), e.g. after an upgrade.
-        Enforcer.atStart().enforce(checkpoints.settings(props, AppInfoParser.getVersion()));
+        ConnectorFactory.requireSettings(props, AppInfoParser.getVersion());
         // Connect may hand null values on; the tasks get the same settings
         this.props = new HashMap<>(props);
         this.parts = factory.apply(config, context().offsetStorageReader());
@@ -102,9 +98,7 @@ public final class ClickHouseSourceConnector extends SourceConnector {
     @Override
     public Config validate(Map<String, String> props) {
         Config config = super.validate(props);
-        Enforcer.forConfig(
-                        checkpoints.settings(props, AppInfoParser.getVersion()),
-                        ConfigRules::settingOf)
+        ConnectorFactory.settingErrors(props, AppInfoParser.getVersion())
                 .forEach(
                         (key, messages) ->
                                 config.configValues()
@@ -125,7 +119,7 @@ public final class ClickHouseSourceConnector extends SourceConnector {
     @Override
     public ConnectorTransactionBoundaries canDefineTransactionBoundaries(
             Map<String, String> props) {
-        return ConfigRules.definesTransactionBoundaries(props)
+        return ConnectorFactory.definesTransactionBoundaries(props)
                 ? ConnectorTransactionBoundaries.SUPPORTED
                 : ConnectorTransactionBoundaries.UNSUPPORTED;
     }

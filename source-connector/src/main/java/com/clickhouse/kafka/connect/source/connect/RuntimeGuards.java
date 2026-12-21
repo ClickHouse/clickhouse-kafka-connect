@@ -5,15 +5,12 @@ import com.clickhouse.kafka.connect.source.model.MetadataSource;
 import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.PartName;
 import com.clickhouse.kafka.connect.source.model.Plan;
+import com.clickhouse.kafka.connect.source.model.PollCycle;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.model.TableHistory;
 import com.clickhouse.kafka.connect.source.model.TableInfo;
-import com.clickhouse.kafka.connect.source.validation.Enforcer;
-import com.clickhouse.kafka.connect.source.validation.ValidatorKey;
+import com.clickhouse.kafka.connect.source.validation.Checkpoints;
 import com.clickhouse.kafka.connect.source.validation.Validators;
-import com.clickhouse.kafka.connect.source.validation.rule.Validator;
-import com.clickhouse.kafka.connect.source.validation.rules.runtime.PollCycle;
-import com.clickhouse.kafka.connect.source.validation.rules.runtime.SliceRead;
 import dev.failsafe.FailsafeExecutor;
 import java.time.Clock;
 import java.util.ArrayList;
@@ -49,8 +46,7 @@ final class RuntimeGuards {
     private static final long MS_PER_S = 1_000;
 
     private final SourceConfig config;
-    private final Validator<PollCycle> rules;
-    private final Validator<SliceRead> sliceParts;
+    private final Checkpoints checks;
     private final MetadataSource metadata;
     private final TableHistory history;
     private final TableInfo tableAtStart;
@@ -66,8 +62,7 @@ final class RuntimeGuards {
 
     private RuntimeGuards(
             SourceConfig config,
-            Validator<PollCycle> rules,
-            Validator<SliceRead> sliceParts,
+            Checkpoints checks,
             MetadataSource metadata,
             TableHistory history,
             TableInfo tableAtStart,
@@ -75,8 +70,7 @@ final class RuntimeGuards {
             FailsafeExecutor<PollCycle> retries,
             Clock clock) {
         this.config = config;
-        this.rules = rules;
-        this.sliceParts = sliceParts;
+        this.checks = checks;
         this.metadata = metadata;
         this.history = history;
         this.tableAtStart = tableAtStart;
@@ -102,8 +96,7 @@ final class RuntimeGuards {
             Clock clock) {
         return new RuntimeGuards(
                 config,
-                validators.get(ValidatorKey.RUNTIME),
-                validators.get(ValidatorKey.SLICE_PART),
+                new Checkpoints(validators),
                 metadata,
                 history,
                 tableAtStart,
@@ -125,7 +118,7 @@ final class RuntimeGuards {
      */
     void checkSlicePart(Plan slicePlan, long block, Part part) {
         if (tableAtStart.reusesBlockNumbers()) {
-            Enforcer.running().enforce(sliceParts.validate(new SliceRead(slicePlan, block, part)));
+            checks.requireSlicePart(slicePlan, block, part);
         }
     }
 
@@ -148,7 +141,7 @@ final class RuntimeGuards {
                         : (now - lastCycle) / MS_PER_S + OVERLAP_S;
         lastCycle = now;
         PollCycle cycle = retries.get(() -> read(lookbackSeconds, slotsIn, plans));
-        Enforcer.running().enforce(rules.validate(cycle));
+        checks.requirePollCycle(cycle);
         remember(cycle);
     }
 
