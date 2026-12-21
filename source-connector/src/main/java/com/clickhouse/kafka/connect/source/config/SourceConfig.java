@@ -69,6 +69,8 @@ public final class SourceConfig extends AbstractConfig {
 
     public static final ConfigDef CONFIG_DEF = configDef();
 
+    private static final String CONTROL_TOPIC_SUFFIX = ".control";
+
     public SourceConfig(Map<String, String> props) {
         super(CONFIG_DEF, props);
     }
@@ -134,6 +136,14 @@ public final class SourceConfig extends AbstractConfig {
         String prefix = topicPrefix();
         String name = database() + "." + table();
         return prefix.isEmpty() ? name : prefix + "." + name;
+    }
+
+    /**
+     * The topic of the {@code incremental} mode's control record: {@link #topic()} with {@code
+     * .control} appended.
+     */
+    public String controlTopic() {
+        return topic() + CONTROL_TOPIC_SUFFIX;
     }
 
     /**

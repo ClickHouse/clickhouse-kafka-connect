@@ -2,6 +2,7 @@ package com.clickhouse.kafka.connect.source.plan;
 
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.Part;
+import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -36,6 +37,15 @@ public final class ClosedSet {
         List<ClosedSet> sets = new ArrayList<>();
         byPartition.forEach((partition, parts) -> sets.add(new ClosedSet(partition, parts)));
         return sets;
+    }
+
+    /** The blocks of {@code closedSet} that any of the slots delivered. */
+    public static IntervalSet overlap(IntervalSet closedSet, List<SlotProgress> slots) {
+        IntervalSet overlap = IntervalSet.empty();
+        for (SlotProgress slot : slots) {
+            overlap = overlap.union(slot.deliveredWithin(closedSet));
+        }
+        return overlap;
     }
 
     public String partition() {

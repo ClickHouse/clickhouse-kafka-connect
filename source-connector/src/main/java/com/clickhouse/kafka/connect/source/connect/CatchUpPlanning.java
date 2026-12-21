@@ -13,7 +13,9 @@ import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.model.port.MetadataSource;
 import com.clickhouse.kafka.connect.source.plan.Backlog;
 import com.clickhouse.kafka.connect.source.plan.CatchUpPlanner;
+import com.clickhouse.kafka.connect.source.plan.ClosedSet;
 import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
+import com.clickhouse.kafka.connect.source.plan.TilePlanner;
 import com.clickhouse.kafka.connect.source.plan.UnitRef;
 import com.clickhouse.kafka.connect.source.validation.Checkpoints;
 import com.clickhouse.kafka.connect.source.validation.Validators;
@@ -106,7 +108,7 @@ final class CatchUpPlanning {
             List<Plan> handedOut,
             Function<String, List<SlotProgress>> delivered) {
         Map<String, List<Integer>> found =
-                adoption.committedRounds(ClosedSetCheck.roundsNotHandedOut(Map.of(), activeParts));
+                adoption.committedRounds(CatchUpPlanner.roundsNotHandedOut(Map.of(), activeParts));
         List<Plan> committed = new ArrayList<>();
         Set<UnitRef> done = new HashSet<>();
         Map<String, IntervalSet> committedSets = new TreeMap<>();
@@ -130,7 +132,7 @@ final class CatchUpPlanning {
                 continue;
             }
             IntervalSet taken =
-                    ClosedSetCheck.overlap(plan.closedSet(), delivered.apply(plan.partition()))
+                    ClosedSet.overlap(plan.closedSet(), delivered.apply(plan.partition()))
                             .union(
                                     plan.closedSet()
                                             .intersect(
@@ -233,7 +235,7 @@ final class CatchUpPlanning {
     }
 
     private Optional<Plan> planRound(Backlog backlog, int sweep) {
-        List<List<String>> keyColumns = SnapshotPlanning.keyColumns(metadata);
+        List<List<String>> keyColumns = TilePlanner.keyColumns(metadata);
         Optional<Plan> round =
                 planner.plan(
                         backlog,
@@ -309,8 +311,7 @@ final class CatchUpPlanning {
             Plan plan,
             Map<String, IntervalSet> committedSets,
             Function<String, List<SlotProgress>> delivered) {
-        IntervalSet slots =
-                ClosedSetCheck.overlap(plan.closedSet(), delivered.apply(plan.partition()));
+        IntervalSet slots = ClosedSet.overlap(plan.closedSet(), delivered.apply(plan.partition()));
         IntervalSet rounds =
                 plan.closedSet()
                         .intersect(

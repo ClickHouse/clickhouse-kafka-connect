@@ -34,9 +34,6 @@ import org.apache.kafka.connect.storage.OffsetStorageReader;
  */
 final class PlanAdoption {
 
-    static final int SETTLE_READS = 3;
-    static final long SETTLE_PAUSE_MS = 200;
-
     private final String table;
     private final OffsetStorageReader offsets;
     private final Sleeper sleeper;
@@ -61,9 +58,9 @@ final class PlanAdoption {
      */
     Optional<List<Plan>> committed(String partition, int sweep) {
         CommittedSweep read = read(partition, sweep);
-        for (int reads = 1; read.isUnsettled() && reads < SETTLE_READS; reads++) {
+        for (int reads = 1; read.isUnsettled() && reads < OffsetStore.SETTLE_READS; reads++) {
             try {
-                sleeper.sleep(SETTLE_PAUSE_MS);
+                sleeper.sleep(OffsetStore.SETTLE_PAUSE_MS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new ConnectException(

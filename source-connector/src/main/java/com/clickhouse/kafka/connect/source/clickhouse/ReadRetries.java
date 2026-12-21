@@ -29,8 +29,8 @@ public final class ReadRetries {
      * @param stops failures never retried, whatever they wrap; the task passes {@code
      *     SourceConnectorException.class}
      */
-    public static <T> Retries<T> executor(long totalMs, Class<? extends Throwable> stops) {
-        return new Retries<>(
+    public static Retries executor(long totalMs, Class<? extends Throwable> stops) {
+        return new Retries(
                 executor(
                         policy(FIRST_DELAY, MAX_DELAY, stops, totalMs),
                         memoryLimit(MEMORY_FIRST_DELAY, MEMORY_MAX_DELAY, stops)));

@@ -56,7 +56,7 @@ final class SnapshotPlanning {
      *     can't be read, with every problem, or a committed sweep can't be adopted
      */
     List<Plan> plans() {
-        List<List<String>> keyColumns = keyColumns(metadata);
+        List<List<String>> keyColumns = TilePlanner.keyColumns(metadata);
         TilePlanner planner = new TilePlanner(maxRows);
         List<Plan> plans = new ArrayList<>();
         List<Plan> checked = new ArrayList<>();
@@ -99,7 +99,7 @@ final class SnapshotPlanning {
         return previous.filter(
                 plans -> {
                     Plan any = plans.get(0);
-                    return ClosedSetCheck.overlap(any.closedSet(), delivered.apply(any.partition()))
+                    return ClosedSet.overlap(any.closedSet(), delivered.apply(any.partition()))
                                     .isEmpty()
                             && any.closedSet().intersect(rounds.apply(any.partition())).isEmpty();
                 });
@@ -113,22 +113,5 @@ final class SnapshotPlanning {
             blocks = blocks.minus(slot.deliveredWithin(blocks));
         }
         return blocks;
-    }
-
-    // the table's own spelling of each key expression, with the index's type for it; the index
-    // holds the primary key, which may be a prefix of the sort key
-    static List<List<String>> keyColumns(MetadataSource metadata) {
-        List<String> expressions =
-                metadata.snapshot().table().orElseThrow().sortingKeyExpressions();
-        List<List<String>> types = metadata.sortKey();
-        if (types.size() > expressions.size()) {
-            throw new IllegalStateException(
-                    "sort key " + expressions + " doesn't match the index columns " + types);
-        }
-        List<List<String>> columns = new ArrayList<>();
-        for (int i = 0; i < types.size(); i++) {
-            columns.add(List.of(expressions.get(i), types.get(i).get(1)));
-        }
-        return columns.subList(0, TilePlanner.keyPrefix(columns));
     }
 }

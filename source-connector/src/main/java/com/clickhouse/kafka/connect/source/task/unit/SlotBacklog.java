@@ -1,11 +1,8 @@
-package com.clickhouse.kafka.connect.source.connect;
+package com.clickhouse.kafka.connect.source.task.unit;
 
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.port.TaskEvents;
-import com.clickhouse.kafka.connect.source.task.unit.SlotBook;
-import com.clickhouse.kafka.connect.source.task.unit.SlotDiscovery;
-import com.clickhouse.kafka.connect.source.task.unit.SlotWork;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -17,12 +14,12 @@ import java.util.function.Supplier;
  * delivered and the lowest of them, reported to the task's events. Found the way the slots find
  * their work, from the same parts, so the two never disagree.
  */
-final class SlotBacklog {
+public final class SlotBacklog {
 
     private SlotBacklog() {}
 
     /** {@code activeParts}, reporting the backlog each time it's read. */
-    static Supplier<List<Part>> reporting(
+    public static Supplier<List<Part>> reporting(
             Supplier<List<Part>> activeParts,
             List<Integer> slots,
             Function<String, IntervalSet> closedSets,

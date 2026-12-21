@@ -40,7 +40,7 @@ class ReadRetriesTest {
     void productionExecutorRetriesAMemoryLimitAndATemporaryFailure() {
         AtomicInteger calls = new AtomicInteger();
         String result =
-                ReadRetries.<String>executor(-1, STOP)
+                ReadRetries.executor(-1, STOP)
                         .get(
                                 () -> {
                                     int call = calls.incrementAndGet();

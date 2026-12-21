@@ -6,6 +6,7 @@ import com.clickhouse.kafka.connect.source.model.KeyRange;
 import com.clickhouse.kafka.connect.source.model.Mark;
 import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.PlanUnit;
+import com.clickhouse.kafka.connect.source.model.port.MetadataSource;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -64,6 +65,23 @@ public final class TilePlanner {
             prefix++;
         }
         return prefix;
+    }
+
+    // the table's own spelling of each key expression, with the index's type for it; the index
+    // holds the primary key, which may be a prefix of the sort key
+    public static List<List<String>> keyColumns(MetadataSource metadata) {
+        List<String> expressions =
+                metadata.snapshot().table().orElseThrow().sortingKeyExpressions();
+        List<List<String>> types = metadata.sortKey();
+        if (types.size() > expressions.size()) {
+            throw new IllegalStateException(
+                    "sort key " + expressions + " doesn't match the index columns " + types);
+        }
+        List<List<String>> columns = new ArrayList<>();
+        for (int i = 0; i < types.size(); i++) {
+            columns.add(List.of(expressions.get(i), types.get(i).get(1)));
+        }
+        return columns.subList(0, TilePlanner.keyPrefix(columns));
     }
 
     /**

@@ -1,6 +1,5 @@
 package com.clickhouse.kafka.connect.source.connect;
 
-import com.clickhouse.kafka.connect.source.clickhouse.Retries;
 import com.clickhouse.kafka.connect.source.config.Mode;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetCodec;
@@ -19,12 +18,14 @@ import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.model.port.MetadataSource;
+import com.clickhouse.kafka.connect.source.model.port.Retrier;
 import com.clickhouse.kafka.connect.source.model.port.TaskEvents;
 import com.clickhouse.kafka.connect.source.model.port.UnitSource;
 import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
 import com.clickhouse.kafka.connect.source.plan.UnitRef;
 import com.clickhouse.kafka.connect.source.task.unit.Commit;
 import com.clickhouse.kafka.connect.source.task.unit.Coverage;
+import com.clickhouse.kafka.connect.source.task.unit.SlotBacklog;
 import com.clickhouse.kafka.connect.source.task.unit.SlotBook;
 import com.clickhouse.kafka.connect.source.task.unit.SlotSources;
 import com.clickhouse.kafka.connect.source.task.unit.UnitPolicies;
@@ -79,7 +80,7 @@ public final class TaskLoop {
     private final OffsetStorageReader offsets;
     private final RuntimeGuards guards;
     private final TransactionContext transactions;
-    private final Retries<ConvertedRead<RowRecord>> retries;
+    private final Retrier retries;
     private final Clock clock;
     private final Sleeper sleeper;
     private final long pollIntervalMs;
@@ -112,7 +113,7 @@ public final class TaskLoop {
             OffsetStorageReader offsets,
             RuntimeGuards guards,
             TransactionContext transactions,
-            Retries<ConvertedRead<RowRecord>> retries,
+            Retrier retries,
             Clock clock,
             Sleeper sleeper) {
         this(
@@ -142,7 +143,7 @@ public final class TaskLoop {
             OffsetStorageReader offsets,
             RuntimeGuards guards,
             TransactionContext transactions,
-            Retries<ConvertedRead<RowRecord>> retries,
+            Retrier retries,
             Clock clock,
             Sleeper sleeper,
             TaskEvents events) {
@@ -156,7 +157,7 @@ public final class TaskLoop {
         this.incremental = config.mode() == Mode.INCREMENTAL;
         // catch-up rounds read the slots' backlogs, so any mode with slots may have them
         this.roundsPossible = config.mode() != Mode.SNAPSHOT;
-        this.controlTopic = config.topic() + StartRecord.CONTROL_TOPIC_SUFFIX;
+        this.controlTopic = config.controlTopic();
         this.epoch = config.epoch();
         this.offsets = offsets;
         this.guards = guards;

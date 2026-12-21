@@ -8,6 +8,7 @@ import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.model.Slots;
+import com.clickhouse.kafka.connect.source.task.unit.SlotBacklog;
 import com.clickhouse.kafka.connect.source.task.unit.SlotBook;
 import java.lang.management.ManagementFactory;
 import java.lang.reflect.Field;

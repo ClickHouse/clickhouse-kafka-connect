@@ -16,7 +16,6 @@ import org.apache.kafka.connect.source.SourceRecord;
  */
 final class StartRecord {
 
-    static final String CONTROL_TOPIC_SUFFIX = ".control";
     private static final String VALUE = "start set recorded";
 
     private StartRecord() {}

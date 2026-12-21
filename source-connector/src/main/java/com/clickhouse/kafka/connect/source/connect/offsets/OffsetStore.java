@@ -27,6 +27,15 @@ import org.apache.kafka.connect.storage.OffsetStorageReader;
  */
 public final class OffsetStore {
 
+    /**
+     * How often an offsets read that may show part of a transaction is made before it counts, and
+     * the pause between two reads: a transaction's offsets lie in several partitions of the offsets
+     * topic, whose commit markers land one by one.
+     */
+    public static final int SETTLE_READS = 3;
+
+    public static final long SETTLE_PAUSE_MS = 200;
+
     private OffsetStore() {}
 
     /**

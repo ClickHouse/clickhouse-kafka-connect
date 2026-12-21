@@ -7,13 +7,14 @@ import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
+import com.clickhouse.kafka.connect.source.plan.CatchUpPlanner;
+import com.clickhouse.kafka.connect.source.plan.ClosedSet;
 import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.TreeSet;
 import org.apache.kafka.connect.storage.OffsetStorageReader;
 
@@ -40,7 +41,8 @@ final class ClosedSetCheck {
         // every plan of a sweep has the sweep's closed set, and the task holds one of each sweep
         for (Plan plan : assignment.heldPlans()) {
             IntervalSet overlap =
-                    overlap(plan.closedSet(), delivered.getOrDefault(plan.partition(), List.of()));
+                    ClosedSet.overlap(
+                            plan.closedSet(), delivered.getOrDefault(plan.partition(), List.of()));
             if (overlap.isEmpty()) {
                 continue;
             }
@@ -66,7 +68,8 @@ final class ClosedSetCheck {
                 .forEach(
                         (partition, blocks) -> {
                             IntervalSet overlap =
-                                    overlap(blocks, delivered.getOrDefault(partition, List.of()));
+                                    ClosedSet.overlap(
+                                            blocks, delivered.getOrDefault(partition, List.of()));
                             if (!overlap.isEmpty()) {
                                 stale.add(
                                         "blocks "
@@ -124,38 +127,11 @@ final class ClosedSetCheck {
             List<Part> activeParts) {
         Map<String, List<Integer>> committed =
                 OffsetStore.committedRounds(
-                        offsets, table, roundsNotHandedOut(assignment.rounds(), activeParts));
+                        offsets,
+                        table,
+                        CatchUpPlanner.roundsNotHandedOut(assignment.rounds(), activeParts));
         return committed.isEmpty()
                 ? Optional.empty()
                 : Optional.of("catch-up rounds " + committed + " have committed units");
-    }
-
-    /** Rounds 1 to 63 of every active partition, but those handed out, by partition. */
-    static Map<String, List<Integer>> roundsNotHandedOut(
-            Map<String, List<Integer>> handedOut, List<Part> activeParts) {
-        Map<String, List<Integer>> rounds = new TreeMap<>();
-        for (Part part : activeParts) {
-            rounds.computeIfAbsent(
-                    part.partitionId(),
-                    p -> {
-                        List<Integer> sweeps = new ArrayList<>();
-                        for (int sweep = 1; sweep <= Plan.LAST_ROUND; sweep++) {
-                            if (!handedOut.getOrDefault(p, List.of()).contains(sweep)) {
-                                sweeps.add(sweep);
-                            }
-                        }
-                        return sweeps;
-                    });
-        }
-        return rounds;
-    }
-
-    /** The blocks of {@code closedSet} that any of the slots delivered. */
-    static IntervalSet overlap(IntervalSet closedSet, List<SlotProgress> slots) {
-        IntervalSet overlap = IntervalSet.empty();
-        for (SlotProgress slot : slots) {
-            overlap = overlap.union(slot.deliveredWithin(closedSet));
-        }
-        return overlap;
     }
 }

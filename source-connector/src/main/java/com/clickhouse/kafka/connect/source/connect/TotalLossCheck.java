@@ -44,9 +44,7 @@ final class TotalLossCheck {
             Sleeper sleeper) {
         String topic = config.topic();
         OptionalLong latest =
-                max(
-                        published.latestEpoch(topic),
-                        published.latestEpoch(topic + StartRecord.CONTROL_TOPIC_SUFFIX));
+                max(published.latestEpoch(topic), published.latestEpoch(config.controlTopic()));
         boolean evidence = latest.isPresent() && latest.getAsLong() >= config.epoch();
         boolean committed = evidence && committedSettled(config, metadata, offsets, sleeper);
         LOG.info(
@@ -73,11 +71,11 @@ final class TotalLossCheck {
             if (committed(offsets, table, partitions)) {
                 return true;
             }
-            if (read == PlanAdoption.SETTLE_READS) {
+            if (read == OffsetStore.SETTLE_READS) {
                 return false;
             }
             try {
-                sleeper.sleep(PlanAdoption.SETTLE_PAUSE_MS);
+                sleeper.sleep(OffsetStore.SETTLE_PAUSE_MS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new ConnectException("interrupted while the offsets were read again", e);

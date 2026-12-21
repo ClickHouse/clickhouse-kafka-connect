@@ -73,6 +73,26 @@ public final class CatchUpPlanner {
         return last >= Plan.LAST_ROUND ? OptionalInt.empty() : OptionalInt.of(last + 1);
     }
 
+    /** Rounds 1 to 63 of every active partition, but those handed out, by partition. */
+    public static Map<String, List<Integer>> roundsNotHandedOut(
+            Map<String, List<Integer>> handedOut, List<Part> activeParts) {
+        Map<String, List<Integer>> rounds = new TreeMap<>();
+        for (Part part : activeParts) {
+            rounds.computeIfAbsent(
+                    part.partitionId(),
+                    p -> {
+                        List<Integer> sweeps = new ArrayList<>();
+                        for (int sweep = 1; sweep <= Plan.LAST_ROUND; sweep++) {
+                            if (!handedOut.getOrDefault(p, List.of()).contains(sweep)) {
+                                sweeps.add(sweep);
+                            }
+                        }
+                        return sweeps;
+                    });
+        }
+        return rounds;
+    }
+
     /**
      * The round's plan, if one can be cut: a table with no key to cut on gets none, and neither
      * does a backlog whose parts each hold more rows than one round.

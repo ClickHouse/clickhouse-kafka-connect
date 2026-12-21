@@ -7,6 +7,7 @@ import com.clickhouse.kafka.connect.source.model.Mark;
 import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.port.MetadataSource;
+import com.clickhouse.kafka.connect.source.plan.TilePlanner;
 import com.clickhouse.kafka.connect.source.task.unit.SliceSources;
 import java.util.List;
 import org.apache.kafka.connect.storage.OffsetStorageReader;
@@ -33,7 +34,7 @@ final class TaskSlices implements SliceSources {
     // the key prefix the snapshot's tiles are cut on
     @Override
     public List<List<String>> keyColumns() {
-        return SnapshotPlanning.keyColumns(metadata);
+        return TilePlanner.keyColumns(metadata);
     }
 
     @Override

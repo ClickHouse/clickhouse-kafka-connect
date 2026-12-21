@@ -6,6 +6,8 @@ import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
+import com.clickhouse.kafka.connect.source.plan.CatchUpPlanner;
+import com.clickhouse.kafka.connect.source.plan.ClosedSet;
 import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -125,7 +127,7 @@ final class PlanCheck {
     private Optional<String> unknownSweeps() {
         List<Part> parts = readActiveParts();
         Map<String, List<Integer>> rounds =
-                adoption.committedRounds(ClosedSetCheck.roundsNotHandedOut(this.rounds, parts));
+                adoption.committedRounds(CatchUpPlanner.roundsNotHandedOut(this.rounds, parts));
         if (!rounds.isEmpty()) {
             return Optional.of(
                     "catch-up rounds " + rounds + " have committed units but weren't handed out");
@@ -184,7 +186,7 @@ final class PlanCheck {
                             + " handed out");
         }
         IntervalSet closedSet = TaskAssignment.closedSetsOf(plans).get(any.partition());
-        IntervalSet overlap = ClosedSetCheck.overlap(closedSet, delivered.apply(any.partition()));
+        IntervalSet overlap = ClosedSet.overlap(closedSet, delivered.apply(any.partition()));
         if (overlap.isEmpty()) {
             return Optional.empty();
         }

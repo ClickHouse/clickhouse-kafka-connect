@@ -81,8 +81,9 @@ class PackageDependenciesTest {
                     Map.entry("model", Set.of("error")),
                     Map.entry("model.port", Set.of("model", "error")),
                     Map.entry("metrics", Set.of("model.port", "model")),
-                    Map.entry("plan", Set.of("model", "error")),
-                    Map.entry("task.unit", Set.of("plan", "model", "config", "error")),
+                    Map.entry("plan", Set.of("model.port", "model", "error")),
+                    Map.entry(
+                            "task.unit", Set.of("plan", "model.port", "model", "config", "error")),
                     Map.entry("convert", Set.of("model", "config", "error")),
                     Map.entry("clickhouse", Set.of("config", "model.port", "model", "error")),
                     Map.entry(
