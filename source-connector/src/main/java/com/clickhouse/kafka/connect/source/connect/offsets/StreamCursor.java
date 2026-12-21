@@ -1,4 +1,4 @@
-package com.clickhouse.kafka.connect.source.model;
+package com.clickhouse.kafka.connect.source.connect.offsets;
 
 import java.util.Objects;
 import java.util.regex.Pattern;
@@ -7,7 +7,7 @@ import java.util.regex.Pattern;
  * How far an ordered stream has got: the last delivered {@code <block>} or {@code
  * <block>:<offset>}, and whether the stream is finished.
  */
-public final class StreamCursor {
+final class StreamCursor {
 
     private static final Pattern POSITION = Pattern.compile("(0|[1-9]\\d*)(:(0|[1-9]\\d*))?");
 

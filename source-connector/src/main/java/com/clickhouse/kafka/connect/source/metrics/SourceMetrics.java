@@ -1,6 +1,6 @@
 package com.clickhouse.kafka.connect.source.metrics;
 
-import com.clickhouse.kafka.connect.source.model.TaskEvents;
+import com.clickhouse.kafka.connect.source.model.port.TaskEvents;
 import java.lang.management.ManagementFactory;
 import java.util.List;
 import java.util.Locale;

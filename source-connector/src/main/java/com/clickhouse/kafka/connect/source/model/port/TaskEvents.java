@@ -1,4 +1,4 @@
-package com.clickhouse.kafka.connect.source.model;
+package com.clickhouse.kafka.connect.source.model.port;
 
 /**
  * What a running task reports for monitoring: the poll loop and the checks call it, the JMX metrics

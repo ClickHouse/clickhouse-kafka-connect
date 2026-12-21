@@ -1,9 +1,9 @@
 package com.clickhouse.kafka.connect.source.clickhouse;
 
 import com.clickhouse.data.ClickHouseColumn;
-import com.clickhouse.kafka.connect.source.model.ReadGuard;
 import com.clickhouse.kafka.connect.source.model.ReadShape;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
+import com.clickhouse.kafka.connect.source.model.port.ReadGuard;
 import com.clickhouse.kafka.connect.source.validation.Validated;
 import com.clickhouse.kafka.connect.source.validation.Validators;
 import java.util.List;

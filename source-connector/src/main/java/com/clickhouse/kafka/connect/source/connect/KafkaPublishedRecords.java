@@ -2,7 +2,6 @@ package com.clickhouse.kafka.connect.source.connect;
 
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.connect.record.RecordBuilder;
-import com.clickhouse.kafka.connect.source.model.PublishedRecords;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.HashMap;

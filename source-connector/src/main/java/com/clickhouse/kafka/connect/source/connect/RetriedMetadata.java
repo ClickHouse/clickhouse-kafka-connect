@@ -2,9 +2,9 @@ package com.clickhouse.kafka.connect.source.connect;
 
 import com.clickhouse.kafka.connect.source.clickhouse.Retries;
 import com.clickhouse.kafka.connect.source.model.Mark;
-import com.clickhouse.kafka.connect.source.model.MetadataSource;
 import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.TableSnapshot;
+import com.clickhouse.kafka.connect.source.model.port.MetadataSource;
 import java.util.Collection;
 import java.util.List;
 

@@ -2,14 +2,14 @@ package com.clickhouse.kafka.connect.source.connect;
 
 import com.clickhouse.kafka.connect.source.clickhouse.Retries;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
-import com.clickhouse.kafka.connect.source.model.MetadataSource;
 import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.PartName;
 import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.PollCycle;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
-import com.clickhouse.kafka.connect.source.model.TableHistory;
 import com.clickhouse.kafka.connect.source.model.TableInfo;
+import com.clickhouse.kafka.connect.source.model.port.MetadataSource;
+import com.clickhouse.kafka.connect.source.model.port.TableHistory;
 import com.clickhouse.kafka.connect.source.validation.Checkpoints;
 import com.clickhouse.kafka.connect.source.validation.Validators;
 import java.time.Clock;

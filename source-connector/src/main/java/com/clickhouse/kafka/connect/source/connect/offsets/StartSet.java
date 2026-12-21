@@ -1,5 +1,6 @@
-package com.clickhouse.kafka.connect.source.model;
+package com.clickhouse.kafka.connect.source.connect.offsets;
 
+import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import java.util.Map;
 import java.util.TreeMap;
 

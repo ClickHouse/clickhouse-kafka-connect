@@ -1,7 +1,7 @@
 package com.clickhouse.kafka.connect.source.validation;
 
 import com.clickhouse.kafka.connect.source.error.Stops;
-import com.clickhouse.kafka.connect.source.model.TaskEvents;
+import com.clickhouse.kafka.connect.source.model.port.TaskEvents;
 import com.clickhouse.kafka.connect.source.validation.rule.Severity;
 import com.clickhouse.kafka.connect.source.validation.rule.ValidationReport;
 import com.clickhouse.kafka.connect.source.validation.rule.Violation;

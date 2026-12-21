@@ -1,5 +1,7 @@
-package com.clickhouse.kafka.connect.source.model;
+package com.clickhouse.kafka.connect.source.model.port;
 
+import com.clickhouse.kafka.connect.source.model.LoggedStatement;
+import com.clickhouse.kafka.connect.source.model.PartEvent;
 import java.util.List;
 
 /**

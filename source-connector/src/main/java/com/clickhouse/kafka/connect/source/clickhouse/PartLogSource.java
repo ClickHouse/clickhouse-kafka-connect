@@ -5,7 +5,7 @@ import com.clickhouse.client.api.query.GenericRecord;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.model.LoggedStatement;
 import com.clickhouse.kafka.connect.source.model.PartEvent;
-import com.clickhouse.kafka.connect.source.model.TableHistory;
+import com.clickhouse.kafka.connect.source.model.port.TableHistory;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;

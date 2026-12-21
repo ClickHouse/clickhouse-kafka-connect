@@ -7,7 +7,6 @@ import com.clickhouse.kafka.connect.source.error.SourceConnectorException;
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.Mark;
 import com.clickhouse.kafka.connect.source.model.Plan;
-import com.clickhouse.kafka.connect.source.model.StartSet;
 import com.clickhouse.kafka.connect.source.plan.TilePlanner;
 import java.util.ArrayList;
 import java.util.List;

@@ -1,4 +1,8 @@
-package com.clickhouse.kafka.connect.source.model;
+package com.clickhouse.kafka.connect.source.model.port;
+
+import com.clickhouse.kafka.connect.source.model.ReadUnit;
+import com.clickhouse.kafka.connect.source.model.ResultHeader;
+import com.clickhouse.kafka.connect.source.model.RowCheck;
 
 /**
  * What a reader calls before it queries and while a result streams in, so a bad plan value never

@@ -2,10 +2,10 @@ package com.clickhouse.kafka.connect.source.connect;
 
 import com.clickhouse.kafka.connect.source.clickhouse.ClickHouseConnection;
 import com.clickhouse.kafka.connect.source.connect.record.RecordBuilder;
-import com.clickhouse.kafka.connect.source.model.MetadataSource;
-import com.clickhouse.kafka.connect.source.model.TableHistory;
 import com.clickhouse.kafka.connect.source.model.TableInfo;
-import com.clickhouse.kafka.connect.source.model.UnitSource;
+import com.clickhouse.kafka.connect.source.model.port.MetadataSource;
+import com.clickhouse.kafka.connect.source.model.port.TableHistory;
+import com.clickhouse.kafka.connect.source.model.port.UnitSource;
 
 /** What a running task works with; closing it closes the connection. */
 public final class TaskParts implements AutoCloseable {

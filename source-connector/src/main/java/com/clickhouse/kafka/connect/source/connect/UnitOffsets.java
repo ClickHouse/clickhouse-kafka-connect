@@ -2,11 +2,11 @@ package com.clickhouse.kafka.connect.source.connect;
 
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetCodec;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetKeys;
+import com.clickhouse.kafka.connect.source.connect.offsets.SliceProgress;
 import com.clickhouse.kafka.connect.source.connect.offsets.StoredPlan;
+import com.clickhouse.kafka.connect.source.connect.offsets.UnitProgress;
 import com.clickhouse.kafka.connect.source.model.Plan;
-import com.clickhouse.kafka.connect.source.model.SliceProgress;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
-import com.clickhouse.kafka.connect.source.model.UnitProgress;
 import com.clickhouse.kafka.connect.source.task.unit.Commit;
 import java.util.ArrayList;
 import java.util.List;

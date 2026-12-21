@@ -1,5 +1,8 @@
-package com.clickhouse.kafka.connect.source.model;
+package com.clickhouse.kafka.connect.source.model.port;
 
+import com.clickhouse.kafka.connect.source.model.Mark;
+import com.clickhouse.kafka.connect.source.model.Part;
+import com.clickhouse.kafka.connect.source.model.TableSnapshot;
 import java.util.Collection;
 import java.util.List;
 

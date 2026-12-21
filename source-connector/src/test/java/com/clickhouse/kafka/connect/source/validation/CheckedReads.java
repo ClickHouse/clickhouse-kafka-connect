@@ -1,11 +1,11 @@
 package com.clickhouse.kafka.connect.source.validation;
 
 import com.clickhouse.kafka.connect.source.model.PartName;
-import com.clickhouse.kafka.connect.source.model.ReadGuard;
 import com.clickhouse.kafka.connect.source.model.ReadResult;
 import com.clickhouse.kafka.connect.source.model.ReadRow;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
 import com.clickhouse.kafka.connect.source.model.RowCheck;
+import com.clickhouse.kafka.connect.source.model.port.ReadGuard;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;

@@ -76,12 +76,15 @@ class PackageDependenciesTest {
                     Map.entry("error", Set.of()),
                     Map.entry("util", Set.of()),
                     Map.entry("config", Set.of()),
+                    // model holds the values, model.port the interfaces over them: values never
+                    // name a port
                     Map.entry("model", Set.of("error")),
-                    Map.entry("metrics", Set.of("model")),
+                    Map.entry("model.port", Set.of("model", "error")),
+                    Map.entry("metrics", Set.of("model.port", "model")),
                     Map.entry("plan", Set.of("model", "error")),
                     Map.entry("task.unit", Set.of("plan", "model", "config", "error")),
                     Map.entry("convert", Set.of("model", "config", "error")),
-                    Map.entry("clickhouse", Set.of("config", "model", "error")),
+                    Map.entry("clickhouse", Set.of("config", "model.port", "model", "error")),
                     Map.entry(
                             "connect",
                             Set.of(
@@ -94,6 +97,7 @@ class PackageDependenciesTest {
                                     "clickhouse",
                                     "convert",
                                     "config",
+                                    "model.port",
                                     "model",
                                     "error",
                                     "util")),
@@ -108,6 +112,7 @@ class PackageDependenciesTest {
                                     "validation.rules.read",
                                     "validation.rules.runtime",
                                     "validation.rules.table",
+                                    "model.port",
                                     "model",
                                     "config",
                                     "convert",
@@ -123,7 +128,13 @@ class PackageDependenciesTest {
                             Set.of("validation.rule", "config", "error")),
                     Map.entry(
                             "validation.rules.table",
-                            Set.of("validation.rule", "model", "config", "error", "convert")));
+                            Set.of(
+                                    "validation.rule",
+                                    "model.port",
+                                    "model",
+                                    "config",
+                                    "error",
+                                    "convert")));
 
     @Test
     void packagesDependOnlyDownwards() throws IOException {

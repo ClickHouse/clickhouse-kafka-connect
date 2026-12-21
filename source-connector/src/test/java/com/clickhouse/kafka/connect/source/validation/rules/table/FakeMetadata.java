@@ -2,10 +2,10 @@ package com.clickhouse.kafka.connect.source.validation.rules.table;
 
 import com.clickhouse.kafka.connect.source.model.Column;
 import com.clickhouse.kafka.connect.source.model.Mark;
-import com.clickhouse.kafka.connect.source.model.MetadataSource;
 import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.TableInfo;
 import com.clickhouse.kafka.connect.source.model.TableSnapshot;
+import com.clickhouse.kafka.connect.source.model.port.MetadataSource;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;

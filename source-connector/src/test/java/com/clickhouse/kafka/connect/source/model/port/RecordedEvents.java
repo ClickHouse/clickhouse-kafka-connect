@@ -1,4 +1,4 @@
-package com.clickhouse.kafka.connect.source.model;
+package com.clickhouse.kafka.connect.source.model.port;
 
 import java.util.ArrayList;
 import java.util.List;

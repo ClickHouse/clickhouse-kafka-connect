@@ -3,7 +3,6 @@ package com.clickhouse.kafka.connect.source.connect;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
-import com.clickhouse.kafka.connect.source.model.PublishedRecords;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;

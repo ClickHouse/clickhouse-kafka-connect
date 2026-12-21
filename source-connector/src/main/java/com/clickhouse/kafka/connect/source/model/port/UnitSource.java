@@ -1,5 +1,9 @@
-package com.clickhouse.kafka.connect.source.model;
+package com.clickhouse.kafka.connect.source.model.port;
 
+import com.clickhouse.kafka.connect.source.model.ConvertedRead;
+import com.clickhouse.kafka.connect.source.model.ReadResult;
+import com.clickhouse.kafka.connect.source.model.ReadRow;
+import com.clickhouse.kafka.connect.source.model.ReadUnit;
 import java.util.function.Function;
 
 /** Reads units of work; the ClickHouse adapter implements it. */

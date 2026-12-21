@@ -2,7 +2,7 @@ package com.clickhouse.kafka.connect.source.connect;
 
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.Part;
-import com.clickhouse.kafka.connect.source.model.TaskEvents;
+import com.clickhouse.kafka.connect.source.model.port.TaskEvents;
 import com.clickhouse.kafka.connect.source.task.unit.SlotBook;
 import com.clickhouse.kafka.connect.source.task.unit.SlotDiscovery;
 import com.clickhouse.kafka.connect.source.task.unit.SlotWork;

@@ -1,4 +1,4 @@
-package com.clickhouse.kafka.connect.source.model;
+package com.clickhouse.kafka.connect.source.connect.offsets;
 
 import java.util.Objects;
 

@@ -18,7 +18,7 @@ import com.clickhouse.kafka.connect.source.model.ReadShape;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
 import com.clickhouse.kafka.connect.source.model.RowId;
 import com.clickhouse.kafka.connect.source.model.Slots;
-import com.clickhouse.kafka.connect.source.model.UnitSource;
+import com.clickhouse.kafka.connect.source.model.port.UnitSource;
 import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
 import com.clickhouse.kafka.connect.source.validation.rules.table.FakeMetadata;
 import java.util.ArrayList;

@@ -12,7 +12,9 @@ import com.clickhouse.kafka.connect.source.clickhouse.Retries;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetCodec;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetKeys;
+import com.clickhouse.kafka.connect.source.connect.offsets.StartSet;
 import com.clickhouse.kafka.connect.source.connect.offsets.StoredPlan;
+import com.clickhouse.kafka.connect.source.connect.offsets.UnitProgress;
 import com.clickhouse.kafka.connect.source.connect.record.RecordBuilder;
 import com.clickhouse.kafka.connect.source.convert.BuiltInConverters;
 import com.clickhouse.kafka.connect.source.convert.ConverterChain;
@@ -34,13 +36,11 @@ import com.clickhouse.kafka.connect.source.model.ReadResult;
 import com.clickhouse.kafka.connect.source.model.ReadRow;
 import com.clickhouse.kafka.connect.source.model.ReadShape;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
-import com.clickhouse.kafka.connect.source.model.RecordedEvents;
 import com.clickhouse.kafka.connect.source.model.RowId;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.model.Slots;
-import com.clickhouse.kafka.connect.source.model.StartSet;
-import com.clickhouse.kafka.connect.source.model.UnitProgress;
-import com.clickhouse.kafka.connect.source.model.UnitSource;
+import com.clickhouse.kafka.connect.source.model.port.RecordedEvents;
+import com.clickhouse.kafka.connect.source.model.port.UnitSource;
 import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
 import com.clickhouse.kafka.connect.source.util.ReaderPool;
 import com.clickhouse.kafka.connect.source.validation.Validators;
@@ -1592,7 +1592,8 @@ class TaskLoopTest {
         assertEquals(OffsetCodec.encode(slicing), first.get(0).sourceOffset(), "opens the block");
         assertEquals(
                 OffsetCodec.encode(
-                        com.clickhouse.kafka.connect.source.model.SliceProgress.done(hash, 3)),
+                        com.clickhouse.kafka.connect.source.connect.offsets.SliceProgress.done(
+                                hash, 3)),
                 first.get(2).sourceOffset());
 
         List<SourceRecord> second = loop.poll();
@@ -1841,7 +1842,7 @@ class TaskLoopTest {
         offsets.commit(
                 sliceKey(1),
                 OffsetCodec.encode(
-                        com.clickhouse.kafka.connect.source.model.SliceProgress.done(
+                        com.clickhouse.kafka.connect.source.connect.offsets.SliceProgress.done(
                                 "0123456789abcdef0123456789abcdef", 3)));
         TaskLoop after = loop(slotsOnly(), u -> rows(u, 3));
         IdentityConflictException e = assertThrows(IdentityConflictException.class, after::poll);

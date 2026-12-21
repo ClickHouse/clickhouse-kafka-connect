@@ -5,12 +5,8 @@ import com.clickhouse.kafka.connect.source.error.PartialCommitException;
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.PlanUnit;
-import com.clickhouse.kafka.connect.source.model.SliceProgress;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.model.Slots;
-import com.clickhouse.kafka.connect.source.model.StartSet;
-import com.clickhouse.kafka.connect.source.model.StreamCursor;
-import com.clickhouse.kafka.connect.source.model.UnitProgress;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -119,7 +115,7 @@ public final class OffsetCodec {
         return new DecodedUnit(unit, plan);
     }
 
-    public static Map<String, Object> encode(StreamCursor cursor) {
+    static Map<String, Object> encode(StreamCursor cursor) {
         Map<String, Object> value = value(cursor.isDone() ? DONE : CURSOR);
         value.put("c", cursor.position());
         value.put("ph", cursor.planHash());

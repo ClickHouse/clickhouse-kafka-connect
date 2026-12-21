@@ -8,7 +8,7 @@ import com.clickhouse.kafka.connect.source.error.IncompleteReadException;
 import com.clickhouse.kafka.connect.source.error.IneligibleTableException;
 import com.clickhouse.kafka.connect.source.error.ReasonCode;
 import com.clickhouse.kafka.connect.source.error.SourceConnectorException;
-import com.clickhouse.kafka.connect.source.model.RecordedEvents;
+import com.clickhouse.kafka.connect.source.model.port.RecordedEvents;
 import com.clickhouse.kafka.connect.source.validation.rule.Severity;
 import com.clickhouse.kafka.connect.source.validation.rule.ValidationReport;
 import com.clickhouse.kafka.connect.source.validation.rule.Violation;

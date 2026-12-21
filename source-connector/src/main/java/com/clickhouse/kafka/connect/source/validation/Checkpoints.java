@@ -7,7 +7,7 @@ import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.PollCycle;
 import com.clickhouse.kafka.connect.source.model.TableSnapshot;
-import com.clickhouse.kafka.connect.source.model.TaskEvents;
+import com.clickhouse.kafka.connect.source.model.port.TaskEvents;
 import com.clickhouse.kafka.connect.source.validation.rule.ValidationReport;
 import com.clickhouse.kafka.connect.source.validation.rule.Violation;
 import com.clickhouse.kafka.connect.source.validation.rules.config.ConfigRules;

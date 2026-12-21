@@ -2,9 +2,9 @@ package com.clickhouse.kafka.connect.source.connect;
 
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetCodec;
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
-import com.clickhouse.kafka.connect.source.model.MetadataSource;
 import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
+import com.clickhouse.kafka.connect.source.model.port.MetadataSource;
 import com.clickhouse.kafka.connect.source.plan.ClosedSet;
 import com.clickhouse.kafka.connect.source.plan.TilePlanner;
 import com.clickhouse.kafka.connect.source.validation.Checkpoints;

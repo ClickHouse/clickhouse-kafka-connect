@@ -1,9 +1,9 @@
 package com.clickhouse.kafka.connect.source.validation;
 
-import com.clickhouse.kafka.connect.source.model.ReadGuard;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
 import com.clickhouse.kafka.connect.source.model.ResultHeader;
 import com.clickhouse.kafka.connect.source.model.RowCheck;
+import com.clickhouse.kafka.connect.source.model.port.ReadGuard;
 import com.clickhouse.kafka.connect.source.validation.rule.Severity;
 import com.clickhouse.kafka.connect.source.validation.rule.Validator;
 import com.clickhouse.kafka.connect.source.validation.rule.Violation;

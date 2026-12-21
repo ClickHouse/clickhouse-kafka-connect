@@ -2,7 +2,7 @@ package com.clickhouse.kafka.connect.source.connect;
 
 import com.clickhouse.kafka.connect.source.model.LoggedStatement;
 import com.clickhouse.kafka.connect.source.model.PartEvent;
-import com.clickhouse.kafka.connect.source.model.TableHistory;
+import com.clickhouse.kafka.connect.source.model.port.TableHistory;
 import java.util.ArrayList;
 import java.util.List;
 
