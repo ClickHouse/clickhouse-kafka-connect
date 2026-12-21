@@ -13,6 +13,11 @@ import com.clickhouse.kafka.connect.source.model.ReadUnit;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.model.Slots;
 import com.clickhouse.kafka.connect.source.plan.UnitRef;
+import com.clickhouse.kafka.connect.source.task.unit.slot.FakeSliceSources;
+import com.clickhouse.kafka.connect.source.task.unit.slot.SlotBook;
+import com.clickhouse.kafka.connect.source.task.unit.slot.SlotPolicies;
+import com.clickhouse.kafka.connect.source.task.unit.slot.SlotSources;
+import com.clickhouse.kafka.connect.source.task.unit.tile.TilePolicies;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -54,7 +59,7 @@ class ParallelPicksTest {
     }
 
     private static UnitPolicy snapshot(Predicate<Plan> awaitsCarrier, Plan... plans) {
-        return UnitPolicies.forTask(refs(plans), List::of, Optional.empty(), awaitsCarrier)
+        return UnitPolicies.of(TilePolicies.forTask(refs(plans), List::of, awaitsCarrier))
                 .of(UnitKind.SNAPSHOT_TILE);
     }
 
@@ -132,7 +137,7 @@ class ParallelPicksTest {
         carried.add(0);
         assertEquals(3, drain(tiles).size(), "then the rest at once");
         UnitPolicy rounds =
-                UnitPolicies.forTask(refs(round), List::of, Optional.empty(), p -> true)
+                UnitPolicies.of(TilePolicies.forTask(refs(round), List::of, p -> true))
                         .of(UnitKind.CATCH_UP_TILE);
         assertEquals(1, drain(rounds).size());
     }
@@ -159,10 +164,10 @@ class ParallelPicksTest {
                             SlotProgress.of(partition, slot, IntervalSet.empty(), Map.of()));
 
     private UnitPolicies slots(long maxRows) {
-        return UnitPolicies.forTask(
-                List.of(),
-                List::of,
-                Optional.of(
+        List<UnitPolicy> forTask =
+                new ArrayList<>(TilePolicies.forTask(List.of(), List::of, p -> false));
+        forTask.addAll(
+                SlotPolicies.forTask(
                         new SlotSources(
                                 List.of(SLOT),
                                 () -> List.copyOf(parts),
@@ -172,8 +177,8 @@ class ParallelPicksTest {
                                 1_000,
                                 maxRows,
                                 false,
-                                new FakeSliceSources())),
-                p -> false);
+                                new FakeSliceSources())));
+        return UnitPolicies.of(forTask);
     }
 
     @Test

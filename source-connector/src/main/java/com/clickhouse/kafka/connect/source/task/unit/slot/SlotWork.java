@@ -1,11 +1,11 @@
-package com.clickhouse.kafka.connect.source.task.unit;
+package com.clickhouse.kafka.connect.source.task.unit.slot;
 
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.Part;
 import java.util.Objects;
 
 /** Blocks of one slot to read from one part: a fresh part's block, or merged-away blocks. */
-public final class SlotWork {
+final class SlotWork {
 
     private final Part part;
     private final int slot;
@@ -21,28 +21,28 @@ public final class SlotWork {
         return part;
     }
 
-    public String partition() {
+    String partition() {
         return part.partitionId();
     }
 
-    public String part() {
+    String part() {
         return part.name();
     }
 
     /** The part as inserted, one block, read by its name; otherwise a merge holds the blocks. */
-    public boolean fresh() {
+    boolean fresh() {
         return part.isFresh();
     }
 
-    public long partRows() {
+    long partRows() {
         return part.rows();
     }
 
-    public int slot() {
+    int slot() {
         return slot;
     }
 
-    public IntervalSet blocks() {
+    IntervalSet blocks() {
         return blocks;
     }
 

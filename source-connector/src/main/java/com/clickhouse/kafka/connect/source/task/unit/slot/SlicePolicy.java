@@ -1,9 +1,14 @@
-package com.clickhouse.kafka.connect.source.task.unit;
+package com.clickhouse.kafka.connect.source.task.unit.slot;
 
 import com.clickhouse.kafka.connect.source.model.Part;
+import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.PlanUnit;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
+import com.clickhouse.kafka.connect.source.task.unit.Commit;
+import com.clickhouse.kafka.connect.source.task.unit.UnitKind;
+import com.clickhouse.kafka.connect.source.task.unit.UnitPolicy;
+import com.clickhouse.kafka.connect.source.task.unit.WorkItem;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -78,7 +83,7 @@ final class SlicePolicy implements UnitPolicy {
                 w.block.partition(),
                 w.part.name(),
                 w.block.block(),
-                SnapshotTilePolicy.keyColumns(w.block.plan()),
+                Plan.keyColumns(w.block.plan()),
                 slice.range(),
                 slice.extraPredicate().orElse(null));
     }

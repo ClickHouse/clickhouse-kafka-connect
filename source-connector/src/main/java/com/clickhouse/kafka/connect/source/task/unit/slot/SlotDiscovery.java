@@ -1,4 +1,4 @@
-package com.clickhouse.kafka.connect.source.task.unit;
+package com.clickhouse.kafka.connect.source.task.unit.slot;
 
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.Part;
@@ -16,7 +16,7 @@ import java.util.function.Function;
  * slot that no closed set holds and the slot hasn't delivered. A block not visible yet (a hole)
  * simply isn't pending; it's never given up on.
  */
-public final class SlotDiscovery {
+final class SlotDiscovery {
 
     private SlotDiscovery() {}
 
@@ -24,7 +24,7 @@ public final class SlotDiscovery {
      * @param closedSets the blocks of every plan of a partition: the tiles own them
      * @param delivered a slot's progress in a partition, as committed or delivered in this task
      */
-    public static List<SlotWork> find(
+    static List<SlotWork> find(
             List<Integer> slots,
             List<Part> activeParts,
             Function<String, IntervalSet> closedSets,

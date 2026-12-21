@@ -1,4 +1,4 @@
-package com.clickhouse.kafka.connect.source.task.unit;
+package com.clickhouse.kafka.connect.source.task.unit.slot;
 
 import com.clickhouse.kafka.connect.source.error.IdentityConflictException;
 import com.clickhouse.kafka.connect.source.model.CommittedSlices;
@@ -12,7 +12,7 @@ import java.util.List;
  * A table without marks, so no part can be cut into key slices, and no committed slices; its block
  * numbers are never reused, so any part may be sliced.
  */
-final class FakeSliceSources implements SliceSources {
+public final class FakeSliceSources implements SliceSources {
 
     final List<List<String>> keyColumns = new ArrayList<>(List.of(List.of("id", "UInt64")));
     final List<Mark> marks = new ArrayList<>();

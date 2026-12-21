@@ -58,6 +58,8 @@ class PackageDependenciesTest {
                     "model.port",
                     "plan",
                     "task.unit",
+                    "task.unit.tile",
+                    "task.unit.slot",
                     "clickhouse",
                     "util",
                     "metrics",
@@ -84,8 +86,15 @@ class PackageDependenciesTest {
                     Map.entry("model.port", Set.of("model", "error")),
                     Map.entry("metrics", Set.of("model.port", "model")),
                     Map.entry("plan", Set.of("model.port", "model", "error")),
+                    // the unit contract; the tiles and the slots each build their own policies on
+                    // it, and neither knows the other
+                    Map.entry("task.unit", Set.of("model", "error")),
                     Map.entry(
-                            "task.unit", Set.of("plan", "model.port", "model", "config", "error")),
+                            "task.unit.tile",
+                            Set.of("task.unit", "plan", "model.port", "model", "error")),
+                    Map.entry(
+                            "task.unit.slot",
+                            Set.of("task.unit", "plan", "model.port", "model", "error")),
                     Map.entry("convert", Set.of("model", "config", "error")),
                     Map.entry("clickhouse", Set.of("config", "model.port", "model", "error")),
                     Map.entry(
@@ -96,6 +105,8 @@ class PackageDependenciesTest {
                                     "connect.offsets",
                                     "connect.record",
                                     "task.unit",
+                                    "task.unit.tile",
+                                    "task.unit.slot",
                                     "validation",
                                     "metrics",
                                     "plan",

@@ -1,7 +1,9 @@
-package com.clickhouse.kafka.connect.source.task.unit;
+package com.clickhouse.kafka.connect.source.task.unit.tile;
 
 import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.plan.UnitRef;
+import com.clickhouse.kafka.connect.source.task.unit.UnitKind;
+import com.clickhouse.kafka.connect.source.task.unit.WorkItem;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;

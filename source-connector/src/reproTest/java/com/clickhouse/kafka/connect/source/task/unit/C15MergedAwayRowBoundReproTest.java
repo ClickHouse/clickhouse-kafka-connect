@@ -6,6 +6,11 @@ import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.model.Slots;
+import com.clickhouse.kafka.connect.source.task.unit.slot.FakeSliceSources;
+import com.clickhouse.kafka.connect.source.task.unit.slot.SlotBook;
+import com.clickhouse.kafka.connect.source.task.unit.slot.SlotPolicies;
+import com.clickhouse.kafka.connect.source.task.unit.slot.SlotSources;
+import com.clickhouse.kafka.connect.source.task.unit.tile.TilePolicies;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -58,8 +63,10 @@ class C15MergedAwayRowBoundReproTest {
                         W,
                         true,
                         new FakeSliceSources());
-        UnitPolicies policies =
-                UnitPolicies.forTask(List.of(), () -> parts, Optional.of(sources), plan -> false);
+        List<UnitPolicy> forTask =
+                new ArrayList<>(TilePolicies.forTask(List.of(), () -> parts, plan -> false));
+        forTask.addAll(SlotPolicies.forTask(sources));
+        UnitPolicies policies = UnitPolicies.of(forTask);
 
         List<String> handedOut = new ArrayList<>();
         for (UnitPolicy policy : policies.byPriority()) {

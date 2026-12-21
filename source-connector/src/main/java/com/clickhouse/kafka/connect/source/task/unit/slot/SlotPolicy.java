@@ -1,6 +1,10 @@
-package com.clickhouse.kafka.connect.source.task.unit;
+package com.clickhouse.kafka.connect.source.task.unit.slot;
 
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
+import com.clickhouse.kafka.connect.source.task.unit.Commit;
+import com.clickhouse.kafka.connect.source.task.unit.UnitKind;
+import com.clickhouse.kafka.connect.source.task.unit.UnitPolicy;
+import com.clickhouse.kafka.connect.source.task.unit.WorkItem;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;

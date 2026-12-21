@@ -18,7 +18,7 @@ public final class WorkItem {
     }
 
     /** Stable across restarts, e.g. {@code 202610/0/3} for a tile; shown in logs. */
-    public String id() {
+    String id() {
         return id;
     }
 

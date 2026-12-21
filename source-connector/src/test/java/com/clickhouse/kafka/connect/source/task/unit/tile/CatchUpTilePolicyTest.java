@@ -1,4 +1,4 @@
-package com.clickhouse.kafka.connect.source.task.unit;
+package com.clickhouse.kafka.connect.source.task.unit.tile;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -9,11 +9,14 @@ import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.PlanUnit;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
 import com.clickhouse.kafka.connect.source.plan.UnitRef;
+import com.clickhouse.kafka.connect.source.task.unit.UnitKind;
+import com.clickhouse.kafka.connect.source.task.unit.UnitPolicy;
+import com.clickhouse.kafka.connect.source.task.unit.WorkItem;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 class CatchUpTilePolicyTest {
@@ -72,21 +75,28 @@ class CatchUpTilePolicyTest {
                         List.of(List.of("id", "UInt64")),
                         List.of(PlanUnit.tile(0, KeyRange.all(), 100)),
                         Map.of());
-        UnitPolicies policies =
-                UnitPolicies.forTask(
+        List<UnitPolicy> policies =
+                TilePolicies.forTask(
                         List.of(new UnitRef(ROUND, 0), new UnitRef(snapshot, 0)),
                         List::of,
-                        Optional.empty(),
                         plan -> false);
         assertEquals(
                 ReadUnit.Kind.TILE,
-                policies.of(UnitKind.SNAPSHOT_TILE)
-                        .readUnit(policies.of(UnitKind.SNAPSHOT_TILE).next().orElseThrow())
+                of(policies, UnitKind.SNAPSHOT_TILE)
+                        .readUnit(of(policies, UnitKind.SNAPSHOT_TILE).next().orElseThrow())
                         .kind());
         assertEquals(
                 ReadUnit.Kind.HINTED_TILE,
-                policies.of(UnitKind.CATCH_UP_TILE)
-                        .readUnit(policies.of(UnitKind.CATCH_UP_TILE).next().orElseThrow())
+                of(policies, UnitKind.CATCH_UP_TILE)
+                        .readUnit(of(policies, UnitKind.CATCH_UP_TILE).next().orElseThrow())
                         .kind());
+    }
+
+    // the one policy for the kind, as UnitPolicies.of(kind) finds it
+    private static UnitPolicy of(List<UnitPolicy> policies, UnitKind kind) {
+        List<UnitPolicy> found =
+                policies.stream().filter(p -> p.kind() == kind).collect(Collectors.toList());
+        assertEquals(1, found.size(), kind + " policies");
+        return found.get(0);
     }
 }

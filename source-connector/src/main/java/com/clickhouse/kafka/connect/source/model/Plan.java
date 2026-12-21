@@ -134,6 +134,11 @@ public final class Plan {
         return keyColumns;
     }
 
+    /** The plan's key expressions, as its key ranges compare them. */
+    public static List<String> keyColumns(Plan plan) {
+        return plan.keyColumns().stream().map(c -> c.get(0)).collect(Collectors.toList());
+    }
+
     public List<PlanUnit> units() {
         return units;
     }

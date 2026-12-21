@@ -26,12 +26,14 @@ import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
 import com.clickhouse.kafka.connect.source.plan.UnitRef;
 import com.clickhouse.kafka.connect.source.task.unit.Commit;
 import com.clickhouse.kafka.connect.source.task.unit.Coverage;
-import com.clickhouse.kafka.connect.source.task.unit.SlotBacklog;
-import com.clickhouse.kafka.connect.source.task.unit.SlotBook;
-import com.clickhouse.kafka.connect.source.task.unit.SlotSources;
 import com.clickhouse.kafka.connect.source.task.unit.UnitPolicies;
 import com.clickhouse.kafka.connect.source.task.unit.UnitPolicy;
 import com.clickhouse.kafka.connect.source.task.unit.WorkItem;
+import com.clickhouse.kafka.connect.source.task.unit.slot.SlotBacklog;
+import com.clickhouse.kafka.connect.source.task.unit.slot.SlotBook;
+import com.clickhouse.kafka.connect.source.task.unit.slot.SlotPolicies;
+import com.clickhouse.kafka.connect.source.task.unit.slot.SlotSources;
+import com.clickhouse.kafka.connect.source.task.unit.tile.TilePolicies;
 import com.clickhouse.kafka.connect.source.util.ReaderPool;
 import com.clickhouse.kafka.connect.source.util.Sleeper;
 import java.time.Clock;
@@ -424,12 +426,14 @@ public final class TaskLoop {
                         .filter(unit -> !view.done(unit))
                         .collect(Collectors.toList());
         events.tiles(assignment.units().size(), assignment.units().size() - pending.size());
-        policies =
-                UnitPolicies.forTask(
-                        pending,
-                        metadata::activeParts,
-                        slots ? Optional.of(slotSources(startSet, delivered)) : Optional.empty(),
-                        sweeps::awaitsCarrier);
+        Optional<SlotSources> slotSources =
+                slots ? Optional.of(slotSources(startSet, delivered)) : Optional.empty();
+        List<UnitPolicy> forTask =
+                new ArrayList<>(
+                        TilePolicies.forTask(
+                                pending, metadata::activeParts, sweeps::awaitsCarrier));
+        slotSources.ifPresent(sources -> forTask.addAll(SlotPolicies.forTask(sources)));
+        policies = UnitPolicies.of(forTask);
     }
 
     private void staleBecause(String what, Object why) {

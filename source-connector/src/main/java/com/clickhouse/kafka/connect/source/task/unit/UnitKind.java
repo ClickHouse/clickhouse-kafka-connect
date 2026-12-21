@@ -25,11 +25,11 @@ public enum UnitKind {
     }
 
     /** Lower goes first. */
-    public int priority() {
+    int priority() {
         return priority;
     }
 
-    public Coverage coverage() {
+    Coverage coverage() {
         return coverage;
     }
 }

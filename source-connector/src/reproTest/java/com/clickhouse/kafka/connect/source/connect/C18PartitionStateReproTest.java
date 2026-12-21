@@ -8,8 +8,8 @@ import com.clickhouse.kafka.connect.source.model.IntervalSet;
 import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.model.Slots;
-import com.clickhouse.kafka.connect.source.task.unit.SlotBacklog;
-import com.clickhouse.kafka.connect.source.task.unit.SlotBook;
+import com.clickhouse.kafka.connect.source.task.unit.slot.SlotBacklog;
+import com.clickhouse.kafka.connect.source.task.unit.slot.SlotBook;
 import java.lang.management.ManagementFactory;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
@@ -28,9 +28,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * C18 (part 2 of 2, with {@code task.unit.C18KeySlicesWholeReproTest}): per-task in-memory state
- * grows without eviction. Here: {@code SlotBook}, {@code ProgressView} and the partition MBeans
- * keep one entry per partition ever seen, after the partition is gone.
+ * C18 (part 2 of 2, with {@code task.unit.slot.C18KeySlicesWholeReproTest}): per-task in-memory
+ * state grows without eviction. Here: {@code SlotBook}, {@code ProgressView} and the partition
+ * MBeans keep one entry per partition ever seen, after the partition is gone.
  *
  * <p>Scenario: a table partitioned by day with a TTL that drops whole old partitions. The task's
  * scans see 30 daily partitions one after the other, each fully delivered (nothing of the task's

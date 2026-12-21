@@ -1,13 +1,16 @@
-package com.clickhouse.kafka.connect.source.task.unit;
+package com.clickhouse.kafka.connect.source.task.unit.tile;
 
 import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.PlanUnit;
 import com.clickhouse.kafka.connect.source.model.ReadUnit;
 import com.clickhouse.kafka.connect.source.plan.UnitRef;
+import com.clickhouse.kafka.connect.source.task.unit.Commit;
+import com.clickhouse.kafka.connect.source.task.unit.UnitKind;
+import com.clickhouse.kafka.connect.source.task.unit.UnitPolicy;
+import com.clickhouse.kafka.connect.source.task.unit.WorkItem;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Predicate;
-import java.util.stream.Collectors;
 
 /** The tiles of the frozen snapshot plans, in the order the connector assigned them. */
 final class SnapshotTilePolicy implements UnitPolicy {
@@ -39,7 +42,7 @@ final class SnapshotTilePolicy implements UnitPolicy {
         return ReadUnit.tile(
                 plan.partition(),
                 plan.closedSet(),
-                keyColumns(plan),
+                Plan.keyColumns(plan),
                 unit.range(),
                 unit.extraPredicate().orElse(null));
     }
@@ -68,10 +71,5 @@ final class SnapshotTilePolicy implements UnitPolicy {
     @Override
     public void release(WorkItem item) {
         tiles.release(item);
-    }
-
-    /** The plan's key expressions, as its key ranges compare them. */
-    static List<String> keyColumns(Plan plan) {
-        return plan.keyColumns().stream().map(c -> c.get(0)).collect(Collectors.toList());
     }
 }

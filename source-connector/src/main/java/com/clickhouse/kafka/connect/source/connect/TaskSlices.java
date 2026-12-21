@@ -9,7 +9,7 @@ import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.Plan;
 import com.clickhouse.kafka.connect.source.model.port.MetadataSource;
 import com.clickhouse.kafka.connect.source.plan.TilePlanner;
-import com.clickhouse.kafka.connect.source.task.unit.SliceSources;
+import com.clickhouse.kafka.connect.source.task.unit.slot.SliceSources;
 import java.util.List;
 import org.apache.kafka.connect.storage.OffsetStorageReader;
 
