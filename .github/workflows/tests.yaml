@@ -213,9 +213,21 @@ jobs:
           CLICKHOUSE_CLOUD_PASSWORD: ${{ secrets.CONNECTORS_TEAM_TESTS_CLOUD_PASSWORD }}
           CLIENT_VERSION: ${{ matrix.client }}
         run: ./gradlew test
+      # Test reports embed stdout and are uploaded publicly: never upload them if they contain the password.
+      - name: Check test reports for credentials
+        id: check-reports
+        if: failure()
+        env:
+          CLOUD_PASSWORD: ${{ secrets.CONNECTORS_TEAM_TESTS_CLOUD_PASSWORD }}
+        run: |
+          if [[ -n "$CLOUD_PASSWORD" ]] && grep -rqF -- "$CLOUD_PASSWORD" build/reports/tests; then
+            echo "::error::Test reports contain the cloud password; not uploading them."
+            exit 1
+          fi
+        shell: bash
       - name: Upload test results
         uses: actions/upload-artifact@v4
-        if: failure()
+        if: failure() && steps.check-reports.outcome == 'success'
         with:
           name: result cloud_${{ matrix.client }}_runid_${{ github.run_id }}
           path: |
