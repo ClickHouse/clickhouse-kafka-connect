@@ -1,5 +1,6 @@
 package com.clickhouse.kafka.connect.source.connect;
 
+import com.clickhouse.kafka.connect.source.clickhouse.Retries;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.model.MetadataSource;
 import com.clickhouse.kafka.connect.source.model.Part;
@@ -11,7 +12,6 @@ import com.clickhouse.kafka.connect.source.model.TableHistory;
 import com.clickhouse.kafka.connect.source.model.TableInfo;
 import com.clickhouse.kafka.connect.source.validation.Checkpoints;
 import com.clickhouse.kafka.connect.source.validation.Validators;
-import dev.failsafe.FailsafeExecutor;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -51,7 +51,7 @@ final class RuntimeGuards {
     private final TableHistory history;
     private final TableInfo tableAtStart;
     private final String serverVersion;
-    private final FailsafeExecutor<PollCycle> retries;
+    private final Retries<PollCycle> retries;
     private final Clock clock;
     private final long intervalMs;
     private long lastCycle = Long.MIN_VALUE;
@@ -67,7 +67,7 @@ final class RuntimeGuards {
             TableHistory history,
             TableInfo tableAtStart,
             String serverVersion,
-            FailsafeExecutor<PollCycle> retries,
+            Retries<PollCycle> retries,
             Clock clock) {
         this.config = config;
         this.checks = checks;
@@ -92,7 +92,7 @@ final class RuntimeGuards {
             TableHistory history,
             TableInfo tableAtStart,
             String serverVersion,
-            FailsafeExecutor<PollCycle> retries,
+            Retries<PollCycle> retries,
             Clock clock) {
         return new RuntimeGuards(
                 config,

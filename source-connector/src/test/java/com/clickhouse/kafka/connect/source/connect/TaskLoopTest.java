@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.clickhouse.kafka.connect.source.clickhouse.Retries;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetCodec;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetKeys;
@@ -41,10 +42,9 @@ import com.clickhouse.kafka.connect.source.model.StartSet;
 import com.clickhouse.kafka.connect.source.model.UnitProgress;
 import com.clickhouse.kafka.connect.source.model.UnitSource;
 import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
-import com.clickhouse.kafka.connect.source.task.ReaderPool;
+import com.clickhouse.kafka.connect.source.util.ReaderPool;
 import com.clickhouse.kafka.connect.source.validation.Validators;
 import com.clickhouse.kafka.connect.source.validation.rules.table.FakeMetadata;
-import dev.failsafe.Failsafe;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -200,10 +200,10 @@ class TaskLoopTest {
                                 history,
                                 metadata.info(),
                                 serverVersion,
-                                Failsafe.none(),
+                                Retries.none(),
                                 clock),
                         transactions,
-                        Failsafe.none(),
+                        Retries.none(),
                         clock,
                         this::advance,
                         events);

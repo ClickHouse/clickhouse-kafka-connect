@@ -5,13 +5,13 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.clickhouse.client.api.ConnectionInitiationException;
+import com.clickhouse.kafka.connect.source.clickhouse.ReadRetries;
 import com.clickhouse.kafka.connect.source.error.IneligibleTableException;
 import com.clickhouse.kafka.connect.source.error.SourceConnectorException;
 import com.clickhouse.kafka.connect.source.model.Mark;
 import com.clickhouse.kafka.connect.source.model.MetadataSource;
 import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.TableSnapshot;
-import com.clickhouse.kafka.connect.source.util.ReadRetries;
 import com.clickhouse.kafka.connect.source.validation.rules.table.FakeMetadata;
 import java.util.Collection;
 import java.util.List;

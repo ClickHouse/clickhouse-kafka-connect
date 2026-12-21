@@ -1,4 +1,4 @@
-package com.clickhouse.kafka.connect.source.util;
+package com.clickhouse.kafka.connect.source.clickhouse;
 
 import dev.failsafe.Failsafe;
 import dev.failsafe.FailsafeExecutor;
@@ -29,10 +29,11 @@ public final class ReadRetries {
      * @param stops failures never retried, whatever they wrap; the task passes {@code
      *     SourceConnectorException.class}
      */
-    public static <T> FailsafeExecutor<T> executor(long totalMs, Class<? extends Throwable> stops) {
-        return executor(
-                policy(FIRST_DELAY, MAX_DELAY, stops, totalMs),
-                memoryLimit(MEMORY_FIRST_DELAY, MEMORY_MAX_DELAY, stops));
+    public static <T> Retries<T> executor(long totalMs, Class<? extends Throwable> stops) {
+        return new Retries<>(
+                executor(
+                        policy(FIRST_DELAY, MAX_DELAY, stops, totalMs),
+                        memoryLimit(MEMORY_FIRST_DELAY, MEMORY_MAX_DELAY, stops)));
     }
 
     // the policy for temporary failures alone; callers use executor(...)

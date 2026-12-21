@@ -3,6 +3,7 @@ package com.clickhouse.kafka.connect.source.connect;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.clickhouse.kafka.connect.source.clickhouse.Retries;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.error.ReusedBlockNumberException;
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
@@ -12,7 +13,6 @@ import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.model.Slots;
 import com.clickhouse.kafka.connect.source.validation.Validators;
 import com.clickhouse.kafka.connect.source.validation.rules.table.FakeMetadata;
-import dev.failsafe.Failsafe;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -87,7 +87,7 @@ class C04ReuseWithoutGuardMemoryReproTest {
                 history,
                 metadata.info(),
                 "26.8.1.1",
-                Failsafe.none(),
+                Retries.none(),
                 clock);
     }
 

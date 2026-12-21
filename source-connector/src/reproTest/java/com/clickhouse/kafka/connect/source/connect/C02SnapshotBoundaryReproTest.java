@@ -3,6 +3,7 @@ package com.clickhouse.kafka.connect.source.connect;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.clickhouse.kafka.connect.source.clickhouse.Retries;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.connect.record.RecordBuilder;
 import com.clickhouse.kafka.connect.source.convert.BuiltInConverters;
@@ -21,7 +22,6 @@ import com.clickhouse.kafka.connect.source.model.RowId;
 import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
 import com.clickhouse.kafka.connect.source.validation.Validators;
 import com.clickhouse.kafka.connect.source.validation.rules.table.FakeMetadata;
-import dev.failsafe.Failsafe;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -165,10 +165,10 @@ class C02SnapshotBoundaryReproTest {
                                 new FakeHistory(),
                                 metadata.info(),
                                 "26.8.1.1",
-                                Failsafe.none(),
+                                Retries.none(),
                                 clock),
                         new CommittingTransactions(),
-                        Failsafe.none(),
+                        Retries.none(),
                         clock,
                         ms -> {},
                         new RecordedEvents());

@@ -20,8 +20,9 @@ import org.junit.jupiter.api.Test;
  * connect.offsets}), and the root itself, the connector and task, by {@code (root)}. Every package
  * has its own rule, and a rule names each package it allows: allowing {@code validation} doesn't
  * allow {@code validation.rules.config}, nor does a package's rule cover its subpackages. The
- * external libraries stay behind their boundary: the ClickHouse client in its adapters, the Kafka
- * Connect API out of the packages that don't talk to Connect.
+ * external libraries stay behind their boundary: the ClickHouse client in its adapters, the retry
+ * library in clickhouse, the Kafka Connect API out of the packages that don't talk to Connect, and
+ * util on the JDK alone.
  */
 class PackageDependenciesTest {
 
@@ -40,10 +41,16 @@ class PackageDependenciesTest {
     private static final String CLICKHOUSE_CLIENT = "com.clickhouse.";
     private static final String CONNECTOR_OWN = "com.clickhouse.kafka.";
     private static final String KAFKA_CONNECT = "org.apache.kafka.connect.";
+    private static final String FAILSAFE = "dev.failsafe.";
+    private static final String JDK = "java.";
 
-    // and util, until TransientErrors moves into clickhouse
-    private static final Set<String> CLICKHOUSE_CLIENT_ALLOWED =
-            Set.of("clickhouse", "convert", "util");
+    private static final Set<String> CLICKHOUSE_CLIENT_ALLOWED = Set.of("clickhouse", "convert");
+
+    // the retry library stays behind clickhouse.Retries
+    private static final Set<String> FAILSAFE_ALLOWED = Set.of("clickhouse");
+
+    // packages that import nothing but the JDK
+    private static final Set<String> JDK_ONLY = Set.of("util");
 
     private static final Set<String> KAFKA_CONNECT_FORBIDDEN =
             Set.of(
@@ -72,16 +79,14 @@ class PackageDependenciesTest {
                     Map.entry("model", Set.of("error")),
                     Map.entry("metrics", Set.of("model")),
                     Map.entry("plan", Set.of("model", "error")),
-                    Map.entry("task", Set.of()),
                     Map.entry("task.unit", Set.of("plan", "model", "config", "error")),
                     Map.entry("convert", Set.of("model", "config", "error")),
-                    Map.entry("clickhouse", Set.of("config", "model", "error", "util")),
+                    Map.entry("clickhouse", Set.of("config", "model", "error")),
                     Map.entry(
                             "connect",
                             Set.of(
                                     "connect.offsets",
                                     "connect.record",
-                                    "task",
                                     "task.unit",
                                     "validation",
                                     "metrics",
@@ -150,6 +155,38 @@ class PackageDependenciesTest {
             }
             for (String imported : imports(file)) {
                 if (imported.startsWith(CLICKHOUSE_CLIENT) && !imported.startsWith(CONNECTOR_OWN)) {
+                    violations.add(SOURCES.relativize(file) + " imports " + imported);
+                }
+            }
+        }
+        assertEquals(List.of(), violations);
+    }
+
+    @Test
+    void onlyClickhouseImportsTheRetryLibrary() throws IOException {
+        List<String> violations = new ArrayList<>();
+        for (Path file : sources()) {
+            if (FAILSAFE_ALLOWED.contains(packageOf(file))) {
+                continue;
+            }
+            for (String imported : imports(file)) {
+                if (imported.startsWith(FAILSAFE)) {
+                    violations.add(SOURCES.relativize(file) + " imports " + imported);
+                }
+            }
+        }
+        assertEquals(List.of(), violations);
+    }
+
+    @Test
+    void theJdkOnlyPackagesImportOnlyTheJdk() throws IOException {
+        List<String> violations = new ArrayList<>();
+        for (Path file : sources()) {
+            if (!JDK_ONLY.contains(packageOf(file))) {
+                continue;
+            }
+            for (String imported : imports(file)) {
+                if (!imported.startsWith(JDK)) {
                     violations.add(SOURCES.relativize(file) + " imports " + imported);
                 }
             }

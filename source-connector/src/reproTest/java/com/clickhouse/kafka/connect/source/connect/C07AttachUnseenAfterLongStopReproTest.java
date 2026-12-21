@@ -3,6 +3,7 @@ package com.clickhouse.kafka.connect.source.connect;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.clickhouse.kafka.connect.source.clickhouse.Retries;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.connect.record.RecordBuilder;
 import com.clickhouse.kafka.connect.source.convert.BuiltInConverters;
@@ -22,7 +23,6 @@ import com.clickhouse.kafka.connect.source.model.TableHistory;
 import com.clickhouse.kafka.connect.source.model.UnitSource;
 import com.clickhouse.kafka.connect.source.validation.Validators;
 import com.clickhouse.kafka.connect.source.validation.rules.table.FakeMetadata;
-import dev.failsafe.Failsafe;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -162,10 +162,10 @@ class C07AttachUnseenAfterLongStopReproTest {
                                 history,
                                 metadata.info(),
                                 "25.8.3.1",
-                                Failsafe.none(),
+                                Retries.none(),
                                 clock),
                         transactions,
-                        Failsafe.none(),
+                        Retries.none(),
                         clock,
                         ms -> now += ms);
         loops.add(loop);

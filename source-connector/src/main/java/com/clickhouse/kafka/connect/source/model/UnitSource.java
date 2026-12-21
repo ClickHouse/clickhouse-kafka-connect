@@ -14,7 +14,7 @@ public interface UnitSource {
      *     a row breaks a range or identity rule, the stored plan doesn't match the table, or a
      *     column changed since the task started; never retried
      * @throws RuntimeException any other failure; retried only if it is temporary ({@code
-     *     util.ReadRetries})
+     *     clickhouse.ReadRetries})
      */
     ReadResult read(ReadUnit unit);
 

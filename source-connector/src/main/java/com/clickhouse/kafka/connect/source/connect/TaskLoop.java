@@ -1,5 +1,6 @@
 package com.clickhouse.kafka.connect.source.connect;
 
+import com.clickhouse.kafka.connect.source.clickhouse.Retries;
 import com.clickhouse.kafka.connect.source.config.Mode;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetCodec;
@@ -22,7 +23,6 @@ import com.clickhouse.kafka.connect.source.model.TaskEvents;
 import com.clickhouse.kafka.connect.source.model.UnitSource;
 import com.clickhouse.kafka.connect.source.plan.TaskAssignment;
 import com.clickhouse.kafka.connect.source.plan.UnitRef;
-import com.clickhouse.kafka.connect.source.task.ReaderPool;
 import com.clickhouse.kafka.connect.source.task.unit.Commit;
 import com.clickhouse.kafka.connect.source.task.unit.Coverage;
 import com.clickhouse.kafka.connect.source.task.unit.SlotBook;
@@ -30,8 +30,8 @@ import com.clickhouse.kafka.connect.source.task.unit.SlotSources;
 import com.clickhouse.kafka.connect.source.task.unit.UnitPolicies;
 import com.clickhouse.kafka.connect.source.task.unit.UnitPolicy;
 import com.clickhouse.kafka.connect.source.task.unit.WorkItem;
+import com.clickhouse.kafka.connect.source.util.ReaderPool;
 import com.clickhouse.kafka.connect.source.util.Sleeper;
-import dev.failsafe.FailsafeExecutor;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -79,7 +79,7 @@ public final class TaskLoop {
     private final OffsetStorageReader offsets;
     private final RuntimeGuards guards;
     private final TransactionContext transactions;
-    private final FailsafeExecutor<ConvertedRead<RowRecord>> retries;
+    private final Retries<ConvertedRead<RowRecord>> retries;
     private final Clock clock;
     private final Sleeper sleeper;
     private final long pollIntervalMs;
@@ -112,7 +112,7 @@ public final class TaskLoop {
             OffsetStorageReader offsets,
             RuntimeGuards guards,
             TransactionContext transactions,
-            FailsafeExecutor<ConvertedRead<RowRecord>> retries,
+            Retries<ConvertedRead<RowRecord>> retries,
             Clock clock,
             Sleeper sleeper) {
         this(
@@ -142,7 +142,7 @@ public final class TaskLoop {
             OffsetStorageReader offsets,
             RuntimeGuards guards,
             TransactionContext transactions,
-            FailsafeExecutor<ConvertedRead<RowRecord>> retries,
+            Retries<ConvertedRead<RowRecord>> retries,
             Clock clock,
             Sleeper sleeper,
             TaskEvents events) {

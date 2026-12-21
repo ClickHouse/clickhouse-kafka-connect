@@ -1,10 +1,10 @@
 package com.clickhouse.kafka.connect.source.connect;
 
+import com.clickhouse.kafka.connect.source.clickhouse.Retries;
 import com.clickhouse.kafka.connect.source.model.Mark;
 import com.clickhouse.kafka.connect.source.model.MetadataSource;
 import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.TableSnapshot;
-import dev.failsafe.FailsafeExecutor;
 import java.util.Collection;
 import java.util.List;
 
@@ -23,15 +23,15 @@ import java.util.List;
 final class RetriedMetadata implements MetadataSource {
 
     private final MetadataSource metadata;
-    private final FailsafeExecutor<Object> retries;
+    private final Retries<Object> retries;
 
-    private RetriedMetadata(MetadataSource metadata, FailsafeExecutor<Object> retries) {
+    private RetriedMetadata(MetadataSource metadata, Retries<Object> retries) {
         this.metadata = metadata;
         this.retries = retries;
     }
 
     /** {@code metadata} with each read run through {@code retries}. */
-    static MetadataSource of(MetadataSource metadata, FailsafeExecutor<Object> retries) {
+    static MetadataSource of(MetadataSource metadata, Retries<Object> retries) {
         return new RetriedMetadata(metadata, retries);
     }
 

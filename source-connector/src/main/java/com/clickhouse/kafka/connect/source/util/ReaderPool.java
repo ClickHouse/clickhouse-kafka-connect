@@ -1,4 +1,4 @@
-package com.clickhouse.kafka.connect.source.task;
+package com.clickhouse.kafka.connect.source.util;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;

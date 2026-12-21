@@ -7,6 +7,7 @@ import com.clickhouse.kafka.connect.source.clickhouse.ClickHouseConnection;
 import com.clickhouse.kafka.connect.source.clickhouse.ClickHouseMetadata;
 import com.clickhouse.kafka.connect.source.clickhouse.ClickHouseServer;
 import com.clickhouse.kafka.connect.source.clickhouse.PartLogSource;
+import com.clickhouse.kafka.connect.source.clickhouse.Retries;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.error.ReusedBlockNumberException;
 import com.clickhouse.kafka.connect.source.model.IntervalSet;
@@ -14,7 +15,6 @@ import com.clickhouse.kafka.connect.source.model.Part;
 import com.clickhouse.kafka.connect.source.model.SlotProgress;
 import com.clickhouse.kafka.connect.source.model.Slots;
 import com.clickhouse.kafka.connect.source.validation.Validators;
-import dev.failsafe.Failsafe;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -95,7 +95,7 @@ class RuntimeGuardsIT {
                         PartLogSource.open(connection, config),
                         metadata.eligibility().table().orElseThrow(),
                         connection.serverVersion(),
-                        Failsafe.none(),
+                        Retries.none(),
                         clock);
         guards.check(parts -> slots, List.of());
         // the highest part is lost: dropped and cleaned up; a cycle sees it gone
@@ -148,7 +148,7 @@ class RuntimeGuardsIT {
                         PartLogSource.open(connection, config),
                         metadata.eligibility().table().orElseThrow(),
                         connection.serverVersion(),
-                        Failsafe.none(),
+                        Retries.none(),
                         clock);
         guards.check(parts -> slots, List.of());
         sql("ALTER TABLE {db}.r DROP PART 'all_2_2_0'");

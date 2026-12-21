@@ -1,4 +1,4 @@
-package com.clickhouse.kafka.connect.source.util;
+package com.clickhouse.kafka.connect.source.clickhouse;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -17,7 +17,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class TransientErrorsTest {
 
-    // stands in for SourceConnectorException, which util can't import
+    // stands in for SourceConnectorException, which the task passes in
     private static final class Stop extends RuntimeException {
         Stop(Throwable cause) {
             super("stop", cause);

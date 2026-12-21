@@ -1,4 +1,4 @@
-package com.clickhouse.kafka.connect.source.util;
+package com.clickhouse.kafka.connect.source.clickhouse;
 
 import com.clickhouse.client.api.ConnectionInitiationException;
 import com.clickhouse.client.api.DataTransferException;
@@ -42,8 +42,8 @@ final class TransientErrors {
     private TransientErrors() {}
 
     /**
-     * @param stops failures that are never retried, whatever they wrap (the task's stop exceptions;
-     *     util can't import them)
+     * @param stops failures that are never retried, whatever they wrap (the task's stop exceptions,
+     *     passed in by the caller)
      */
     static boolean isTransient(Throwable failure, Class<? extends Throwable> stops) {
         Map<Throwable, Boolean> seen = new IdentityHashMap<>();
