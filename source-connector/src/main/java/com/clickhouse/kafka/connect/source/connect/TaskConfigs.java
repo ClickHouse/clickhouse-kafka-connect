@@ -25,7 +25,7 @@ import java.util.Map;
 public final class TaskConfigs {
 
     public static final String TASK_ID = "task.id";
-    public static final String ASSIGNMENT = "task.assignment";
+    static final String ASSIGNMENT = "task.assignment";
 
     private static final String PLANS = "plans";
     private static final String UNITS = "units";
@@ -43,7 +43,7 @@ public final class TaskConfigs {
      * KafkaConfigBackingStore.putTaskConfigs}), and the producer and broker take at most about 1 MB
      * by default; this leaves room for the key and the record batch.
      */
-    public static final int MAX_RECORD_BYTES = 900 * 1024;
+    static final int MAX_RECORD_BYTES = 900 * 1024;
 
     private static final String RECORD_FIELD = "properties";
 
@@ -52,7 +52,7 @@ public final class TaskConfigs {
     private TaskConfigs() {}
 
     /** The size of a task config as Connect writes it to the config topic. */
-    public static long recordBytes(Map<String, String> config) {
+    static long recordBytes(Map<String, String> config) {
         try {
             return JSON.writeValueAsBytes(Map.of(RECORD_FIELD, config)).length;
         } catch (JsonProcessingException e) {
@@ -60,7 +60,7 @@ public final class TaskConfigs {
         }
     }
 
-    public static Map<String, String> encode(Map<String, String> connector, TaskAssignment task) {
+    static Map<String, String> encode(Map<String, String> connector, TaskAssignment task) {
         ObjectNode assignment = JSON.createObjectNode();
         ArrayNode plans = assignment.putArray(PLANS);
         for (Plan plan : task.heldPlans()) {

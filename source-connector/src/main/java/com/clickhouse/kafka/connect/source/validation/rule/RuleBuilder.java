@@ -36,10 +36,6 @@ public final class RuleBuilder<S> {
         return severity(Severity.STOP, reason);
     }
 
-    public RuleBuilder<S> retry(ReasonCode reason) {
-        return severity(Severity.RETRY, reason);
-    }
-
     public RuleBuilder<S> warn() {
         return severity(Severity.WARN, ReasonCode.WARNING);
     }

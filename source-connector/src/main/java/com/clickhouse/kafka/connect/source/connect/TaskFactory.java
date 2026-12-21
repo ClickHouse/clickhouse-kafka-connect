@@ -35,7 +35,7 @@ public final class TaskFactory {
      * @throws com.clickhouse.kafka.connect.source.error.SourceConnectorException if the config's
      *     assignment can't be read
      */
-    public static TaskLoop loop(
+    static TaskLoop loop(
             SourceConfig config,
             Map<String, String> props,
             TaskParts parts,

@@ -66,10 +66,6 @@ public final class SourceMetrics implements TaskEvents, AutoCloseable {
         return metrics;
     }
 
-    public ProgressView progress() {
-        return progress;
-    }
-
     @Override
     public void unitRead(String unitKind, long rows) {
         rowsRead.add(rows);

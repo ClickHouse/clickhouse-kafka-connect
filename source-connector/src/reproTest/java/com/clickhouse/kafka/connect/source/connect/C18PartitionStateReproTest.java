@@ -12,12 +12,16 @@ import com.clickhouse.kafka.connect.source.task.unit.SlotBook;
 import java.lang.management.ManagementFactory;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import javax.management.JMException;
+import javax.management.MBeanServer;
 import javax.management.ObjectName;
+import javax.management.RuntimeMBeanException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -100,11 +104,12 @@ class C18PartitionStateReproTest {
                         .stream()
                         .map(n -> n.getKeyProperty("partition"))
                         .collect(Collectors.toSet());
+        Set<String> backlogs = partitionsWithBacklog();
         assertEquals(
                 Set.of(live),
-                metrics.progress().partitions(),
+                backlogs,
                 "C18: ProgressView keeps the backlog of "
-                        + (metrics.progress().partitions().size() - 1)
+                        + (backlogs.size() - 1)
                         + " partitions that have no part any more (never evicted)");
         assertEquals(
                 Set.of(live),
@@ -128,6 +133,29 @@ class C18PartitionStateReproTest {
                         + " partitions, "
                         + (partitions.size() - 1)
                         + " of them without any part and nothing in flight (never evicted)");
+    }
+
+    // ProgressView is package-private: a partition bean's backlog attribute reads it, and fails
+    // for a partition whose backlog it no longer holds
+    private static Set<String> partitionsWithBacklog() throws JMException {
+        MBeanServer server = ManagementFactory.getPlatformMBeanServer();
+        Set<String> held = new HashSet<>();
+        for (ObjectName name :
+                server.queryNames(
+                        new ObjectName(
+                                SourceMetrics.DOMAIN
+                                        + ":type=partition,connector="
+                                        + CONNECTOR
+                                        + ",*"),
+                        null)) {
+            try {
+                server.getAttribute(name, "OldestUndeliveredBlock");
+                held.add(name.getKeyProperty("partition"));
+            } catch (RuntimeMBeanException noBacklog) {
+                // the backlog is gone; only the bean is left
+            }
+        }
+        return held;
     }
 
     private static Map<?, ?> delivered(SlotBook book) throws ReflectiveOperationException {

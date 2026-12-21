@@ -15,7 +15,7 @@ public final class ConnectorFactory {
     private ConnectorFactory() {}
 
     /** The validators the connector and its tasks run; user rules are added here. */
-    public static Validators validators() {
+    static Validators validators() {
         return Validators.builtIn();
     }
 

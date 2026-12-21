@@ -165,7 +165,7 @@ public final class ConnectorParts implements AutoCloseable {
      * @throws com.clickhouse.kafka.connect.source.error.SourceConnectorException if an offset is
      *     unreadable
      */
-    public Optional<String> reconfigurationReason() {
+    Optional<String> reconfigurationReason() {
         return handout.check.reconfigurationReason();
     }
 

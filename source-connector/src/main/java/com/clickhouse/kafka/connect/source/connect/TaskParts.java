@@ -51,7 +51,7 @@ public final class TaskParts implements AutoCloseable {
     }
 
     /** The table's parts, for the slots' new blocks. */
-    public MetadataSource metadata() {
+    MetadataSource metadata() {
         return metadata;
     }
 

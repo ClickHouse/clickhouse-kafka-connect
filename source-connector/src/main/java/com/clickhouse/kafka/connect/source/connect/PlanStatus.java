@@ -18,12 +18,12 @@ public final class PlanStatus {
     }
 
     /** How many times task configs were handed out before the checked ones, plus one. */
-    public int generation() {
+    int generation() {
         return generation;
     }
 
     /** Why the checked generation's tasks need new configs, if they do. */
-    public Optional<String> reason() {
+    Optional<String> reason() {
         return reason;
     }
 }

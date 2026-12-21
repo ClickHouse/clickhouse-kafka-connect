@@ -7,11 +7,8 @@ public enum Checkpoint {
     ON_VALIDATE,
     ON_START,
     ON_TASK_CONFIGS,
-    ON_TASK_START,
-    ON_ALTER_OFFSETS,
     BEFORE_READ,
     AFTER_READ,
     PER_ROW,
-    ON_COMMIT,
     EACH_POLL
 }

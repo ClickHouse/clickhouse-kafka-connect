@@ -50,7 +50,7 @@ public final class ClosedSet {
         return blocks;
     }
 
-    public long rows() {
+    long rows() {
         return parts.stream().mapToLong(Part::rows).sum();
     }
 

@@ -103,7 +103,7 @@ public final class TaskLoop {
     private Work handling;
     private volatile String dropped;
 
-    public TaskLoop(
+    TaskLoop(
             SourceConfig config,
             TaskAssignment assignment,
             UnitSource reads,
@@ -133,7 +133,7 @@ public final class TaskLoop {
     /**
      * @param events what the loop reports as it reads and sends, for the metrics
      */
-    public TaskLoop(
+    TaskLoop(
             SourceConfig config,
             TaskAssignment assignment,
             UnitSource reads,

@@ -81,7 +81,7 @@ public final class PartName {
         return mutated;
     }
 
-    public IntervalSet blocks() {
+    IntervalSet blocks() {
         return IntervalSet.range(minBlock, maxBlock);
     }
 

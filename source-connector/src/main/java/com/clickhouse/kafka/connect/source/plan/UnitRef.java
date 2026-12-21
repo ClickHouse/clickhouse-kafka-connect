@@ -30,7 +30,7 @@ public final class UnitRef {
         return plan.units().get(unit);
     }
 
-    public String partition() {
+    String partition() {
         return plan.partition();
     }
 

@@ -22,7 +22,7 @@ public final class ConvertedRead<T> {
     }
 
     /** A read's rows converted after the read, in order. */
-    public static <T> ConvertedRead<T> of(ReadResult read, Function<ReadRow, T> convert) {
+    static <T> ConvertedRead<T> of(ReadResult read, Function<ReadRow, T> convert) {
         List<T> rows = new ArrayList<>(read.rows().size());
         for (ReadRow row : read.rows()) {
             rows.add(convert.apply(row));

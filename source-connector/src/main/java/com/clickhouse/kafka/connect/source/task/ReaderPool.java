@@ -101,15 +101,6 @@ public final class ReaderPool<P, R> implements AutoCloseable {
         };
     }
 
-    public int capacity() {
-        return capacity;
-    }
-
-    /** Picks submitted and not yet taken or discarded, read or not. */
-    public int size() {
-        return inFlight.size();
-    }
-
     public boolean isEmpty() {
         return inFlight.isEmpty();
     }

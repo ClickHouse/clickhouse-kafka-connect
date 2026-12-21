@@ -133,7 +133,7 @@ public final class IntervalSet {
         return ranges;
     }
 
-    public IntervalSet with(long value) {
+    IntervalSet with(long value) {
         return contains(value) ? this : union(of(value));
     }
 

@@ -72,7 +72,7 @@ public final class OffsetCodec {
      * The plan hashes of a sweep entry, in plan-index order: at least one, at most {@link
      * Plan#MAX_PLANS_PER_SWEEP}, each a plan hash, none twice.
      */
-    public static List<String> decodeSweep(Map<String, ?> key, Map<String, ?> value) {
+    static List<String> decodeSweep(Map<String, ?> key, Map<String, ?> value) {
         checked(key, value, Set.of("phs"), DONE);
         List<String> hashes = List.of(string(key, value, "phs").split(HASH_SEPARATOR, -1));
         boolean wellFormed =
@@ -126,7 +126,7 @@ public final class OffsetCodec {
         return value;
     }
 
-    public static StreamCursor decodeStream(Map<String, ?> key, Map<String, ?> value) {
+    static StreamCursor decodeStream(Map<String, ?> key, Map<String, ?> value) {
         String status = checked(key, value, Set.of("c", "ph"), CURSOR, DONE);
         String planHash = string(key, value, "ph");
         String position = string(key, value, "c");
@@ -207,7 +207,7 @@ public final class OffsetCodec {
     }
 
     /** A slice's progress and the slice plan it carries, checked against its hash and key. */
-    public static DecodedSlice decodeSlice(Map<String, ?> key, Map<String, ?> value) {
+    static DecodedSlice decodeSlice(Map<String, ?> key, Map<String, ?> value) {
         checked(key, value, Set.of("sh", "rows", "sp"), DONE);
         SliceProgress slice =
                 readable(
@@ -234,7 +234,7 @@ public final class OffsetCodec {
      * Reads a slice plan key's value: the stored JSON must hash to the key's {@code sh} and be a
      * slice plan of the key's block.
      */
-    public static StoredPlan decodeSlicePlan(Map<String, ?> key, Map<String, ?> value) {
+    static StoredPlan decodeSlicePlan(Map<String, ?> key, Map<String, ?> value) {
         checked(key, value, Set.of("sp"), DONE);
         StoredPlan plan = parsePlan(key, string(key, value, "sp"));
         checkSlicePlan(key, plan, string(key, key, "sh"));
@@ -384,7 +384,7 @@ public final class OffsetCodec {
     }
 
     /** A slice's progress and, for a slice of a single record, the slice plan it carries. */
-    public static final class DecodedSlice {
+    static final class DecodedSlice {
         private final SliceProgress slice;
         private final StoredPlan inlinePlan;
 
@@ -393,11 +393,11 @@ public final class OffsetCodec {
             this.inlinePlan = inlinePlan;
         }
 
-        public SliceProgress slice() {
+        SliceProgress slice() {
             return slice;
         }
 
-        public Optional<StoredPlan> inlinePlan() {
+        Optional<StoredPlan> inlinePlan() {
             return Optional.ofNullable(inlinePlan);
         }
     }

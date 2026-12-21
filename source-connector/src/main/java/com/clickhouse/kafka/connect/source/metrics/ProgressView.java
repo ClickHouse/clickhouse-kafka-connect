@@ -11,7 +11,7 @@ import java.util.function.LongSupplier;
  * Where one task is: its snapshot tiles done, each partition's undelivered blocks with the age of
  * the oldest, and whether its config is stale. Written by the task, read by JMX from other threads.
  */
-public final class ProgressView {
+final class ProgressView {
 
     private static final int PERCENT = 100;
 
@@ -24,7 +24,7 @@ public final class ProgressView {
     /**
      * @param clock milliseconds, for the age of the oldest undelivered block
      */
-    public ProgressView(LongSupplier clock) {
+    ProgressView(LongSupplier clock) {
         this.clock = clock;
     }
 
@@ -57,30 +57,30 @@ public final class ProgressView {
         staleReason = why;
     }
 
-    public long tilesAssigned() {
+    long tilesAssigned() {
         return tilesAssigned.get();
     }
 
-    public long tilesDone() {
+    long tilesDone() {
         return tilesDone.get();
     }
 
     /** The share of this task's tiles committed; a task without tiles is done. */
-    public long snapshotPercentDone() {
+    long snapshotPercentDone() {
         long assigned = tilesAssigned.get();
         return assigned == 0 ? PERCENT : tilesDone.get() * PERCENT / assigned;
     }
 
-    public Set<String> partitions() {
+    Set<String> partitions() {
         return Set.copyOf(backlogs.keySet());
     }
 
-    public Optional<Backlog> backlog(String partition) {
+    Optional<Backlog> backlog(String partition) {
         return Optional.ofNullable(backlogs.get(partition));
     }
 
     /** How long the oldest undelivered block of the partition has waited; 0 when none waits. */
-    public long oldestUndeliveredAgeMs(String partition) {
+    long oldestUndeliveredAgeMs(String partition) {
         Backlog backlog = backlogs.get(partition);
         if (backlog == null || backlog.undeliveredBlocks == 0) {
             return 0;
@@ -88,18 +88,18 @@ public final class ProgressView {
         return Math.max(0, clock.getAsLong() - backlog.oldestSeenAtMs);
     }
 
-    public boolean isStale() {
+    boolean isStale() {
         return staleReason != null;
     }
 
     /** Why the config is stale; empty when it isn't. */
-    public String staleReason() {
+    String staleReason() {
         String why = staleReason;
         return why == null ? "" : why;
     }
 
     /** A partition's undelivered blocks in this task's slots, as of the last scan. */
-    public static final class Backlog {
+    static final class Backlog {
         private final long undeliveredBlocks;
         private final long oldestUndeliveredBlock;
         private final long oldestSeenAtMs;
@@ -110,12 +110,12 @@ public final class ProgressView {
             this.oldestSeenAtMs = oldestSeenAtMs;
         }
 
-        public long undeliveredBlocks() {
+        long undeliveredBlocks() {
             return undeliveredBlocks;
         }
 
         /** The lowest undelivered block; {@code -1} when none is undelivered. */
-        public long oldestUndeliveredBlock() {
+        long oldestUndeliveredBlock() {
             return oldestUndeliveredBlock;
         }
     }
