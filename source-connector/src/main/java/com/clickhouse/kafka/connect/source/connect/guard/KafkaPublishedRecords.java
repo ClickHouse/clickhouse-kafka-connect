@@ -1,4 +1,4 @@
-package com.clickhouse.kafka.connect.source.connect;
+package com.clickhouse.kafka.connect.source.connect.guard;
 
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.connect.record.RecordBuilder;
@@ -23,7 +23,7 @@ import org.apache.kafka.connect.errors.ConnectException;
  * Reads the last committed records of each partition of a topic ({@code read_committed}), with a
  * consumer of the {@code tripwire.kafka.*} settings that joins no group and commits nothing.
  */
-final class KafkaPublishedRecords implements PublishedRecords {
+public final class KafkaPublishedRecords implements PublishedRecords {
 
     /** Offsets read back per partition: a unit's records and its commit marker. */
     static final int TAIL = 64;
@@ -39,7 +39,7 @@ final class KafkaPublishedRecords implements PublishedRecords {
     }
 
     /** Empty when the tripwire is off. */
-    static Optional<PublishedRecords> of(SourceConfig config) {
+    public static Optional<PublishedRecords> of(SourceConfig config) {
         return config.tripwireConsumer().map(KafkaPublishedRecords::new);
     }
 

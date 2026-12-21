@@ -10,13 +10,13 @@ import org.apache.kafka.connect.storage.OffsetStorageReader;
  * every key asked for, with a null value when nothing is committed under it (connect-runtime 3.9.1,
  * {@code OffsetStorageReaderImpl.offsets}).
  */
-final class FakeOffsets implements OffsetStorageReader {
+public final class FakeOffsets implements OffsetStorageReader {
 
-    final Map<Map<String, ?>, Map<String, Object>> committed = new HashMap<>();
-    int reads;
-    long keysAsked;
+    public final Map<Map<String, ?>, Map<String, Object>> committed = new HashMap<>();
+    public int reads;
+    public long keysAsked;
 
-    void commit(Map<String, ?> key, Map<String, Object> value) {
+    public void commit(Map<String, ?> key, Map<String, Object> value) {
         committed.put(key, value);
     }
 

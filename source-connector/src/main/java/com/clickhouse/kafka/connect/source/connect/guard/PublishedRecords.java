@@ -1,4 +1,4 @@
-package com.clickhouse.kafka.connect.source.connect;
+package com.clickhouse.kafka.connect.source.connect.guard;
 
 import java.util.OptionalLong;
 

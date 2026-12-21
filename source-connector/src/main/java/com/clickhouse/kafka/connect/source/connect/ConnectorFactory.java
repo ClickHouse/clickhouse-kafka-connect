@@ -3,6 +3,8 @@ package com.clickhouse.kafka.connect.source.connect;
 import com.clickhouse.kafka.connect.source.clickhouse.ClickHouseConnection;
 import com.clickhouse.kafka.connect.source.clickhouse.ClickHouseMetadata;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
+import com.clickhouse.kafka.connect.source.connect.guard.KafkaPublishedRecords;
+import com.clickhouse.kafka.connect.source.connect.guard.TotalLossCheck;
 import com.clickhouse.kafka.connect.source.convert.BuiltInConverters;
 import com.clickhouse.kafka.connect.source.convert.ConverterChain;
 import com.clickhouse.kafka.connect.source.validation.Checkpoints;

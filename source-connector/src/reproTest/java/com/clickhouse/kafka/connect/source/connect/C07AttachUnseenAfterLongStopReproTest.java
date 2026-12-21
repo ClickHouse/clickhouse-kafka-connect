@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.clickhouse.kafka.connect.source.clickhouse.Retries;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
+import com.clickhouse.kafka.connect.source.connect.guard.GuardTimings;
+import com.clickhouse.kafka.connect.source.connect.guard.RuntimeGuards;
 import com.clickhouse.kafka.connect.source.connect.record.RecordBuilder;
 import com.clickhouse.kafka.connect.source.convert.BuiltInConverters;
 import com.clickhouse.kafka.connect.source.convert.ConverterChain;
@@ -202,7 +204,7 @@ class C07AttachUnseenAfterLongStopReproTest {
                 second::poll,
                 () ->
                         "C07: the new task read the logs only "
-                                + RuntimeGuards.FIRST_LOOKBACK_S
+                                + GuardTimings.FIRST_LOOKBACK_S
                                 + " s back (asked: "
                                 + history.lookbacks
                                 + "), so the attach of all_4_4_1 "

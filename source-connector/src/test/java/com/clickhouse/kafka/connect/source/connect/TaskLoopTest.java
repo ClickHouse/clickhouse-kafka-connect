@@ -10,6 +10,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.clickhouse.kafka.connect.source.clickhouse.Retries;
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
+import com.clickhouse.kafka.connect.source.connect.guard.GuardTimings;
+import com.clickhouse.kafka.connect.source.connect.guard.RuntimeGuards;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetCodec;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetKeys;
 import com.clickhouse.kafka.connect.source.connect.offsets.StartSet;
@@ -269,7 +271,7 @@ class TaskLoopTest {
     void aTableThatLostItsEligibilityStopsTheTask() throws InterruptedException {
         TaskLoop loop = loop(plan(2), unit -> rows(unit, 3));
         assertNotNull(loop.poll());
-        now += RuntimeGuards.MIN_INTERVAL_MS;
+        now += GuardTimings.MIN_INTERVAL_MS;
         metadata.settings.put("enable_block_number_column", "0");
         IneligibleTableException stop = assertThrows(IneligibleTableException.class, loop::poll);
         assertTrue(stop.getMessage().startsWith("[SETTINGS] the table isn't eligible"));
@@ -282,7 +284,7 @@ class TaskLoopTest {
         loop.poll();
         loop.poll();
         assertEquals(1, metadata.eligibilityReads);
-        now += RuntimeGuards.MIN_INTERVAL_MS;
+        now += GuardTimings.MIN_INTERVAL_MS;
         loop.poll();
         assertEquals(2, metadata.eligibilityReads);
     }
@@ -292,7 +294,7 @@ class TaskLoopTest {
         serverVersion = "25.8.3.1";
         TaskLoop loop = loop(plan(2), unit -> rows(unit, 3));
         assertNotNull(loop.poll());
-        now += RuntimeGuards.MIN_INTERVAL_MS;
+        now += GuardTimings.MIN_INTERVAL_MS;
         history.partEvents.add(new PartEvent("all_10_10_1", PartEvent.Type.NEW_PART, 3));
         AttachedPartException stop = assertThrows(AttachedPartException.class, loop::poll);
         assertTrue(stop.getMessage().contains("all_10_10_1"), stop.getMessage());
@@ -758,7 +760,7 @@ class TaskLoopTest {
         assertNotNull(loop.poll());
         // the part is lost and the next insert gets block 40 again, with other rows
         metadata.parts.set(0, new Part("all_40_40_0", "all", 40, 40, 0, 2, "other"));
-        now += RuntimeGuards.MIN_INTERVAL_MS;
+        now += GuardTimings.MIN_INTERVAL_MS;
         ReusedBlockNumberException stop =
                 assertThrows(ReusedBlockNumberException.class, loop::poll);
         assertTrue(stop.getMessage().contains("block 40"), stop.getMessage());
@@ -773,12 +775,12 @@ class TaskLoopTest {
         loop.poll();
         // a cycle sees block 40's part gone while the partition has others
         metadata.parts.remove(0);
-        now += RuntimeGuards.MIN_INTERVAL_MS;
+        now += GuardTimings.MIN_INTERVAL_MS;
         assertNull(loop.poll());
         // then block 40 is given out again and merged before the next cycle
         metadata.parts.add(part(1, 41, 2));
         metadata.blockRows.put("all/40", 2L);
-        now += RuntimeGuards.MIN_INTERVAL_MS;
+        now += GuardTimings.MIN_INTERVAL_MS;
         assertThrows(ReusedBlockNumberException.class, loop::poll);
     }
 
@@ -790,11 +792,11 @@ class TaskLoopTest {
         loop.poll();
         loop.poll();
         metadata.parts.remove(0);
-        now += RuntimeGuards.MIN_INTERVAL_MS;
+        now += GuardTimings.MIN_INTERVAL_MS;
         loop.poll();
         // a merge's range spans the dropped block 40, which holds no rows
         metadata.parts.add(part(1, 41, 2));
-        now += RuntimeGuards.MIN_INTERVAL_MS;
+        now += GuardTimings.MIN_INTERVAL_MS;
         assertDoesNotThrow(loop::poll);
     }
 
@@ -803,13 +805,13 @@ class TaskLoopTest {
         metadata.parts.add(part(40, 40, 0));
         TaskLoop loop = loop(slotsOnly(), u -> rows(u, 2));
         loop.poll();
-        now += RuntimeGuards.MIN_INTERVAL_MS;
+        now += GuardTimings.MIN_INTERVAL_MS;
         loop.poll();
         // the server restarts: an insert creates all_40_40_0 again, and a merge takes it
         history.uptime = 20;
         history.partEvents.add(new PartEvent("all_40_40_0", PartEvent.Type.NEW_PART, 2, 5));
         metadata.parts.set(0, part(40, 41, 1));
-        now += RuntimeGuards.MIN_INTERVAL_MS;
+        now += GuardTimings.MIN_INTERVAL_MS;
         assertThrows(ReusedBlockNumberException.class, loop::poll);
     }
 
@@ -1857,7 +1859,7 @@ class TaskLoopTest {
         TaskLoop loop = loop(slotsOnly(), u -> rows(u, 3));
         assertNotNull(loop.poll());
         metadata.parts.set(0, new Part(HUGE, "all", 41, 41, 0, 1_500, "other"));
-        now += RuntimeGuards.MIN_INTERVAL_MS;
+        now += GuardTimings.MIN_INTERVAL_MS;
         ReusedBlockNumberException stop =
                 assertThrows(ReusedBlockNumberException.class, loop::poll);
         assertTrue(stop.getMessage().contains("block 41"), stop.getMessage());

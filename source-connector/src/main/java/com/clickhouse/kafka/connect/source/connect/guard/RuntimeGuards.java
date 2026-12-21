@@ -1,4 +1,4 @@
-package com.clickhouse.kafka.connect.source.connect;
+package com.clickhouse.kafka.connect.source.connect.guard;
 
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.model.Part;
@@ -25,7 +25,7 @@ import java.util.function.Function;
  * Runs the running checks ({@code EACH_POLL}) from the poll loop, at most once per interval: reads
  * what they need in one go, with the reads' retries, and stops the task on the first problem.
  */
-final class RuntimeGuards {
+public final class RuntimeGuards {
 
     /**
      * The shortest time between two cycles. The part and query logs the checks read are flushed
@@ -85,7 +85,7 @@ final class RuntimeGuards {
      * @param serverVersion {@code version()} of the server
      * @param retries retries temporary failures of the reads, as for unit reads
      */
-    static RuntimeGuards of(
+    public static RuntimeGuards of(
             SourceConfig config,
             Validators validators,
             MetadataSource metadata,
@@ -106,7 +106,7 @@ final class RuntimeGuards {
     }
 
     /** Whether slots keep part fingerprints, for the block-reuse check. */
-    boolean fingerprintsSlots() {
+    public boolean fingerprintsSlots() {
         return tableAtStart.reusesBlockNumbers();
     }
 
@@ -116,7 +116,7 @@ final class RuntimeGuards {
      *
      * @throws com.clickhouse.kafka.connect.source.error.ReusedBlockNumberException if it isn't
      */
-    void checkSlicePart(Plan slicePlan, long block, Part part) {
+    public void checkSlicePart(Plan slicePlan, long block, Part part) {
         if (tableAtStart.reusesBlockNumbers()) {
             checks.requireSlicePart(slicePlan, block, part);
         }
@@ -130,7 +130,7 @@ final class RuntimeGuards {
      * @throws com.clickhouse.kafka.connect.source.error.SourceConnectorException for the first
      *     problem found
      */
-    void check(Function<List<Part>, List<SlotProgress>> slotsIn, List<Plan> plans) {
+    public void check(Function<List<Part>, List<SlotProgress>> slotsIn, List<Plan> plans) {
         long now = clock.millis();
         if (lastCycle != Long.MIN_VALUE && now - lastCycle < intervalMs) {
             return;

@@ -7,12 +7,12 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Logs that hold what a test puts in them, whatever the lookback; records each lookback asked. */
-final class FakeHistory implements TableHistory {
+public final class FakeHistory implements TableHistory {
 
-    final List<PartEvent> partEvents = new ArrayList<>();
-    final List<LoggedStatement> statements = new ArrayList<>();
-    final List<Long> lookbacks = new ArrayList<>();
-    long uptime = 1_000_000;
+    public final List<PartEvent> partEvents = new ArrayList<>();
+    public final List<LoggedStatement> statements = new ArrayList<>();
+    public final List<Long> lookbacks = new ArrayList<>();
+    public long uptime = 1_000_000;
 
     @Override
     public List<PartEvent> partEvents(long lookbackSeconds) {

@@ -89,6 +89,7 @@ class PackageDependenciesTest {
                     Map.entry(
                             "connect",
                             Set.of(
+                                    "connect.guard",
                                     "connect.offsets",
                                     "connect.record",
                                     "task.unit",
@@ -97,6 +98,20 @@ class PackageDependenciesTest {
                                     "plan",
                                     "clickhouse",
                                     "convert",
+                                    "config",
+                                    "model.port",
+                                    "model",
+                                    "error",
+                                    "util")),
+                    // the checks that stop the connector or a task: no part of the loop, the
+                    // planning or the ClickHouse adapter; the record headers name what the
+                    // tripwire reads back
+                    Map.entry(
+                            "connect.guard",
+                            Set.of(
+                                    "connect.offsets",
+                                    "connect.record",
+                                    "validation",
                                     "config",
                                     "model.port",
                                     "model",

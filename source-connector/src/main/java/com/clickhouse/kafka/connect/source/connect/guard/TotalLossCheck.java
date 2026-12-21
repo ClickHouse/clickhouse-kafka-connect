@@ -1,4 +1,4 @@
-package com.clickhouse.kafka.connect.source.connect;
+package com.clickhouse.kafka.connect.source.connect.guard;
 
 import com.clickhouse.kafka.connect.source.config.SourceConfig;
 import com.clickhouse.kafka.connect.source.connect.offsets.OffsetKeys;
@@ -25,7 +25,7 @@ import org.slf4j.LoggerFactory;
  * committed with their offsets, in one transaction, but the offsets topic has several partitions
  * whose commit markers land one by one, so an empty read is read again before it counts.
  */
-final class TotalLossCheck {
+public final class TotalLossCheck {
 
     private static final Logger LOG = LoggerFactory.getLogger(TotalLossCheck.class);
 
@@ -35,7 +35,7 @@ final class TotalLossCheck {
      * @throws com.clickhouse.kafka.connect.source.error.IdentityConflictException if the offsets
      *     hold no progress of the table while its topics hold records of this epoch
      */
-    static void atStart(
+    public static void atStart(
             SourceConfig config,
             Validators validators,
             MetadataSource metadata,
