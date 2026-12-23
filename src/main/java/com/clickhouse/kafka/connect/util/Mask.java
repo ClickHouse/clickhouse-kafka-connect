@@ -2,11 +2,10 @@ package com.clickhouse.kafka.connect.util;
 
 public class Mask {
 
+    private static final String MASKED_PASSWORD = "********";
+
+    // The output must not depend on the password: even its length helps an attacker.
     public static String passwordMask(String password) {
-        if (password.length() <= 6) {
-            return "*".repeat(password.length());
-        }
-        String tmpPassword = "***" + password.substring(3, password.length() - 3) + "***";
-        return tmpPassword;
+        return MASKED_PASSWORD;
     }
 }

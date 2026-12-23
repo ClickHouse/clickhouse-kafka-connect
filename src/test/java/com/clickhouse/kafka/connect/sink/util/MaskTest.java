@@ -12,7 +12,7 @@ public class MaskTest {
     @DisplayName("MaskPasswordBiggerThan6")
     public void MaskPasswordBiggerThan6() {
         String password = "DATBwWKXvYQnce";
-        String maskedPassword = "***BwWKXvYQ***";
+        String maskedPassword = "********";
         assertEquals(maskedPassword, Mask.passwordMask(password));
     }
 
@@ -20,7 +20,7 @@ public class MaskTest {
     @DisplayName("MaskPasswordSmallerThan6")
     public void MaskPasswordSmallerThan6() {
         String password = "DATBw";
-        String maskedPassword = "*****";
+        String maskedPassword = "********";
         assertEquals(maskedPassword, Mask.passwordMask(password));
     }
 
