@@ -10,3 +10,5 @@ pluginManagement {
 }
 
 rootProject.name = "clickhouse-kafka-connect"
+
+include("source-connector")

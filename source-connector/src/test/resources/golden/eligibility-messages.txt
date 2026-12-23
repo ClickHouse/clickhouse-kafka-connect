@@ -1,0 +1,25 @@
+-- eligible
+
+-- missing table
+table shop.orders not found
+-- engine
+engine Log isn't supported: only MergeTree, ReplicatedMergeTree and SharedMergeTree keep every inserted row as written
+-- ordinary database
+the database of shop.orders uses the Ordinary engine, which has no stable table identity; move the table to an Atomic database
+-- block settings off
+turn on both block settings: ALTER TABLE shop.orders MODIFY SETTING enable_block_number_column = 1, enable_block_offset_column = 1
+-- legacy parts
+2 part(s) were merged before the block settings were on; rewrite them once with OPTIMIZE TABLE shop.orders FINAL (on 26.x: ALTER TABLE shop.orders REWRITE PARTS)
+-- reserved name
+column __part has a name the connector uses for its own reads; rename it
+-- aggregate state
+column s holds aggregate states (AggregateFunction(sum, UInt64)), which can't be sent as values
+-- unmappable type
+column j has type JSON, which the connector can't send (JSON is not supported yet); change the column's type or leave the table out
+-- non-deterministic sort key
+sort-key column k has a non-deterministic default (rand()) that older parts don't store, so its value changes on every read; store it once with ALTER TABLE shop.orders MATERIALIZE COLUMN k
+-- every problem at once
+the database of shop.orders uses the Ordinary engine, which has no stable table identity; move the table to an Atomic database
+turn on both block settings: ALTER TABLE shop.orders MODIFY SETTING enable_block_number_column = 1, enable_block_offset_column = 1
+1 part(s) were merged before the block settings were on; rewrite them once with OPTIMIZE TABLE shop.orders FINAL (on 26.x: ALTER TABLE shop.orders REWRITE PARTS)
+column __p has a name the connector uses for its own reads; rename it
