@@ -14,6 +14,8 @@
 * Fixed silent loss of fields whose ClickHouse column names contain `/` by preserving JSON escaping in
   DESCRIBE responses with both client V1 and V2. Existing support for escaped column comments is preserved.
   (https://github.com/ClickHouse/clickhouse-kafka-connect/issues/838)
+* Fixed ClickHouse clients being left open when a task stops or fails to start. The writer and the exactly-once state
+  provider now close the client they created. (https://github.com/ClickHouse/clickhouse-kafka-connect/issues/884)
 # Unreleased
 
 ## Improvements

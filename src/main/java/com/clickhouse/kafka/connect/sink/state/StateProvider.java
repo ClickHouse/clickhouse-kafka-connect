@@ -6,7 +6,7 @@ import org.apache.kafka.common.TopicPartition;
 import java.util.Collection;
 import java.util.Map;
 
-public interface StateProvider {
+public interface StateProvider extends AutoCloseable {
 
     StateRecord getStateRecord(String topic, int partition );
 
@@ -33,4 +33,8 @@ public interface StateProvider {
      * @param removedPartitions list of removed partitions.
      */
     void onPartitionRemoved(Collection<TopicPartition> removedPartitions);
+
+    /** Releases the resources held by the provider. It may be called more than once. */
+    @Override
+    default void close() {}
 }

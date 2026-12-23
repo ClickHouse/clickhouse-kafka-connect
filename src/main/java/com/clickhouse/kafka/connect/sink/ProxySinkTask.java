@@ -62,7 +62,14 @@ public final class ProxySinkTask {
         this.statistics.registerMBean();
 
         // Add dead letter queue
-        boolean isStarted = dbWriter.start(clickHouseSinkConfig);
+        boolean isStarted = false;
+        try {
+            isStarted = dbWriter.start(clickHouseSinkConfig);
+        } finally {
+            if (!isStarted) {
+                stop();
+            }
+        }
         if (!isStarted) {
             throw new RuntimeException("Connection to ClickHouse is not active.");
         }
@@ -70,6 +77,7 @@ public final class ProxySinkTask {
 
     public void stop() {
         dbWriter.stop();
+        stateProvider.close();
         statistics.unregisterMBean();
     }
 
