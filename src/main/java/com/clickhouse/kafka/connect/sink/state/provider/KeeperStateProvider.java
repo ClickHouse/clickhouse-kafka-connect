@@ -146,4 +146,9 @@ public class KeeperStateProvider extends BaseStateProviderImpl {
         super.setStateRecord(stateRecord);
         stateMap.put(csc.getZkDatabase() + "-" + key, stateRecord);
     }
+
+    @Override
+    public void close() {
+        chc.close();
+    }
 }
