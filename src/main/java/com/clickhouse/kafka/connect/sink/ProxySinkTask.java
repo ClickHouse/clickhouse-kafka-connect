@@ -62,23 +62,27 @@ public final class ProxySinkTask {
         this.statistics.registerMBean();
 
         // Add dead letter queue
-        boolean isStarted = false;
         try {
-            isStarted = dbWriter.start(clickHouseSinkConfig);
-        } finally {
-            if (!isStarted) {
-                stop();
+            if (!dbWriter.start(clickHouseSinkConfig)) {
+                throw new RuntimeException("Connection to ClickHouse is not active.");
             }
-        }
-        if (!isStarted) {
-            throw new RuntimeException("Connection to ClickHouse is not active.");
+        } catch (RuntimeException | Error startError) {
+            try {
+                stop();
+            } catch (RuntimeException stopError) {
+                startError.addSuppressed(stopError);
+            }
+            throw startError;
         }
     }
 
     public void stop() {
-        dbWriter.stop();
-        stateProvider.close();
-        statistics.unregisterMBean();
+        // Every resource is released even if closing an earlier one fails
+        try (stateProvider) {
+            dbWriter.stop();
+        } finally {
+            statistics.unregisterMBean();
+        }
     }
 
     public void put(final Collection<SinkRecord> records) throws IOException, ExecutionException, InterruptedException {

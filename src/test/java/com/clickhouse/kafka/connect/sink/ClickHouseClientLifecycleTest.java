@@ -1,9 +1,13 @@
 package com.clickhouse.kafka.connect.sink;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.never;
@@ -11,12 +15,16 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.clickhouse.kafka.connect.sink.db.ClickHouseWriter;
+import com.clickhouse.kafka.connect.sink.db.DBWriter;
 import com.clickhouse.kafka.connect.sink.db.helper.ClickHouseHelperClient;
 import com.clickhouse.kafka.connect.sink.db.mapping.Table;
 import com.clickhouse.kafka.connect.util.jmx.SinkTaskStatistics;
+import java.lang.management.ManagementFactory;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import javax.management.JMException;
+import javax.management.ObjectName;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -113,6 +121,44 @@ class ClickHouseClientLifecycleTest {
 
     task.stop();
     clients.forEach(client -> verify(client).close());
+  }
+
+  @Test
+  void stopReleasesEverythingWhenWriterFailsToClose() throws JMException {
+    DBWriter writer = mock(DBWriter.class);
+    when(writer.start(any())).thenReturn(true);
+    RuntimeException writerError = new IllegalStateException("writer close failed");
+    doThrow(writerError).when(writer).stop();
+    ProxySinkTask task = new ProxySinkTask(config(true), null, writer);
+    task.start();
+    assertTrue(isMBeanRegistered(task));
+    RuntimeException stateError = new IllegalStateException("state close failed");
+    doThrow(stateError).when(clients.get(0)).close();
+
+    assertSame(writerError, assertThrows(RuntimeException.class, task::stop));
+    assertArrayEquals(new Throwable[] {stateError}, writerError.getSuppressed());
+    verify(clients.get(0)).close();
+    assertFalse(isMBeanRegistered(task));
+  }
+
+  @Test
+  void failedStartKeepsOriginalErrorWhenWriterFailsToClose() throws JMException {
+    DBWriter writer = mock(DBWriter.class);
+    RuntimeException startError = new RuntimeException("start failed");
+    when(writer.start(any())).thenThrow(startError);
+    RuntimeException writerError = new IllegalStateException("writer close failed");
+    doThrow(writerError).when(writer).stop();
+    ProxySinkTask task = new ProxySinkTask(config(true), null, writer);
+
+    assertSame(startError, assertThrows(RuntimeException.class, task::start));
+    assertArrayEquals(new Throwable[] {writerError}, startError.getSuppressed());
+    verify(clients.get(0)).close();
+    assertFalse(isMBeanRegistered(task));
+  }
+
+  private static boolean isMBeanRegistered(ProxySinkTask task) throws JMException {
+    return ManagementFactory.getPlatformMBeanServer()
+        .isRegistered(new ObjectName(SinkTaskStatistics.getMBeanName(task.getId())));
   }
 
   private void assertFailedStartClosesClients(boolean exactlyOnce) {
