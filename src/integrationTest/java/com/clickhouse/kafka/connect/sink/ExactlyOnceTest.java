@@ -331,6 +331,7 @@ public class ExactlyOnceTest {
             throws InterruptedException, IOException, URISyntaxException {
         Assumptions.assumeFalse(isBufferConfig(configPath),
                 "Buffered exactly-once can duplicate records when ClickHouse restarts; re-enable once ExactlyOnceBufferStrategy handles it");
+        String countsMessage = "";
         String topicName = topicForConfig(baseTopicName, configPath);
         boolean allSuccess = true;
         int runCount = 1;
@@ -353,6 +354,8 @@ public class ExactlyOnceTest {
             ClickHouseTestHelpers.waitWhileCounting(chcNoProxy, topicName, 7);
 
             int[] databaseCounts = getCounts(chcNoProxy, topicName);
+            countsMessage = String.format("Run %d: expected=%d total=%d distinct=%d duplicates=%d",
+                    runCount, count, databaseCounts[0], databaseCounts[1], databaseCounts[2]);
             if (databaseCounts[2] != 0 || databaseCounts[1] != count) {
                 allSuccess = false;
                 LOGGER.error("Duplicates: {}", databaseCounts[2]);
@@ -369,7 +372,7 @@ public class ExactlyOnceTest {
             runCount++;
         } while (runCount < 3 && allSuccess);
 
-        assertTrue(allSuccess);
+        assertTrue(allSuccess, countsMessage);
     }
 
     private static Records selectDuplicates(ClickHouseHelperClient chc, String tableName) {
