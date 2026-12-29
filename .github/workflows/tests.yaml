@@ -213,9 +213,28 @@ jobs:
           CLICKHOUSE_CLOUD_PASSWORD: ${{ secrets.CONNECTORS_TEAM_TESTS_CLOUD_PASSWORD }}
           CLIENT_VERSION: ${{ matrix.client }}
         run: ./gradlew test
+      # Reports embed stdout and are public: block the upload unless the password is provably absent.
+      - name: Check test reports for credentials
+        id: check-reports
+        if: failure()
+        env:
+          CLOUD_PASSWORD: ${{ secrets.CONNECTORS_TEAM_TESTS_CLOUD_PASSWORD }}
+        run: |
+          [[ -n "$CLOUD_PASSWORD" && -d build/reports/tests ]] || exit 0
+          BASIC_AUTH=$(printf '%s' "default:$CLOUD_PASSWORD" | base64 -w0)
+          HTML_PASSWORD=$(printf '%s' "$CLOUD_PASSWORD" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g; s/"/\&quot;/g')
+          echo "::add-mask::$BASIC_AUTH"
+          echo "::add-mask::$HTML_PASSWORD"
+          rc=0
+          grep -rqF -e "$CLOUD_PASSWORD" -e "$HTML_PASSWORD" -e "$BASIC_AUTH" build/reports/tests || rc=$?
+          if [[ $rc -ne 1 ]]; then
+            echo "::error::Test reports contain the cloud credentials, or could not be scanned (grep exit $rc); not uploading them."
+            exit 1
+          fi
+        shell: bash
       - name: Upload test results
         uses: actions/upload-artifact@v4
-        if: failure()
+        if: failure() && steps.check-reports.outcome == 'success'
         with:
           name: result cloud_${{ matrix.client }}_runid_${{ github.run_id }}
           path: |

@@ -9,6 +9,12 @@
 * Updated `commons-codec:commons-codec` from `1.19.0` to `1.23.0`.
 * Updated `org.ow2.asm:asm` from `9.7` to `9.11.1`.
 
+## Security
+
+* With `exactlyOnce=true`, earlier versions logged the middle characters of the ClickHouse password at INFO level.
+  The connector now logs only whether a password is set. If you ran with `exactlyOnce=true`, rotate the ClickHouse
+  password and purge retained Connect worker logs.
+
 ## Bug Fixes
 
 * Fixed silent loss of fields whose ClickHouse column names contain `/` by preserving JSON escaping in
