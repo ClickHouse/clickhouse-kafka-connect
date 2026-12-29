@@ -15,8 +15,10 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.testcontainers.clickhouse.ClickHouseContainer;
+import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.Network;
 import org.testcontainers.toxiproxy.ToxiproxyContainer;
+import org.testcontainers.utility.MountableFile;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -28,6 +30,7 @@ import java.util.*;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -182,6 +185,39 @@ public class ClickHouseSinkConnectorIntegrationTest {
         ClickHouseTestHelpers.waitWhileCounting(chcNoProxy, topicName, 3);
         LOGGER.info(confluentPlatform.getConnectors());
         assertTrue(dataCount <= ClickHouseTestHelpers.countRows(chcNoProxy, topicName));
+    }
+
+    /** A gateway returns 502 for an insert that ClickHouse has already saved, and client V2 sends the insert again. */
+    @Test
+    public void insertRetriedAfterGateway502IsNotDuplicatedTest() throws IOException, InterruptedException {
+        Assumptions.assumeFalse(isCluster, "nginx_lost_response.conf targets a single server");
+        String topicName = "insertRetriedAfterGateway502IsNotDuplicatedTest";
+        confluentPlatform.createTopic(topicName, 1);
+        int dataCount = generateSchemalessData(topicName, 1, 100);
+        // No DEFAULT now(): without a deduplication token, ClickHouse only drops the retry if its content is identical.
+        STOCK_TABLE.get().tableName(topicName).column("insertTime", "DateTime").execute(chcNoProxy);
+        ClickHouseTestHelpers.executeQueryIgnoreResult(chcNoProxy,
+                String.format("ALTER TABLE `%s` MODIFY SETTING non_replicated_deduplication_window = 1000", topicName));
+
+        try (GenericContainer<?> nginx = new GenericContainer<>("nginx:1.30.0")) {
+            nginx.withNetwork(db.getNetwork())
+                    .withNetworkAliases("nginx")
+                    .withExposedPorts(8080)
+                    .withCopyFileToContainer(MountableFile.forClasspathResource("nginx_lost_response.conf"), "/etc/nginx/conf.d/default.conf")
+                    .start();
+
+            JSONObject connector = new JSONObject(SinkConfigs.BASE_SCHEMALESS.getJsonPayload(1, topicName));
+            connector.getJSONObject("config")
+                    .put(ClickHouseSinkConnector.HOSTNAME, "nginx")
+                    .put(ClickHouseSinkConnector.PORT, "8080")
+                    .put(ClickHouseSinkConnector.CLIENT_VERSION, "V2")
+                    .put(ClickHouseSinkConfig.IGNORE_PARTITIONS_WHEN_BATCHING, "true"); // no deduplication token
+            confluentPlatform.createConnectorAndWaitUntilRunning(SINK_CONNECTOR_NAME, connector.toString());
+            ClickHouseTestHelpers.waitWhileCounting(chcNoProxy, topicName, 3);
+
+            assertTrue(nginx.getLogs().contains("\" 502 "), "The first insert should have got a 502");
+            assertEquals(dataCount, ClickHouseTestHelpers.countRows(chcNoProxy, topicName));
+        }
     }
 
     private static Map<String, String> getTestProperties() {
