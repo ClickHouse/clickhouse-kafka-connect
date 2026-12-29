@@ -175,6 +175,7 @@ public class ClickHouseWriter implements DBWriter {
 
     @Override
     public void doInsert(List<Record> records, QueryIdentifier queryId, ErrorReporter errorReporter) throws IOException, ExecutionException, InterruptedException {
+        records = withoutRowlessDebeziumEvents(records);
         if (records.isEmpty())
             return;
 
@@ -220,6 +221,38 @@ public class ClickHouseWriter implements DBWriter {
                 doInsertString(records, table, queryId);
                 break;
         }
+    }
+
+    /**
+     * A Debezium truncate event, or an event whose before/after struct is null, has no row:
+     * {@code DebeziumRecordConvertor} returns it with an empty value map. Writing it would send a
+     * row with every column missing, which fails the insert on a column without a default or
+     * stores a row of NULLs and defaults. Its offset is still committed, since the batch it
+     * belongs to is handled.
+     */
+    static List<Record> withoutRowlessDebeziumEvents(List<Record> records) {
+        int rowless = 0;
+        for (Record record : records) {
+            if (isRowlessDebeziumEvent(record)) {
+                rowless++;
+            }
+        }
+        if (rowless == 0) {
+            return records;
+        }
+        LOGGER.debug("Skipping {} Debezium events without a row", rowless);
+        List<Record> withRows = new ArrayList<>(records.size() - rowless);
+        for (Record record : records) {
+            if (!isRowlessDebeziumEvent(record)) {
+                withRows.add(record);
+            }
+        }
+        return withRows;
+    }
+
+    private static boolean isRowlessDebeziumEvent(Record record) {
+        return record.getSchemaType() == SchemaType.DEBEZIUM_CDC
+                && (record.getJsonMap() == null || record.getJsonMap().isEmpty());
     }
 
     private static final Map<Type, Integer> CLICKHOUSE_TYPE_BIT_WIDTHS;
