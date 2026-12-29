@@ -1,13 +1,15 @@
 [versions]
-clickHouseDriver = "0.9.6"
+clickHouseDriver = "0.11.3"
 kafka = "2.7.0"
 gson = "2.13.1"
-jackson = "2.22.3"
-jacksonAnnotations = "2.22"
+jackson = "2.23.1"
+jacksonAnnotations = "2.23"
 httpclient = "5.6.5"
 lombok = "1.18.46"
-lz4Java = "1.11.4"
-guava = "33.7.2-jre"
+lz4Java = "1.16.0"
+guava = "33.8.0-jre"
+commonsCodec = "1.23.0"
+asm = "9.11.1"
 
 # Testing
 junitJupiter = "5.14.4"
@@ -19,8 +21,10 @@ mockito = "5.24.0"
 okhttp = "5.5.0"
 
 # Test fixtures and extra
-kafkaPlatformSchemaRegistry = "7.9.1"
-kafkaPlatformProtobuf = "7.9.1"
+# Confluent Platform: test libraries AND the integration-test docker images (passed to tests as a system property).
+confluentPlatform = "7.9.11"
+# Confluent Hub datagen plugin installed into the integration-test Connect worker.
+kafkaConnectDatagen = "0.6.7"
 testcontainers = "2.0.5"
 orgJson = "20260814"
 libprotobuf = "3.25.9"
@@ -44,6 +48,8 @@ clickhouse-client-v2 = { module = "com.clickhouse:client-v2", version.ref = "cli
 gson = { module = "com.google.code.gson:gson", version.ref = "gson" }
 httpclient5 = { module = "org.apache.httpcomponents.client5:httpclient5", version.ref = "httpclient" }
 guava = { module = "com.google.guava:guava", version.ref = "guava" }
+commons-codec = { module = "commons-codec:commons-codec", version.ref = "commonsCodec" }
+asm = { module = "org.ow2.asm:asm", version.ref = "asm" }
 
 lombok = { module = "org.projectlombok:lombok", version.ref = "lombok" }
 lz4-java = { module = "at.yawk.lz4:lz4-java", version.ref = "lz4Java" }
@@ -71,16 +77,16 @@ json = { module = "org.json:json", version.ref = "orgJson" }
 slf4j-simple = { module = "org.slf4j:slf4j-simple", version.ref = "slf4j" }
 
 # Schema Registry
-kafka-schema-registry-client = { module = "io.confluent:kafka-schema-registry-client", version.ref = "kafkaPlatformSchemaRegistry" }
-kafka-schema-registry = { module = "io.confluent:kafka-schema-registry", version.ref = "kafkaPlatformSchemaRegistry" }
-kafka-schema-serializer = { module = "io.confluent:kafka-schema-serializer", version.ref = "kafkaPlatformSchemaRegistry" }
-kafka-connect-avro-converter = { module = "io.confluent:kafka-connect-avro-converter", version.ref = "kafkaPlatformSchemaRegistry" }
-kafka-avro-serializer = { module = "io.confluent:kafka-avro-serializer", version.ref = "kafkaPlatformSchemaRegistry" }
+kafka-schema-registry-client = { module = "io.confluent:kafka-schema-registry-client", version.ref = "confluentPlatform" }
+kafka-schema-registry = { module = "io.confluent:kafka-schema-registry", version.ref = "confluentPlatform" }
+kafka-schema-serializer = { module = "io.confluent:kafka-schema-serializer", version.ref = "confluentPlatform" }
+kafka-connect-avro-converter = { module = "io.confluent:kafka-connect-avro-converter", version.ref = "confluentPlatform" }
+kafka-avro-serializer = { module = "io.confluent:kafka-avro-serializer", version.ref = "confluentPlatform" }
 
 # Protobuf
 protobuf-java = { module = "com.google.protobuf:protobuf-java", version.ref = "libprotobuf" }
-kafka-protobuf-serializer = { module = "io.confluent:kafka-protobuf-serializer", version.ref = "kafkaPlatformProtobuf" }
-kafka-connect-protobuf-converter = { module = "io.confluent:kafka-connect-protobuf-converter", version.ref = "kafkaPlatformProtobuf" }
+kafka-protobuf-serializer = { module = "io.confluent:kafka-protobuf-serializer", version.ref = "confluentPlatform" }
+kafka-connect-protobuf-converter = { module = "io.confluent:kafka-connect-protobuf-converter", version.ref = "confluentPlatform" }
 
 commons-lang3 = { module = "org.apache.commons:commons-lang3", version.ref = "commonsLang3" }
 

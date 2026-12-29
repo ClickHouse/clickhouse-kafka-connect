@@ -1,5 +1,20 @@
 # 1.7.1, Unreleased
 
+## Dependencies
+
+* Updated `com.fasterxml.jackson.core:jackson-core` and `jackson-databind` from `2.22.3` to `2.23.1`, and
+  `jackson-annotations` from `2.22` to `2.23`.
+* Updated `com.google.guava:guava` from `33.7.2-jre` to `33.8.0-jre`.
+* Updated `at.yawk.lz4:lz4-java` from `1.11.4` to `1.16.0`.
+* Updated `commons-codec:commons-codec` from `1.19.0` to `1.23.0`.
+* Updated `org.ow2.asm:asm` from `9.7` to `9.11.1`.
+
+## Security
+
+* With `exactlyOnce=true`, earlier versions logged the middle characters of the ClickHouse password at INFO level.
+  The connector now logs only whether a password is set. If you ran with `exactlyOnce=true`, rotate the ClickHouse
+  password and purge retained Connect worker logs.
+
 ## Bug Fixes
 
 * Fixed silent loss of fields whose ClickHouse column names contain `/` by preserving JSON escaping in
@@ -10,6 +25,12 @@
   such a table was left out of the mapping, and with client V1 the task failed to start for every table in the same
   database. Labels with an escaped backslash or newline now map to the text the server stores.
   (https://github.com/ClickHouse/clickhouse-kafka-connect/issues/881)
+
+## Dependencies
+
+* Bumped `com.clickhouse:*` from `0.9.6` to `0.11.3`.
+* Added `com.github.luben:zstd-jni` `1.5.7-23` (with native libraries), a new dependency of `client-v2`.
+
 # Unreleased
 
 ## Improvements

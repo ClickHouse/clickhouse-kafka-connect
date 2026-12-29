@@ -13,7 +13,6 @@ import com.clickhouse.kafka.connect.sink.db.helper.ClickHouseHelperClient;
 import com.clickhouse.kafka.connect.sink.state.BaseStateProviderImpl;
 import com.clickhouse.kafka.connect.sink.state.State;
 import com.clickhouse.kafka.connect.sink.state.StateRecord;
-import com.clickhouse.kafka.connect.util.Mask;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -41,23 +40,10 @@ public class KeeperStateProvider extends BaseStateProviderImpl {
         String username = csc.getUsername();
         String password = csc.getPassword();
         boolean sslEnabled = csc.isSslEnabled();
-        String jdbcConnectionProperties = csc.getJdbcConnectionProperties();
         int timeout = csc.getTimeout();
-        String clientVersion = csc.getClientVersion();
-        boolean useClientV2 = clientVersion.equals("V1") ? false : true;
-        LOGGER.info(String.format("hostname: [%s] port [%d] database [%s] username [%s] password [%s] sslEnabled [%s] timeout [%d]", hostname, port, database, username, Mask.passwordMask(password), sslEnabled, timeout));
+        LOGGER.info(String.format("hostname: [%s] port [%d] database [%s] username [%s] passwordSet [%b] sslEnabled [%s] timeout [%d]", hostname, port, database, username, password != null && !password.isEmpty(), sslEnabled, timeout));
 
-        chc = new ClickHouseHelperClient.ClickHouseClientBuilder(hostname, port, csc.getProxyType(), csc.getProxyHost(), csc.getProxyPort())
-                .setDatabase(database)
-                .setUsername(username)
-                .setPassword(password)
-                .sslEnable(sslEnabled)
-                .setJdbcConnectionProperties(jdbcConnectionProperties)
-                .setTimeout(timeout)
-                .setRetry(csc.getRetry())
-                .useClientV2(useClientV2)
-                .setCompressionMethod(csc.isSetCompressionMethod())
-                .build();
+        chc = new ClickHouseHelperClient.ClickHouseClientBuilder(csc).build();
 
         if (!chc.ping()) {
             LOGGER.error("Unable to ping Clickhouse server.");
