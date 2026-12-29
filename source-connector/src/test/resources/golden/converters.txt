@@ -1,0 +1,208 @@
+-- Bool
+clickhouse/decimal/strict: BOOLEAN
+debezium/string/entries: BOOLEAN
+-- Int8
+clickhouse/decimal/strict: INT8
+debezium/string/entries: INT8
+-- UInt8
+clickhouse/decimal/strict: INT16
+debezium/string/entries: INT16
+-- Int16
+clickhouse/decimal/strict: INT16
+debezium/string/entries: INT16
+-- UInt16
+clickhouse/decimal/strict: INT32
+debezium/string/entries: INT32
+-- Int32
+clickhouse/decimal/strict: INT32
+debezium/string/entries: INT32
+-- UInt32
+clickhouse/decimal/strict: INT64
+debezium/string/entries: INT64
+-- Int64
+clickhouse/decimal/strict: INT64
+debezium/string/entries: INT64
+-- UInt64
+clickhouse/decimal/strict: BYTES org.apache.kafka.connect.data.Decimal {connect.decimal.precision=20, scale=0}
+debezium/string/entries: STRING
+-- Int128
+clickhouse/decimal/strict: BYTES org.apache.kafka.connect.data.Decimal {connect.decimal.precision=39, scale=0}
+debezium/string/entries: STRING
+-- UInt128
+clickhouse/decimal/strict: BYTES org.apache.kafka.connect.data.Decimal {connect.decimal.precision=39, scale=0}
+debezium/string/entries: STRING
+-- Int256
+clickhouse/decimal/strict: BYTES org.apache.kafka.connect.data.Decimal {connect.decimal.precision=77, scale=0}
+debezium/string/entries: STRING
+-- UInt256
+clickhouse/decimal/strict: BYTES org.apache.kafka.connect.data.Decimal {connect.decimal.precision=78, scale=0}
+debezium/string/entries: STRING
+-- Decimal(9, 2)
+clickhouse/decimal/strict: BYTES org.apache.kafka.connect.data.Decimal {connect.decimal.precision=9, scale=2}
+debezium/string/entries: BYTES org.apache.kafka.connect.data.Decimal {connect.decimal.precision=9, scale=2}
+-- Decimal32(3)
+clickhouse/decimal/strict: BYTES org.apache.kafka.connect.data.Decimal {connect.decimal.precision=9, scale=3}
+debezium/string/entries: BYTES org.apache.kafka.connect.data.Decimal {connect.decimal.precision=9, scale=3}
+-- Decimal64(4)
+clickhouse/decimal/strict: BYTES org.apache.kafka.connect.data.Decimal {connect.decimal.precision=18, scale=4}
+debezium/string/entries: BYTES org.apache.kafka.connect.data.Decimal {connect.decimal.precision=18, scale=4}
+-- Decimal128(5)
+clickhouse/decimal/strict: BYTES org.apache.kafka.connect.data.Decimal {connect.decimal.precision=38, scale=5}
+debezium/string/entries: BYTES org.apache.kafka.connect.data.Decimal {connect.decimal.precision=38, scale=5}
+-- Decimal256(6)
+clickhouse/decimal/strict: BYTES org.apache.kafka.connect.data.Decimal {connect.decimal.precision=76, scale=6}
+debezium/string/entries: BYTES org.apache.kafka.connect.data.Decimal {connect.decimal.precision=76, scale=6}
+-- BFloat16
+clickhouse/decimal/strict: FLOAT32
+debezium/string/entries: FLOAT32
+-- Float32
+clickhouse/decimal/strict: FLOAT32
+debezium/string/entries: FLOAT32
+-- Float64
+clickhouse/decimal/strict: FLOAT64
+debezium/string/entries: FLOAT64
+-- String
+clickhouse/decimal/strict: STRING
+debezium/string/entries: STRING
+-- FixedString(4)
+clickhouse/decimal/strict: STRING
+debezium/string/entries: STRING
+-- UUID
+clickhouse/decimal/strict: STRING clickhouse.UUID
+debezium/string/entries: STRING io.debezium.data.Uuid
+-- IPv4
+clickhouse/decimal/strict: STRING clickhouse.IPv4
+debezium/string/entries: STRING clickhouse.IPv4
+-- IPv6
+clickhouse/decimal/strict: STRING clickhouse.IPv6
+debezium/string/entries: STRING clickhouse.IPv6
+-- Date
+clickhouse/decimal/strict: INT32 org.apache.kafka.connect.data.Date
+debezium/string/entries: INT32 org.apache.kafka.connect.data.Date
+-- Date32
+clickhouse/decimal/strict: INT32 org.apache.kafka.connect.data.Date
+debezium/string/entries: INT32 org.apache.kafka.connect.data.Date
+-- DateTime
+clickhouse/decimal/strict: INT64 org.apache.kafka.connect.data.Timestamp
+debezium/string/entries: INT64 org.apache.kafka.connect.data.Timestamp
+-- DateTime('UTC')
+clickhouse/decimal/strict: INT64 org.apache.kafka.connect.data.Timestamp
+debezium/string/entries: INT64 org.apache.kafka.connect.data.Timestamp
+-- DateTime32
+clickhouse/decimal/strict: INT64 org.apache.kafka.connect.data.Timestamp
+debezium/string/entries: INT64 org.apache.kafka.connect.data.Timestamp
+-- DateTime64(3)
+clickhouse/decimal/strict: INT64 org.apache.kafka.connect.data.Timestamp
+debezium/string/entries: INT64 org.apache.kafka.connect.data.Timestamp
+-- DateTime64(6, 'UTC')
+clickhouse/decimal/strict: INT64 clickhouse.MicroTimestamp
+debezium/string/entries: INT64 io.debezium.time.MicroTimestamp
+-- DateTime64(9)
+clickhouse/decimal/strict: INT64 clickhouse.NanoTimestamp
+debezium/string/entries: INT64 io.debezium.time.NanoTimestamp
+-- Enum8('a' = 1, 'b' = 2)
+clickhouse/decimal/strict: STRING clickhouse.Enum
+debezium/string/entries: STRING io.debezium.data.Enum {allowed=a,b}
+-- Enum16('x' = 1)
+clickhouse/decimal/strict: STRING clickhouse.Enum
+debezium/string/entries: STRING io.debezium.data.Enum {allowed=x}
+-- Point
+clickhouse/decimal/strict: STRUCT{x: FLOAT64; y: FLOAT64; }
+debezium/string/entries: STRUCT{x: FLOAT64; y: FLOAT64; }
+-- Ring
+clickhouse/decimal/strict: ARRAY<STRUCT{x: FLOAT64; y: FLOAT64; }>
+debezium/string/entries: ARRAY<STRUCT{x: FLOAT64; y: FLOAT64; }>
+-- LineString
+clickhouse/decimal/strict: ARRAY<STRUCT{x: FLOAT64; y: FLOAT64; }>
+debezium/string/entries: ARRAY<STRUCT{x: FLOAT64; y: FLOAT64; }>
+-- MultiPoint
+clickhouse/decimal/strict: ARRAY<STRUCT{x: FLOAT64; y: FLOAT64; }>
+debezium/string/entries: ARRAY<STRUCT{x: FLOAT64; y: FLOAT64; }>
+-- Polygon
+clickhouse/decimal/strict: ARRAY<ARRAY<STRUCT{x: FLOAT64; y: FLOAT64; }>>
+debezium/string/entries: ARRAY<ARRAY<STRUCT{x: FLOAT64; y: FLOAT64; }>>
+-- MultiLineString
+clickhouse/decimal/strict: ARRAY<ARRAY<STRUCT{x: FLOAT64; y: FLOAT64; }>>
+debezium/string/entries: ARRAY<ARRAY<STRUCT{x: FLOAT64; y: FLOAT64; }>>
+-- MultiPolygon
+clickhouse/decimal/strict: ARRAY<ARRAY<ARRAY<STRUCT{x: FLOAT64; y: FLOAT64; }>>>
+debezium/string/entries: ARRAY<ARRAY<ARRAY<STRUCT{x: FLOAT64; y: FLOAT64; }>>>
+-- Nullable(Int32)
+clickhouse/decimal/strict: INT32?
+debezium/string/entries: INT32?
+-- Nullable(String)
+clickhouse/decimal/strict: STRING?
+debezium/string/entries: STRING?
+-- LowCardinality(String)
+clickhouse/decimal/strict: STRING
+debezium/string/entries: STRING
+-- LowCardinality(Nullable(String))
+clickhouse/decimal/strict: STRING?
+debezium/string/entries: STRING?
+-- Array(Int32)
+clickhouse/decimal/strict: ARRAY<INT32>
+debezium/string/entries: ARRAY<INT32>
+-- Array(Nullable(String))
+clickhouse/decimal/strict: ARRAY<STRING?>
+debezium/string/entries: ARRAY<STRING?>
+-- Array(Array(UInt8))
+clickhouse/decimal/strict: ARRAY<ARRAY<INT16>>
+debezium/string/entries: ARRAY<ARRAY<INT16>>
+-- Array(Point)
+refused: Array(Point) is not supported yet
+-- Array(IPv6)
+refused: Array(IPv6) is not supported yet
+-- Array(Map(String, Int32))
+refused: a Map inside another type is not supported yet
+-- Tuple(Int32, String)
+clickhouse/decimal/strict: STRUCT{_1: INT32; _2: STRING; }
+debezium/string/entries: STRUCT{_1: INT32; _2: STRING; }
+-- Tuple(a Int32, b String)
+clickhouse/decimal/strict: STRUCT{a: INT32; b: STRING; }
+debezium/string/entries: STRUCT{a: INT32; b: STRING; }
+-- Tuple(a Int32, b Map(String, Int32))
+refused: a Map inside another type is not supported yet
+-- Nested(a Int32, b String)
+clickhouse/decimal/strict: ARRAY<STRUCT{a: INT32; b: STRING; }>
+debezium/string/entries: ARRAY<STRUCT{a: INT32; b: STRING; }>
+-- Map(String, Int32)
+clickhouse/decimal/strict: MAP<STRING, INT32>
+debezium/string/entries: ARRAY<STRUCT{key: STRING; value: INT32; }>
+-- Map(String, Array(Int32))
+clickhouse/decimal/strict: MAP<STRING, ARRAY<INT32>>
+debezium/string/entries: ARRAY<STRUCT{key: STRING; value: ARRAY<INT32>; }>
+-- Map(String, Map(String, Int32))
+refused: a Map inside another type is not supported yet
+-- Map(LowCardinality(String), UInt64)
+clickhouse/decimal/strict: MAP<STRING, BYTES org.apache.kafka.connect.data.Decimal {connect.decimal.precision=20, scale=0}>
+debezium/string/entries: ARRAY<STRUCT{key: STRING; value: STRING; }>
+-- SimpleAggregateFunction(sum, UInt64)
+clickhouse/decimal/strict: BYTES org.apache.kafka.connect.data.Decimal {connect.decimal.precision=20, scale=0}
+debezium/string/entries: STRING
+-- SimpleAggregateFunction(anyLast, Nullable(String))
+clickhouse/decimal/strict: STRING?
+debezium/string/entries: STRING?
+-- AggregateFunction(sum, UInt64)
+refused: AggregateFunction is not supported yet
+-- JSON
+refused: JSON is not supported yet
+-- Object('json')
+refused: Object is not supported yet
+-- Variant(Int32, String)
+refused: Variant is not supported yet
+-- Dynamic
+refused: Dynamic is not supported yet
+-- Time
+refused: Time is not supported yet
+-- Time64(3)
+refused: Time64 is not supported yet
+-- Interval Second
+refused: the connector doesn't know this type
+-- Nothing
+refused: Nothing is not supported yet
+-- Array(JSON)
+refused: JSON is not supported yet
+-- Tuple(Int32, Dynamic)
+refused: Dynamic is not supported yet
+-- NoSuchType
+refused: the connector doesn't know this type

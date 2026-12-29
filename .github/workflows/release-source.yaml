@@ -1,0 +1,52 @@
+name: Release source connector
+
+# Manual only: builds, tests and drafts a release of the source connector's Confluent archive.
+# The release is a draft and its tag is created only when someone publishes it on GitHub.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build_release:
+    name: build_release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+      - name: Set env
+        # source tags are prefixed, so they never clash with the sink's
+        run: |
+          echo "RELEASE_VERSION=$(cat source-connector/VERSION)" >> $GITHUB_ENV
+          echo "RELEASE_TAG=source-$(cat source-connector/VERSION)" >> $GITHUB_ENV
+      - name: Set up JDK 17
+        uses: actions/setup-java@v3
+        with:
+          java-version: '17'
+          distribution: 'adopt'
+          architecture: x64
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Check and build the archive
+        run: ./gradlew :source-connector:check :source-connector:createSourceConfluentArchive
+      - name: Draft the release
+        uses: actions/create-release@v1
+        id: create_release
+        with:
+          draft: true
+          prerelease: true
+          release_name: Source connector ${{ env.RELEASE_VERSION }}
+          tag_name: ${{ env.RELEASE_TAG }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Upload the archive to the draft
+        uses: actions/upload-release-asset@v1
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          upload_url: ${{ steps.create_release.outputs.upload_url }}
+          asset_path: ./source-connector/build/confluent/clickhouse-kafka-connect-source-${{ env.RELEASE_VERSION }}.zip
+          asset_name: clickhouse-kafka-connect-source-${{ env.RELEASE_VERSION }}.zip
+          asset_content_type: application/zip

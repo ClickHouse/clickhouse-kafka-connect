@@ -1,0 +1,26 @@
+-- plan key isn't the sort key
+IdentityConflictException: [IDENTITY] plan's key [ts] isn't the table's sort key [tenant, ts]
+-- literal isn't plain
+IdentityConflictException: [IDENTITY] plan carries a key value that isn't a plain literal: now()
+-- too many literals
+IdentityConflictException: [IDENTITY] plan carries 2 key values for 1 key columns
+-- forged edge predicate
+IdentityConflictException: [IDENTITY] plan carries an unexpected edge predicate: isNull(other)
+-- closed set over the cap
+IdentityConflictException: [IDENTITY] closed set of 1001 ranges; at most 1000
+-- result columns out of order
+IneligibleTableException: [SETTINGS] result column 1 is ts, not tenant; restart the connector to check the table again
+-- result column missing
+IneligibleTableException: [SETTINGS] result has no column 2 for ts
+-- type changed since start
+IneligibleTableException: [SETTINGS] column ts is now DateTime64(6), not DateTime64(3) as when the task started; restart it to check the table again
+-- row of another partition
+IdentityConflictException: [IDENTITY] 202611:3:0 from 202611_1_10_1 isn't in partition 202610
+-- row outside its part
+IncompleteReadException: [RANGE_CHECK] 202610:11:0 from 202610_1_10_1 lies outside its part's block range
+-- block not required
+IdentityConflictException: [IDENTITY] 202610:11:0 from 202610_11_11_0 isn't a block of tile {} of 202610 over 1-10,12
+-- duplicate row
+IdentityConflictException: [IDENTITY] row 202610:3:0 came back twice in tile {} of 202610 over 1-10,12
+-- malformed part name
+IdentityConflictException: [IDENTITY] the server returned not a part name: not-a-part
