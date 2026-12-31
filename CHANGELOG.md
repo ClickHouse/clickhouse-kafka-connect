@@ -20,6 +20,10 @@
 * Fixed silent loss of fields whose ClickHouse column names contain `/` by preserving JSON escaping in
   DESCRIBE responses with both client V1 and V2. Existing support for escaped column comments is preserved.
   (https://github.com/ClickHouse/clickhouse-kafka-connect/issues/838)
+* Fixed a stream failure during a `DateTime` / `DateTime64` column write from a string being reported as
+  `DataException: (Potentially) Not implemented conversion from STRING to DateTime64`. A write timeout that landed
+  there was not retried, and with `errors.tolerance=all` the whole batch went to the DLQ.
+  (https://github.com/ClickHouse/clickhouse-kafka-connect/issues/921)
 
 ## Dependencies
 

@@ -413,6 +413,9 @@ public class ClickHouseWriter implements DBWriter {
                     try {
                         ZonedDateTime zonedDateTime = ZonedDateTime.parse((String) value.getObject());
                         BinaryStreamUtils.writeUnsignedInt32(stream, zonedDateTime.toInstant().getEpochSecond());
+                    } catch (IOException e) {
+                        // The stream failed, not the conversion: surface it so the batch is retried, not dead-lettered.
+                        throw e;
                     } catch (Exception e) {
                         LOGGER.error("Error parsing date time string: {}", value.getObject());
                         unsupported = true;
@@ -467,6 +470,9 @@ public class ClickHouseWriter implements DBWriter {
                             LOGGER.trace("Writing epoch seconds: {}", seconds);
                             BinaryStreamUtils.writeInt64(stream, seconds);
                         }
+                    } catch (IOException e) {
+                        // The stream failed, not the conversion: surface it so the batch is retried, not dead-lettered.
+                        throw e;
                     } catch (Exception e) {
                         LOGGER.error("Error parsing date time string: {}, exception: {}", value.getObject(), e.getMessage());
                         unsupported = true;
