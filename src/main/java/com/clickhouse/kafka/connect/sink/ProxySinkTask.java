@@ -39,6 +39,7 @@ public final class ProxySinkTask {
     private final SinkTaskStatistics statistics;
     private final int id = NEXT_ID.getAndAdd(1);
     private final ErrorReporter errorReporter;
+    private boolean stopped;
 
     public ProxySinkTask(final ClickHouseSinkConfig clickHouseSinkConfig, final ErrorReporter errorReporter) {
         this(clickHouseSinkConfig, errorReporter, null);
@@ -62,15 +63,32 @@ public final class ProxySinkTask {
         this.statistics.registerMBean();
 
         // Add dead letter queue
-        boolean isStarted = dbWriter.start(clickHouseSinkConfig);
-        if (!isStarted) {
-            throw new RuntimeException("Connection to ClickHouse is not active.");
+        try {
+            if (!dbWriter.start(clickHouseSinkConfig)) {
+                throw new RuntimeException("Connection to ClickHouse is not active.");
+            }
+        } catch (RuntimeException | Error startError) {
+            try {
+                stop();
+            } catch (RuntimeException stopError) {
+                startError.addSuppressed(stopError);
+            }
+            throw startError;
         }
     }
 
     public void stop() {
-        dbWriter.stop();
-        statistics.unregisterMBean();
+        // A failed start() already stops the task, and Kafka Connect calls stop() again afterwards
+        if (stopped) {
+            return;
+        }
+        stopped = true;
+        // Every resource is released even if closing an earlier one fails
+        try (stateProvider) {
+            dbWriter.stop();
+        } finally {
+            statistics.unregisterMBean();
+        }
     }
 
     public void put(final Collection<SinkRecord> records) throws IOException, ExecutionException, InterruptedException {

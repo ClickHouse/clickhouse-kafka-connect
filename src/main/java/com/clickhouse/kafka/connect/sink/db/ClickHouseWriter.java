@@ -163,6 +163,9 @@ public class ClickHouseWriter implements DBWriter {
                 scheduledExecutor = null;
             }
         }
+        if (chc != null) {
+            chc.close();
+        }
     }
 
     public ClickHouseNode getServer() {
