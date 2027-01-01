@@ -39,7 +39,7 @@ public class AdditionalRetriableErrorCodesTest {
         public void doInsert(List<Record> records, QueryIdentifier queryId, ErrorReporter errorReporter) {
             if (!failed) {
                 failed = true;
-                throw new ServerException(errorCode, "Query with id = " + queryId.getQueryId() + " is already running", 500);
+                throw new ServerException(errorCode, "Query with id = " + queryId.getQueryId() + " is already running", 500, null);
             }
             super.doInsert(records, queryId, errorReporter);
         }

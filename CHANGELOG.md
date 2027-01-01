@@ -9,6 +9,12 @@
 * Updated `commons-codec:commons-codec` from `1.19.0` to `1.23.0`.
 * Updated `org.ow2.asm:asm` from `9.7` to `9.11.1`.
 
+## Security
+
+* With `exactlyOnce=true`, earlier versions logged the middle characters of the ClickHouse password at INFO level.
+  The connector now logs only whether a password is set. If you ran with `exactlyOnce=true`, rotate the ClickHouse
+  password and purge retained Connect worker logs.
+
 ## Bug Fixes
 
 * Fixed silent loss of fields whose ClickHouse column names contain `/` by preserving JSON escaping in
@@ -16,6 +22,12 @@
   (https://github.com/ClickHouse/clickhouse-kafka-connect/issues/838)
 * Fixed ClickHouse clients being left open when a task stops or fails to start. The writer and the exactly-once state
   provider now close the client they created. (https://github.com/ClickHouse/clickhouse-kafka-connect/issues/884)
+
+## Dependencies
+
+* Bumped `com.clickhouse:*` from `0.9.6` to `0.11.3`.
+* Added `com.github.luben:zstd-jni` `1.5.7-23` (with native libraries), a new dependency of `client-v2`.
+
 # Unreleased
 
 ## Improvements
