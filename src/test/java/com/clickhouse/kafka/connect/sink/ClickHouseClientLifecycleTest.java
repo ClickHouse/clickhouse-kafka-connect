@@ -165,6 +165,8 @@ class ClickHouseClientLifecycleTest {
     ProxySinkTask task = new ProxySinkTask(config(exactlyOnce), null);
 
     assertThrows(RuntimeException.class, task::start);
+    // Kafka Connect still calls stop() on a task whose start() failed
+    task.stop();
     assertEquals(exactlyOnce ? 2 : 1, clients.size());
     clients.forEach(client -> verify(client).close());
   }

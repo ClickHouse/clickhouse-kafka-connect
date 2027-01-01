@@ -39,6 +39,7 @@ public final class ProxySinkTask {
     private final SinkTaskStatistics statistics;
     private final int id = NEXT_ID.getAndAdd(1);
     private final ErrorReporter errorReporter;
+    private boolean stopped;
 
     public ProxySinkTask(final ClickHouseSinkConfig clickHouseSinkConfig, final ErrorReporter errorReporter) {
         this(clickHouseSinkConfig, errorReporter, null);
@@ -77,6 +78,11 @@ public final class ProxySinkTask {
     }
 
     public void stop() {
+        // A failed start() already stops the task, and Kafka Connect calls stop() again afterwards
+        if (stopped) {
+            return;
+        }
+        stopped = true;
         // Every resource is released even if closing an earlier one fails
         try (stateProvider) {
             dbWriter.stop();
